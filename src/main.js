@@ -3,8 +3,10 @@ import '@fontsource-variable/nunito';
 import './style.css';
 import * as THREE from 'three';
 import { Net } from './net.js';
-import { PLAYER_COLORS, HAT_NAMES, FACE_NAMES, SKIN_TONES, cleanLook, cleanSettings, DEFAULT_SETTINGS, colorIndex, hashString, seededRandom } from './config.js';
+import { PLAYER_COLORS, HAT_NAMES, FACE_NAMES, SKIN_TONES, cleanLook, cleanSettings, DEFAULT_SETTINGS, colorIndex, hashString, seededRandom, SCORE } from './config.js';
 import { nextStep, startScale } from './core/quality.js';
+import { Directory } from './core/directory.js';
+import { NEWS, CURRENT_VERSION } from './news.js';
 import { makeSfx, announceBanner, confetti } from './core/fx.js';
 import { mergeScene, outlineScene, outlineChar, makeOutlineMaterial } from './core/render.js';
 import { AiGuard } from './ai.js';
@@ -13,7 +15,7 @@ import { heightAt, settle, stairAt } from './floors.js';
 import { buildCharacter, poseCharacter, drawLook, setCarry } from './character.js';
 import { makePaintingTexture, drawPainting, paintingTitle, paintingCanvasSize } from './paintings.js';
 import { SketchPad, similarity } from './sketch.js';
-import { bakeCharacter, makeRoutes, routePose, randomLook } from './crowd.js';
+import { makeCrowd, randomLook } from './crowd.js';
 import { CHECK_DEFS, initChecks, setCheck, runNetworkChecks, buildReport, setExtraReport } from './diag.js';
 
 // Keep the first few problems so the report can show them (a black screen usually leaves a clue here).
@@ -119,7 +121,7 @@ function tagEl(text, cls) {
 function renderPlayers() {
   const list = $('players');
   list.replaceChildren();
-  if (!net.role) { updateLobbyButton(); return; }
+  if (!net.role) { updateLobbyButton(); syncPublic(); paintLobbies(); return; }
   const rows = [{ id: net.myId || 'me', look: myLook, name: myName(), you: true, host: net.role === 'host', ready: net.role === 'host' || meReady }];
   for (const [id, p] of players) rows.push({ id, look: p.look, name: p.name, you: false, host: id === net.hostId, ready: !!p.ready });
   for (const r of rows) {
@@ -145,6 +147,8 @@ function renderPlayers() {
   }
   renderRules();
   updateLobbyButton();
+  syncPublic();
+  paintLobbies();
 }
 
 // The big button in the ticket: Ready up for guests, Start game for the host, and a way back in once the game is on.
@@ -274,6 +278,22 @@ function renderRules() {
   if (s.guard === 'player') box.append(stepper('guards', 'Guards', 1, 3));
   box.append(stepper('minutes', 'Round length', 3, 10, 'min'));
   box.append(stepper('crowd', 'Visitors', 0, 60, '', 2));
+  const choice = (key, label, opts) => {
+    const r = row(label);
+    const sg = elt('div', 'seg seg-sm');
+    for (const [val, text] of opts) {
+      const b = elt('button', 'seg-btn', text);
+      b.type = 'button'; b.disabled = !editable;
+      b.setAttribute('aria-pressed', String(s[key] === val));
+      b.addEventListener('click', () => net.setSettings({ [key]: val }));
+      sg.append(b);
+    }
+    r.append(sg);
+    return r;
+  };
+  box.append(choice('map', 'Map', [['vote', 'Vote'], ['museum', 'Museum'], ['atrium', 'Atrium'], ['manor', 'Manor']]));
+  if (s.guard === 'player') box.append(choice('stamina', 'Guard tires', [[true, 'On'], [false, 'Off']]));
+  box.append(choice('penalty', 'No-steal penalty', [[true, 'On'], [false, 'Off']]));
   if (s.guard === 'ai') {
     const d = row('AI difficulty');
     const dseg = elt('div', 'seg seg-sm');
@@ -292,7 +312,7 @@ function renderRules() {
   // The plain sums: how many people, how many rounds, how long.
   const total = players.size + 1;
   const rounds = s.guard === 'player' ? Math.max(1, Math.ceil(total / s.guards)) : 3;
-  const note = elt('p', 'rules-note', `${total} ${total === 1 ? 'player' : 'players'} \u00b7 ${rounds} ${rounds === 1 ? 'round' : 'rounds'} \u00b7 about ${rounds * s.minutes} min`);
+  const note = elt('p', 'rules-note', `${total} ${total === 1 ? 'player' : 'players'} \u00b7 ${rounds} ${rounds === 1 ? 'round' : 'rounds'} \u00b7 about ${rounds * s.minutes} min \u00b7 ${s.penalty ? `forgers who never get a painting into a van lose ${SCORE.noSteal}` : 'no penalty for not stealing'}`);
   box.append(note);
   if (s.guard === 'player') {
     const full = s.forgers + s.guards;
@@ -419,6 +439,7 @@ function renderBoard(rows, awards, mode) {
     const row = elt('div', 'brow' + (r.id === net.myId ? ' me' : '') + (mode === 'final' && i === 0 ? ' win' : ''));
     let detail = '';
     if (mode === 'round') detail = r.role === 'guard' ? `Guard · ${r.catches} caught · ${r.fakes} fake${r.fakes === 1 ? '' : 's'} found` : `${r.banked} in the van${r.caught ? ' · caught' : ''}`;
+    if (mode === 'final' && r.penalty) detail = `\u2212${r.penalty} never stole a painting`;
     row.append(elt('span', 'bpos', String(i + 1)), elt('span', 'bname', r.name), elt('span', 'bdetail', detail), elt('b', 'bpts', mode === 'round' ? `+${r.gained}` : String(r.total)));
     if (mode === 'round') row.append(elt('span', 'btotal', String(r.total)));
     tb.append(row);
@@ -965,34 +986,20 @@ let aiClock = 0;
 
 // ---- Visitors and quick-change booths ----
 
-const crowd = { items: [], t0: 0 };
+const crowd = { items: [], set: null };
 const stations = [];   // { x, z, group }
 
 function buildCrowd(count, seed) {
-  for (const it of crowd.items) { scene.remove(it.mesh); it.mesh.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+  if (crowd.set) { for (const m of crowd.set.meshes) scene.remove(m); crowd.set.dispose(); crowd.set = null; }
   crowd.items = [];
-  crowd.t0 = performance.now();
   if (!renderer) return;
-  for (const route of makeRoutes(count, seed, (currentMap || MAPS.museum).zones)) {
-    const mesh = bakeCharacter(route.look, outlineMat);
-    mesh.position.set(0, -50, 0);
-    scene.add(mesh);
-    crowd.items.push({ mesh, route, x: 0, z: 0, yaw: 0, fl: route.fl });
-  }
+  crowd.set = makeCrowd(count, seed, (currentMap || MAPS.museum).zones, 0x1c1722, paintingSlots.map((q) => ({ x: q.x, z: q.z, fl: q.fl | 0 })));
+  crowd.items = crowd.set.items;
+  for (const m of crowd.set.meshes) scene.add(m);
 }
 
 function stepCrowd(now) {
-  const t = (now - crowd.t0) / 1000;
-  for (const it of crowd.items) {
-    const p = routePose(it.route, t);
-    it.x = p.x; it.z = p.z;
-    // far-away visitors are not drawn at all, so a big crowd costs only what is near you
-    const cdx = p.x - me.x, cdz = p.z - me.z;
-    it.mesh.visible = cdx * cdx + cdz * cdz < 24 * 24 && (it.route.fl === (me.fl | 0) || cdx * cdx + cdz * cdz < 12 * 12);
-    if (!it.mesh.visible) continue;
-    it.mesh.position.set(p.x, it.route.fl * FH + (p.moving ? Math.abs(Math.sin(t * (p.fast ? 13 : 9) + it.route.ph)) * (p.fast ? 0.06 : 0.035) : 0), p.z);
-    it.mesh.rotation.y = p.yaw;
-  }
+  if (crowd.set) crowd.set.update(now, me, me.yaw, FH);
 }
 
 function setStationsVisible() {
@@ -1021,6 +1028,26 @@ function colorVans() {
       if (look) vans[i].body.color.set(PLAYER_COLORS[cleanLook(look).c]);
     });
   }
+}
+
+// A bobbing "YOUR VAN" marker over your van, shown through walls so you can always find your way back to it.
+let vanMark = null;
+function stepVanMark(now) {
+  if (!vanMark) {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 96;
+    const g = c.getContext('2d');
+    g.fillStyle = 'rgba(21,17,26,0.82)'; g.beginPath(); g.roundRect(8, 6, 240, 52, 16); g.fill();
+    g.fillStyle = '#ffd36b'; g.font = '800 34px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('YOUR VAN', 128, 33);
+    g.beginPath(); g.moveTo(104, 60); g.lineTo(152, 60); g.lineTo(128, 90); g.closePath(); g.fill();
+    vanMark = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false, fog: false }));
+    vanMark.scale.set(5, 1.9, 1); vanMark.renderOrder = 50;
+    scene.add(vanMark);
+  }
+  const v = vans[myVanIndex()];
+  const show = !!v && mode === 'play' && roleOf(net.myId) !== 'guard' && !!round;
+  vanMark.visible = show;
+  if (show) vanMark.position.set(v.x, 5.2 + Math.sin(now / 350) * 0.25, v.restZ + 2.9);
 }
 
 function nearMyVan() {
@@ -1191,6 +1218,82 @@ const net = new Net({
 net.look = myLook;
 paintLook();
 
+// ---- News: pops up once after every update ----
+function paintNews() {
+  const body = $('news-body');
+  body.replaceChildren();
+  NEWS.forEach((n, i) => {
+    const art = elt('article', 'news-entry' + (i === 0 ? ' latest' : ''));
+    const head = elt('h2', '', n.title);
+    head.append(elt('small', '', ` v${n.version} \u00b7 ${n.date}`));
+    art.append(head);
+    for (const [label, items] of n.sections) {
+      art.append(elt('h3', '', label));
+      const ul = elt('ul', '');
+      for (const t of items) ul.append(elt('li', '', t));
+      art.append(ul);
+    }
+    body.append(art);
+  });
+}
+function openNews() {
+  paintNews();
+  if (document.pointerLockElement) document.exitPointerLock();
+  $('news').hidden = false;
+  try { localStorage.setItem('af-news-seen', CURRENT_VERSION); } catch { /* storage can be blocked */ }
+  $('news-dot').hidden = true;
+}
+$('btn-news').addEventListener('click', openNews);
+$('news-close').addEventListener('click', () => { $('news').hidden = true; });
+$('news').addEventListener('click', (e) => { if (e.target === $('news')) $('news').hidden = true; });
+{
+  let seen = null;
+  try { seen = localStorage.getItem('af-news-seen'); } catch { /* ignore */ }
+  if (seen !== CURRENT_VERSION) {
+    $('news-dot').hidden = false;
+    if (!navigator.webdriver && params.get('news') !== '0') setTimeout(openNews, 600);   // new version since they last played: show what changed
+  }
+}
+
+// ---- Public lobbies: the list on the main menu, and the host's Public switch ----
+var LOBBY_MAX = 8;
+var lobbyList = [], lobbyState = 'looking';
+function paintLobbies() {
+  const ul = $('lobby-list');
+  ul.replaceChildren();
+  const mineCode = net.role === 'host' ? net.code : null;
+  const rows = lobbyList.filter((l) => l.code && l.code !== mineCode);
+  $('lobbies-state').textContent = lobbyState === 'ready' ? (rows.length ? `${rows.length} open` : 'none right now') : 'Looking\u2026';
+  if (!rows.length) {
+    const li = document.createElement('li'); li.className = 'lobby-empty';
+    li.textContent = lobbyState === 'ready' ? 'No public lobbies yet. Start a room and switch on Public to be the first.' : 'Checking who is hosting\u2026';
+    ul.append(li);
+    return;
+  }
+  for (const l of rows) {
+    const li = document.createElement('li'); li.className = 'lobby';
+    const name = document.createElement('span'); name.className = 'lobby-host'; name.textContent = `${l.host}'s room`;
+    const meta = document.createElement('span'); meta.className = 'lobby-meta'; meta.textContent = `${l.players}/${l.max || LOBBY_MAX}${l.started ? ' \u00b7 in game' : ''}`;
+    const join = document.createElement('button'); join.type = 'button'; join.className = 'btn small'; join.textContent = 'Join';
+    join.disabled = !!l.started || l.players >= (l.max || LOBBY_MAX) || !!net.role;
+    join.addEventListener('click', () => { $('code').value = l.code; $('btn-join').click(); });
+    li.append(name, meta, join);
+    ul.append(li);
+  }
+}
+var lobbies = new Directory((list, state) => { lobbyList = list; lobbyState = state; paintLobbies(); });
+// Automated tests set up their own rooms; they only get the list when asked for with ?lobbies=1.
+if (params.get('lobbies') === '1' || (params.get('lobbies') !== '0' && !navigator.webdriver)) lobbies.start();
+
+function syncPublic() {
+  const host = net.role === 'host';
+  $('public-wrap').hidden = !host;
+  if (!host) { $('public-room').checked = false; if (lobbies) lobbies.setMine(null); return; }
+  if (lobbies) lobbies.setMine($('public-room').checked ? { code: net.code, host: myName(), players: players.size + 1, max: LOBBY_MAX, started: !!net.started } : null);
+}
+$('public-room').addEventListener('change', syncPublic);
+setInterval(() => { if (net.role === 'host') syncPublic(); paintLobbies(); }, 4000);
+
 $('btn-host').addEventListener('click', async (e) => {
   const button = e.currentTarget;
   saveName(myName());
@@ -1327,7 +1430,7 @@ if (renderer) {
 }
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(72, 1, 0.2, 55);
+const camera = new THREE.PerspectiveCamera(72, 1, 0.3, 55);
 camera.rotation.order = 'YXZ';
 const colliders = [];
 let hemiLight = null;
@@ -1568,6 +1671,29 @@ function makeApi() {
       world.add(slab);
     }
   };
+  // A woven rug lying on the floor: border, inner field and a centre diamond. Cheap (one textured plane, no collider).
+  const rugTex = new Map();
+  const rug = (x, z, w, d, fl = 0, field = '#7a2f3a', trim = '#d9b66a', accent = '#2c2740') => {
+    const key = field + trim + accent;
+    let map = rugTex.get(key);
+    if (!map) {
+      const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+      const g = c.getContext('2d');
+      g.fillStyle = trim; g.fillRect(0, 0, 128, 128);
+      g.fillStyle = accent; g.fillRect(6, 6, 116, 116);
+      g.fillStyle = trim; g.fillRect(12, 12, 104, 104);
+      g.fillStyle = field; g.fillRect(16, 16, 96, 96);
+      g.fillStyle = accent; g.beginPath(); g.moveTo(64, 32); g.lineTo(96, 64); g.lineTo(64, 96); g.lineTo(32, 64); g.closePath(); g.fill();
+      g.fillStyle = trim; g.beginPath(); g.moveTo(64, 46); g.lineTo(82, 64); g.lineTo(64, 82); g.lineTo(46, 64); g.closePath(); g.fill();
+      for (let i = 0; i < 300; i++) { g.fillStyle = `rgba(${i % 2 ? '255,255,255' : '0,0,0'},0.05)`; g.fillRect((i * 37) % 128, (i * 59) % 128, 2, 1); }
+      map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
+      rugTex.set(key, map);
+    }
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshLambertMaterial({ map, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, fl * FH + (fl ? 0.012 : 0) + 0.02, z);
+    world.add(m);
+  };
   const ceilingAt = (x1, z1, x2, z2, y, color = 0xb4aabd) => {
     const c = new THREE.Mesh(new THREE.PlaneGeometry(x2 - x1, z2 - z1), lambert(color));
     c.rotation.x = Math.PI / 2;
@@ -1581,7 +1707,10 @@ function makeApi() {
   const panel = lambert(0x3a2820);
   const panelRail = lambert(0x6a4a2b);
     // Runs along x at z = fixed (axis 'x'), or along z at x = fixed (axis 'z'). Each opening is [centre, width].
+  let wallCount = 0;
   const wall = (axis, fixed, a, b, color, openings = [], dado = true, o = {}) => {
+    // Each wall is a hair thicker or thinner than the last, so where two walls overlap at a corner their faces never share a plane (that flickers).
+    const Tw = T + (wallCount++ % 11) * 0.0008;
     const fl = o.fl | 0, y0 = fl * FH, WH = o.h || WALL_H, cf = o.both ? undefined : fl;
     const body = lambert(color);
     const cuts = [...openings].sort((p, q) => p[0] - q[0]);
@@ -1596,21 +1725,21 @@ function makeApi() {
     const put = (m, along, y) => { if (axis === 'x') m.position.set(along, y + y0, fixed); else m.position.set(fixed, y + y0, along); world.add(m); };
     for (const [s, e] of segs) {
       const len = e - s, mid = (s + e) / 2;
-      put(new THREE.Mesh(size(len, WH, T), body), mid, WH / 2);
-      put(new THREE.Mesh(size(len, 0.3, T + 0.12), skirting), mid, 0.15);
+      put(new THREE.Mesh(size(len, WH, Tw), body), mid, WH / 2);
+      put(new THREE.Mesh(size(len, 0.3, Tw + 0.12), skirting), mid, 0.15);
       if (dado) {
-        put(new THREE.Mesh(size(len, 1.0, T + 0.04), panel), mid, 0.5);
-        put(new THREE.Mesh(size(len, 0.07, T + 0.09), panelRail), mid, 1.04);
+        put(new THREE.Mesh(size(len, 1.0, Tw + 0.04), panel), mid, 0.5);
+        put(new THREE.Mesh(size(len, 0.07, Tw + 0.09), panelRail), mid, 1.04);
       }
       if (axis === 'x') block(mid, fixed, len / 2, T / 2, cf); else block(fixed, mid, T / 2, len / 2, cf);
     }
-    put(new THREE.Mesh(size(b - a, 0.2, T + 0.16), cornice), (a + b) / 2, WH - 0.1);
+    put(new THREE.Mesh(size(b - a, 0.2, Tw + 0.16), cornice), (a + b) / 2, WH - 0.1);
     for (const [c, w] of cuts) {
-      put(new THREE.Mesh(size(w, WH - DOOR_H, T), body), c, DOOR_H + (WH - DOOR_H) / 2);
+      put(new THREE.Mesh(size(w, WH - DOOR_H, Tw), body), c, DOOR_H + (WH - DOOR_H) / 2);
       // The trim is thicker than the wall and sits slightly inside the opening, so none of its faces lie flat against the wall's.
-      put(new THREE.Mesh(size(w + 0.2, 0.16, T + 0.14), jamb), c, DOOR_H + 0.02);
-      put(new THREE.Mesh(size(0.16, DOOR_H - 0.06, T + 0.14), jamb), c - w / 2 + 0.03, (DOOR_H - 0.06) / 2);
-      put(new THREE.Mesh(size(0.16, DOOR_H - 0.06, T + 0.14), jamb), c + w / 2 - 0.03, (DOOR_H - 0.06) / 2);
+      put(new THREE.Mesh(size(w + 0.2, 0.16, Tw + 0.14), jamb), c, DOOR_H + 0.02);
+      put(new THREE.Mesh(size(0.16, DOOR_H - 0.06, Tw + 0.14), jamb), c - w / 2 + 0.03, (DOOR_H - 0.06) / 2);
+      put(new THREE.Mesh(size(0.16, DOOR_H - 0.06, Tw + 0.14), jamb), c + w / 2 - 0.03, (DOOR_H - 0.06) / 2);
     }
   };
   // ---- Paintings ----
@@ -1661,14 +1790,15 @@ function makeApi() {
     world.add(stem);
   };
   const F = Math.PI / 2, NORTHFACE = 0, SOUTHFACE = Math.PI, EASTFACE = F, WESTFACE = -F;
-  return { THREE, world, FH, WALL_H, ROOM, T, DOOR_H, lambert, glow, pool, part, at, bx, block, round, wall, hang, floorPatch, ceilingAt, skirting, cornice, jamb, brass, F, NORTHFACE, SOUTHFACE, EASTFACE, WESTFACE, tex: { marble: marbleTexture, concrete: concreteTexture, wood: woodFloorTexture }, exitTexture, labelTexture, poolTexture, washTexture };
+  return { THREE, world, FH, WALL_H, ROOM, T, DOOR_H, lambert, glow, pool, part, at, bx, block, round, wall, hang, floorPatch, rug, ceilingAt, skirting, cornice, jamb, brass, F, NORTHFACE, SOUTHFACE, EASTFACE, WESTFACE, tex: { marble: marbleTexture, concrete: concreteTexture, wood: woodFloorTexture }, exitTexture, labelTexture, poolTexture, washTexture };
 }
 
 // The original museum: a hall, three galleries, a lobby and four back rooms. One floor.
 function buildMuseum(api) {
-  const { lambert, glow, pool, part, at, bx, block, round, wall, hang, floorPatch, F, NORTHFACE, SOUTHFACE, EASTFACE, WESTFACE, brass } = api;
+  const { lambert, glow, pool, part, at, bx, block, round, wall, hang, floorPatch, rug, F, NORTHFACE, SOUTHFACE, EASTFACE, WESTFACE, brass } = api;
   floorPatch(-15, -15, -5, -3, 'wood');
   floorPatch(-5, -15, 5, -3, 'wood');
+  rug(0, -9, 4, 7, 0);
   floorPatch(5, -15, 15, -3, 'wood');
   floorPatch(-15, -3, 15, 3, 'marble');
   floorPatch(-6, 3, 6, 15, 'marble');
@@ -2074,7 +2204,7 @@ function buildRoom(mapId = 'museum') {
   const api = makeApi();
   if (m.id === 'museum') buildMuseum(api); else m.build(api, buildBooths);
   buildYard(api);
-  if (params.has('floatcheck')) window.__floaters = findFloaters();
+  if (params.has('floatcheck')) { window.__floaters = findFloaters(); window.__zfights = findZFights(); }
   mergeStatic();
   outlineWorld();
   world.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; });
@@ -2082,6 +2212,51 @@ function buildRoom(mapId = 'museum') {
 
 const outlineMat = makeOutlineMaterial();
 const mergeStatic = () => mergeScene(world);
+
+// Debug (?floatcheck=1): faces of two different meshes lying in the very same plane, facing the same way and overlapping.
+// Those flicker (z-fighting) unless one has a polygon offset.
+function findZFights() {
+  world.updateMatrixWorld(true);
+  const planes = new Map();
+  const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  let id = 0;
+  world.traverse((o) => {
+    if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+    const m = o.material;
+    const off = !!(m && m.polygonOffset);
+    const additive = !!(m && m.blending === THREE.AdditiveBlending);
+    const pos = o.geometry.attributes.position, idx = o.geometry.index;
+    const tri = idx ? idx.count / 3 : pos.count / 3;
+    const mid = id++;
+    for (let t = 0; t < tri; t++) {
+      for (let k = 0; k < 3; k++) { const i = idx ? idx.getX(t * 3 + k) : t * 3 + k; v[k].fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld); }
+      const e1 = v[1].clone().sub(v[0]), e2 = v[2].clone().sub(v[0]), n = e1.cross(e2);
+      const len = n.length(); if (len < 1e-6) continue;
+      n.divideScalar(len);
+      let ax = -1;
+      for (let a = 0; a < 3; a++) if (Math.abs(Math.abs(n.getComponent(a)) - 1) < 1e-3) ax = a;
+      if (ax < 0) continue;
+      const sign = n.getComponent(ax) > 0 ? 1 : -1;
+      const c = Math.round(v[0].getComponent(ax) * 5000) / 5000;
+      const key = ax + ':' + sign + ':' + c;
+      const o1 = (ax + 1) % 3, o2 = (ax + 2) % 3;
+      const r = { tag: o.geometry.type.replace('Geometry', '') + '#' + ((m && m.color && m.color.getHexString()) || '') + (o.parent && o.parent !== world ? '^g' : ''), mid, off, additive, a0: Math.min(v[0].getComponent(o1), v[1].getComponent(o1), v[2].getComponent(o1)), a1: Math.max(v[0].getComponent(o1), v[1].getComponent(o1), v[2].getComponent(o1)), b0: Math.min(v[0].getComponent(o2), v[1].getComponent(o2), v[2].getComponent(o2)), b1: Math.max(v[0].getComponent(o2), v[1].getComponent(o2), v[2].getComponent(o2)), ax, c };
+      if (!planes.has(key)) planes.set(key, []);
+      planes.get(key).push(r);
+    }
+  });
+  const out = [];
+  for (const [key, list] of planes) {
+    if (list.length < 2) continue;
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+      const A = list[i], B = list[j];
+      if (A.mid === B.mid || (A.off && B.off) === false && (A.off || B.off) || A.additive || B.additive) continue;
+      const w = Math.min(A.a1, B.a1) - Math.max(A.a0, B.a0), h = Math.min(A.b1, B.b1) - Math.max(A.b0, B.b0);
+      if (w > 0.05 && h > 0.05) out.push({ tags: A.tag + ' | ' + B.tag, plane: key, w: +w.toFixed(2), h: +h.toFixed(2), at: [+Math.max(A.a0, B.a0).toFixed(1), +Math.max(A.b0, B.b0).toFixed(1)] });
+    }
+  }
+  return out;
+}
 
 // Debug (?floatcheck=1): meshes that touch nothing at all (no floor, wall, ceiling or neighbour within a hand's width).
 function findFloaters() {
@@ -2304,6 +2479,18 @@ function resolveCollisions(pos) {
   }
 }
 
+let stamina = 1, winded = false;
+function stepStamina(dt) {
+  const guard = roleOf(net.myId) === 'guard' && mode === 'play' && !!round && (net.settings || DEFAULT_SETTINGS).stamina !== false;
+  const bar = $('stambar');
+  bar.hidden = !guard;
+  if (!guard) { stamina = 1; winded = false; return; }
+  const sprinting = (keys.has('ShiftLeft') || keys.has('ShiftRight')) && !winded && (keys.has('KeyW') || keys.has('KeyA') || keys.has('KeyS') || keys.has('KeyD'));
+  if (!sprinting) stamina = Math.min(1, stamina + 0.13 * dt);
+  $('stamfill').style.width = Math.round(stamina * 100) + '%';
+  bar.classList.toggle('winded', winded);
+}
+
 function stepMe(dt) {
   if (mode !== 'play') {
     // Menu: stand still and let the camera drift a little, like a slow look around the hall.
@@ -2318,7 +2505,15 @@ function stepMe(dt) {
   if (f || s) {
     const len = Math.hypot(f, s);
     const vis = carried.filter((c) => !c.concealed).length, hid = carried.length - vis;
-    const speed = (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 6.2 : 3.8) * Math.max(0.55, 1 - 0.08 * vis - 0.03 * hid);
+    let sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
+    // A guard tires: about four seconds of sprinting, then a breather. Forgers can outrun a guard who has been chasing them.
+    if (roleOf(net.myId) === 'guard' && (net.settings || DEFAULT_SETTINGS).stamina !== false) {
+      if (stamina < 0.02) winded = true;
+      if (winded && stamina > 0.35) winded = false;
+      if (sprint && winded) sprint = false;
+      if (sprint) stamina = Math.max(0, stamina - 0.24 * dt);
+    }
+    const speed = (sprint ? 6.2 : 3.8) * Math.max(0.55, 1 - 0.08 * vis - 0.03 * hid);
     const sin = Math.sin(me.yaw), cos = Math.cos(me.yaw);
     me.x += ((-sin * f + cos * s) / len) * speed * dt;
     me.z += ((-cos * f - sin * s) / len) * speed * dt;
@@ -2349,8 +2544,11 @@ function stepRemote(dt, now) {
     p.avatar.position.set(p.x, heightAt(stairsNow, FH, p.x, p.z, p.fl), p.z);
     p.avatar.rotation.y = p.yaw;
     const u = p.avatar.userData;
-    u.amount += ((p.moving ? 1 : 0) - u.amount) * Math.min(1, dt * 10);
+    // To a guard a forger must look exactly like a visitor: visitors do not swing their arms and legs, they just bob along.
+    const disguised = round && roleOf(net.myId) === 'guard' && p.role === 'forger';
+    u.amount += ((p.moving && !disguised ? 1 : 0) - u.amount) * Math.min(1, dt * 10);
     if (p.moving) u.phase += dt * 11;
+    if (disguised && p.moving) p.avatar.position.y += Math.abs(Math.sin(now / 1000 * 9 + p.x)) * 0.035;
     if (u.tag) u.tag.visible = !(round && roleOf(net.myId) === 'guard' && p.role === 'forger');
     u.rig = u.rig || p.avatar.userData.rig;
     u.rig.pad.visible = !!p.pad;
@@ -2479,6 +2677,8 @@ function frame(now) {
     stepAi(dt, now);
     stepCans();
     stepCrowd(now);
+    stepVanMark(now);
+    stepStamina(dt);
     updateRoundChip(now);
     stepRemote(dt, now);
   } catch (e) { noteProblem('frame: ' + (e && e.stack ? e.stack.split('\n').slice(0, 2).join(' | ') : e)); }
@@ -2567,6 +2767,7 @@ setExtraReport(() => [
 // Handy for automated checks. Not used by the game.
 window.__af = {
   floaters: () => window.__floaters || null,
+  zfights: () => window.__zfights || null,
   // Walk-grid audit for the current map: which spots a player can stand on, and which of those connect to the spawn.
   walkAudit: (fl) => {
     const step = 0.25, R = 15, n = Math.round((2 * R) / step), free = new Uint8Array(n * n);

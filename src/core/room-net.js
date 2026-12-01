@@ -40,6 +40,7 @@ export class RoomNet {
     this.started = false;
     this.match = null; // host only: { n, of, guardsOf }
     this.scores = new Map();   // host only: id -> total points
+    this.stolen = new Map();   // host only: id -> paintings banked over the whole game (forgers only)
     this.ending = false; this.endTimer = null;
     this.round = null; // the round in play: { n, of, secs, ...whatever the game adds }
     this.looks = new Map(); // host only: id -> look
@@ -382,6 +383,7 @@ export class RoomNet {
     const plan = this.cfg.planMatch([...this.names.keys()], this.settings);
     this.match = { n: 0, of: plan.of, guardsOf: plan.guardsOf };
     this.scores = new Map([...this.names.keys()].map((id) => [id, 0]));
+    this.stolen = new Map();
     return this.nextRound();
   }
 
@@ -395,7 +397,10 @@ export class RoomNet {
     this.ending = true;
     const r = this.round;
     const { rows, awards } = this.scoreRound(r);
-    for (const row of rows) this.scores.set(row.id, (this.scores.get(row.id) || 0) + row.gained);
+    for (const row of rows) {
+      this.scores.set(row.id, (this.scores.get(row.id) || 0) + row.gained);
+      if (row.role === 'forger') this.stolen.set(row.id, (this.stolen.get(row.id) || 0) + (row.banked || 0)); // who ever tried to steal, and how much
+    }
     for (const row of rows) row.total = this.scores.get(row.id);
     rows.sort((a, b) => b.gained - a.gained);
     const res = { n: r.n, of: r.of, rows, awards, last: !this.match || this.match.n >= this.match.of, ms: this.cfg.resultsMs };
@@ -413,12 +418,19 @@ export class RoomNet {
     if (m.n >= m.of) {
       this.round = null;
       this.match = null;
+      // Playing forger all game and never getting a painting into a van costs points.
+      const pen = this.settings.penalty === false ? 0 : (this.cfg.noStealPenalty || 0);
+      const penalised = new Set();
+      if (pen) for (const [id, n] of this.stolen) if (n === 0) { this.scores.set(id, (this.scores.get(id) || 0) - pen); penalised.add(id); }
       const board = this._board();
+      for (const row of board) if (penalised.has(row.id)) row.penalty = pen;
       this._broadcast({ t: 'over', board });
       this.h.onOver?.(board);
       return false;
     }
     const opts = this.cfg.voteOptions;
+    const fixed = this.settings.map;
+    if (fixed && fixed !== 'vote' && opts && opts.includes(fixed)) return this._openRound(fixed);   // the host picked one map for the whole game
     if (opts && opts.length > 1 && !this.voting) return this._openVote(opts);
     return this._openRound(this.pendingMap);
   }

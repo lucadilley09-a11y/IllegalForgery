@@ -1,5 +1,23 @@
 # Art Forger patch notes
 
+## v0.4.0
+**New**
+- Public lobbies with a lobby list on the main menu; the lobby lists everyone with ready tags.
+- Settings: fixed map or vote, guard stamina, no-steal penalty.
+- No-steal penalty: -300 for a forger who never banks a painting.
+- Guard stamina (about 4s sprint) so forgers can escape.
+- "YOUR VAN" marker; News window that opens after each update.
+
+**Crowd and AI**
+- Instanced crowd (few draw calls), up to 60 visitors, approach and study paintings, stroll, jog, turn.
+- Forgers look like visitors to the guard (no name tag, no limb swing).
+- Guard runs at noises, faster patrol, cannot leave the building.
+
+**Look and maps**
+- 20 simple painting styles, 22 palettes, more titles.
+- Rugs on all maps, wall z-fight jitter, camera near plane 0.3, soft blob shadows, upgraded character models.
+- Floating props fixed; walk audit passes on all maps.
+
 ## v0.3.0
 **Fixes**
 - Black screen on some Chromebooks: the game canvas was being hidden by a page blocker because of its `game` id. Renamed.

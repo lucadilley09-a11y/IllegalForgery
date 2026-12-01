@@ -156,7 +156,11 @@ export function buildCharacter(lookIn, role) {
     l.position.y = -0.3;
     const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.12, 0.34), mat(INK));
     shoe.position.set(0, -0.44, -0.05);
-    leg.add(l, shoe);
+    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.03, 0.36), mat('#d8d0c0'));
+    sole.position.set(0, -0.495, -0.05);
+    const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.035, 0.22), mat(shade(pants, 0.7)));
+    cuff.position.y = -0.485 + 0.06;
+    leg.add(l, shoe, sole, cuff);
     model.add(leg);
   }
 
@@ -169,7 +173,23 @@ export function buildCharacter(lookIn, role) {
   belt.rotation.y = Math.PI / 6;
   const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.2, 0.08, 6), mat(shade(shirt, SHIRT_SHADE)));
   collar.position.y = 1.16;
-  torso.add(body, belt, collar);
+  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.07, 0.03), mat('#d9b650'));
+  buckle.position.set(0, 0.55, -0.31);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.1, 6), mat(shade(skin, 0.95)));
+  neck.position.y = 1.2;
+  torso.add(body, belt, collar, buckle, neck);
+  if (guard) {
+    const tie = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.34, 0.02), mat('#a82d3a'));
+    tie.position.set(0, 0.92, -0.295);
+    const badgeS = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.11, 0.025), mat('#e0b33c'));
+    badgeS.position.set(0.14, 0.98, -0.29);
+    torso.add(tie, badgeS);
+    for (const x of [-0.32, 0.32]) { const ep = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.04, 0.17), mat('#e0b33c')); ep.position.set(x, 1.16, 0); torso.add(ep); }
+  } else {
+    const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 0.02), mat(shade(shirt, 0.82)));
+    pocket.position.set(0.12, 0.95, -0.285);
+    torso.add(pocket);
+  }
   model.add(torso);
 
   const armL = new THREE.Group(), armR = new THREE.Group();
@@ -179,7 +199,9 @@ export function buildCharacter(lookIn, role) {
     sleeve.position.y = -0.15;
     const hand = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.17, 0.14), mat(skin));
     hand.position.y = -0.38;
-    arm.add(sleeve, hand);
+    const cuffA = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.04, 0.18), mat(shade(shirt, 0.7)));
+    cuffA.position.y = -0.3;
+    arm.add(sleeve, cuffA, hand);
     model.add(arm);
   }
 
@@ -199,6 +221,18 @@ export function buildCharacter(lookIn, role) {
   head.add(skull, earL, earR, face);
   if (guard) addHat(head, 6);
   else if (look.h > 0) addHat(head, look.h);
+  else {
+    // no hat: a head of hair, one of a few styles and colours picked by the look
+    const hairCol = ['#2a1d17', '#5a3a22', '#c79a45', '#8a3a24', '#d8d2c4', '#1b1f2a'][(look.c * 2 + look.s) % 6];
+    const style = (look.c + look.s * 2) % 3;
+    const hm = mat(hairCol);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.13, 0.48), hm); top.position.set(0, 0.25, 0.0);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.5, style === 1 ? 0.4 : 0.26, 0.1), hm); back.position.set(0, style === 1 ? 0.02 : 0.1, 0.25);
+    const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.06, style === 1 ? 0.34 : 0.18, 0.38), hm); sideL.position.set(-0.27, style === 1 ? 0.05 : 0.14, 0.02);
+    const sideR = sideL.clone(); sideR.position.x = 0.27;
+    head.add(top, back, sideL, sideR);
+    if (style === 2) { const tuft = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.16), hm); tuft.position.set(0, 0.36, -0.08); head.add(tuft); }
+  }
   model.add(head);
 
   // The sketchpad, held up while someone is drawing.

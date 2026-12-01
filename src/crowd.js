@@ -69,7 +69,7 @@ export const ZONES = [
   { x0: -1.2, x1: 1.2, z0: 5, z1: 13, w: 1 },           // lobby
 ];
 
-export function makeRoutes(count, seed, zones = ZONES) {
+export function makeRoutes(count, seed, zones = ZONES, slots = []) {
   const rand = seededRandom(seed >>> 0);
   const total = zones.reduce((a, z) => a + z.w, 0);
   const routes = [];
@@ -85,10 +85,24 @@ export function makeRoutes(count, seed, zones = ZONES) {
       phase: rand() * perim,
       pace: 0.9 + rand() * 0.25,      // this person's natural walking speed, as a factor
       rng: seededRandom((seed ^ (i * 2654435761)) >>> 0),
-      segs: [], end: 0, endD: 0, cur: 0,
+      segs: [], end: 0, endD: 0, cur: 0, stops: [],
       ph: rand() * 6.28,
       look: randomLook(rand),
     });
+  }
+  // Where along each loop a visitor can stand to look at a painting (a painting within a couple of metres of the path).
+  for (const r of routes) {
+    const step = 0.25, n = Math.max(8, Math.round(r.perim / step));
+    for (const sl of slots) {
+      if ((sl.fl | 0) !== r.fl) continue;
+      let best = -1, bd = 2.3;
+      for (let i = 0; i < n; i++) {
+        const [x, z] = onLoop(r, (i / n) * r.perim);
+        const d = Math.hypot(x - sl.x, z - sl.z);
+        if (d < bd) { bd = d; best = i; }
+      }
+      if (best >= 0 && bd > 0.9) r.stops.push({ s: (best / n) * r.perim, x: sl.x, z: sl.z });
+    }
   }
   return routes;
 }
@@ -111,14 +125,30 @@ function onLoop(r, s) {
 function extend(r, t) {
   while (r.end < t + 2) {
     const k = r.rng();
-    let kind, dur, v;
+    let kind, dur, v, face;
     const last = r.segs.length ? r.segs[r.segs.length - 1].kind : '';
-    if (last !== 'pause' && k < 0.3) { kind = 'pause'; dur = 2 + r.rng() * 5; v = 0; }
+    if (last === 'approach') {
+      const st = r.segs[r.segs.length - 1].stop;
+      kind = 'pause'; dur = 3 + r.rng() * 6; v = 0; face = st;      // standing in front of a painting
+    } else if (r.stops.length && r.rng() < 0.6) {
+      // walk to a painting and look at it
+      const st = r.stops[Math.floor(r.rng() * r.stops.length)];
+      const cur = r.phase + r.dir * r.endD;
+      let delta = (((r.dir * (st.s - cur)) % r.perim) + r.perim) % r.perim;
+      let sign = 1;
+      if (delta > r.perim / 2) { delta = r.perim - delta; sign = -1; }   // shorter to go the other way round
+      delta = Math.max(delta, 0.01);
+      const sp = (2.4 + r.rng() * 1.0) * r.pace;
+      kind = 'approach'; v = sign * sp; dur = delta / sp;
+      r.segs.push({ kind, t0: r.end, t1: r.end + dur, d0: r.endD, v, stop: st });
+      r.end += dur; r.endD += v * dur;
+      continue;
+    } else if (last !== 'pause' && k < 0.3) { kind = 'pause'; dur = 2 + r.rng() * 5; v = 0; }
     else if (k < 0.4) { kind = 'jog'; dur = 1.5 + r.rng() * 2.5; v = (4.3 + r.rng() * 1.5); }
     else if (k < 0.55) { kind = 'stroll'; dur = 3 + r.rng() * 5; v = (1.3 + r.rng() * 0.6); }
     else { kind = 'walk'; dur = 4 + r.rng() * 7; v = (2.6 + r.rng() * 1.1) * r.pace; }
     if (kind !== 'pause' && r.rng() < 0.25) v = -v; // now and then turn round and go back the way they came
-    r.segs.push({ kind, t0: r.end, t1: r.end + dur, d0: r.endD, v });
+    r.segs.push({ kind, t0: r.end, t1: r.end + dur, d0: r.endD, v, face });
     r.end += dur; r.endD += v * dur;
   }
 }
@@ -146,9 +176,77 @@ export function routePose(r, t) {
     const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2;
     const wx = Math.abs(x - cx) / ((r.x1 - r.x0) / 2 || 1), wz = Math.abs(z - cz) / ((r.z1 - r.z0) / 2 || 1);
     const outward = wx > wz ? Math.atan2(-(x - cx), 0) : Math.atan2(0, -(z - cz));
+    const face = g.face ? Math.atan2(-(g.face.x - x), -(g.face.z - z)) : outward;
     const k = Math.min(1, (t - g.t0) / 0.5);
-    const dy = Math.atan2(Math.sin(outward - walkYaw), Math.cos(outward - walkYaw));
+    const dy = Math.atan2(Math.sin(face - walkYaw), Math.cos(face - walkYaw));
     yaw = walkYaw + dy * k;
   }
   return { x, z, yaw, moving, fast: g.kind === 'jog' };
+}
+
+// ---------------------------------------------------------------------------
+// The whole crowd in a handful of draw calls.
+// Visitors come in a few outfits ("archetypes"). Every visitor in the same outfit is one instance of one shared mesh,
+// drawn with a slightly bigger dark copy behind it as the outline, and all the floor shadows are one more instanced
+// mesh. So 10 visitors or 200 cost about the same number of draw calls, and the ones far away or behind you are skipped.
+// ---------------------------------------------------------------------------
+
+export function makeCrowd(count, seed, zones, outlineColor, slots = []) {
+  const bobbing = true;
+  const routes = makeRoutes(count, seed, zones, slots);
+  const na = Math.max(1, Math.min(14, count));
+  const rand = seededRandom((seed ^ 0x5bd1e995) >>> 0);
+  const looks = Array.from({ length: na }, () => randomLook(rand));
+  const items = routes.map((route, i) => { route.arch = i % na; route.look = looks[route.arch]; return { route, x: 0, z: 0, yaw: 0, fl: route.fl, vis: false }; });
+  const hullMat = new THREE.MeshBasicMaterial({ color: outlineColor, side: THREE.BackSide });
+  const meshes = [];
+  const groups = looks.map((look, a) => {
+    const n = items.filter((it) => it.route.arch === a).length;
+    const baked = bakeCharacter(look, null);
+    const geo = baked.geometry;
+    baked.children.forEach((c) => { if (c.geometry) c.geometry.dispose(); });
+    const body = new THREE.InstancedMesh(geo, crowdMat, Math.max(1, n));
+    const hull = new THREE.InstancedMesh(geo, hullMat, Math.max(1, n));
+    for (const m of [body, hull]) { m.frustumCulled = false; m.count = 0; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); meshes.push(m); }
+    return { body, hull, mine: items.filter((it) => it.route.arch === a), k: 0 };
+  });
+  const sh = blobShadow();
+  const shadows = new THREE.InstancedMesh(sh.geometry, sh.material, Math.max(1, count));
+  sh.geometry.rotateX(-Math.PI / 2); // lay the disc flat: instances then only carry a position
+  shadows.frustumCulled = false; shadows.count = 0; shadows.renderOrder = -1; shadows.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  meshes.push(shadows);
+
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), SH = new THREE.Vector3(1, 1, 1), UP = new THREE.Vector3(0, 1, 0);
+  let t0 = performance.now();
+  return {
+    items, meshes,
+    restart() { t0 = performance.now(); },
+    // me: { x, z, fl }, camYaw: the way the camera faces. FH: floor height.
+    update(now, me, camYaw, FH) {
+      const t = (now - t0) / 1000;
+      const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
+      for (const g of groups) g.k = 0;
+      let sk = 0;
+      for (const it of items) {
+        const p = routePose(it.route, t);
+        it.x = p.x; it.z = p.z; it.yaw = p.yaw;
+        const dx = p.x - me.x, dz = p.z - me.z, d2 = dx * dx + dz * dz;
+        const sameFloor = it.route.fl === (me.fl | 0);
+        // far away, on another floor, or well behind the camera: not drawn
+        it.vis = d2 < 26 * 26 && (sameFloor || d2 < 12 * 12) && (d2 < 16 || dx * fx + dz * fz > -2);
+        if (!it.vis) continue;
+        const g = groups[it.route.arch];
+        const hop = bobbing && p.moving ? Math.abs(Math.sin(t * (p.fast ? 13 : 9) + it.route.ph)) * (p.fast ? 0.06 : 0.035) : 0;
+        const y = it.route.fl * FH;
+        Q.setFromAxisAngle(UP, p.yaw);
+        P.set(p.x, y + hop, p.z); M.compose(P, Q, SH); g.body.setMatrixAt(g.k, M);
+        S.set(1.07, 1.04, 1.07); M.compose(P, Q, S); g.hull.setMatrixAt(g.k, M);
+        g.k++;
+        P.set(p.x, y, p.z); M.compose(P, Q.identity(), SH); shadows.setMatrixAt(sk++, M);
+      }
+      for (const g of groups) { g.body.count = g.hull.count = g.k; g.body.instanceMatrix.needsUpdate = g.hull.instanceMatrix.needsUpdate = true; }
+      shadows.count = sk; shadows.instanceMatrix.needsUpdate = true;
+    },
+    dispose() { for (const m of meshes) { m.geometry.dispose(); m.dispose?.(); } hullMat.dispose(); },
+  };
 }

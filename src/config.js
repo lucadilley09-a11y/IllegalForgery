@@ -19,10 +19,10 @@ export function cleanLook(l) {
 }
 
 export const MAP_IDS = ['museum', 'atrium', 'manor'];
-export const SCORE = { paint: 100, catch: 150, fake: 100 };
+export const SCORE = { paint: 100, catch: 150, fake: 100, noSteal: 300 }; // noSteal: taken off a forger who gets nothing into a van all game
 export const RESULTS_MS = 9000;
 
-export const DEFAULT_SETTINGS = { guard: 'player', forgers: 3, guards: 1, minutes: 5, crowd: 8, ai: 'normal' };
+export const DEFAULT_SETTINGS = { guard: 'player', forgers: 3, guards: 1, minutes: 5, crowd: 8, ai: 'normal', map: 'vote', stamina: true, penalty: true };
 
 export function cleanSettings(s) {
   s = s || {};
@@ -34,6 +34,9 @@ export function cleanSettings(s) {
     minutes: n(s.minutes, 3, 10, DEFAULT_SETTINGS.minutes),
     crowd: n(s.crowd, 0, 60, DEFAULT_SETTINGS.crowd),
     ai: ['easy', 'normal', 'hard'].includes(s.ai) ? s.ai : 'normal',
+    map: s.map === 'vote' || MAP_IDS.includes(s.map) ? s.map : 'vote',   // 'vote' = players pick before each round
+    stamina: s.stamina !== false,                                          // guards tire when they sprint
+    penalty: s.penalty !== false,                                          // forgers who never steal lose points
   };
 }
 

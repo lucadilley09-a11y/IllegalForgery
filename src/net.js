@@ -18,7 +18,7 @@ function voteLength() {
 
 export class Net extends RoomNet {
   constructor(handlers) {
-    super(handlers, { prefix: ROOM_PREFIX, defaults: DEFAULT_SETTINGS, cleanSettings, cleanLook, planMatch, resultsMs: RESULTS_MS, voteOptions: MAP_IDS, voteMs: voteLength(), voteWonMs: voteLength() < 12000 ? 80 : 1300 });
+    super(handlers, { prefix: ROOM_PREFIX, defaults: DEFAULT_SETTINGS, cleanSettings, cleanLook, planMatch, resultsMs: RESULTS_MS, noStealPenalty: SCORE.noSteal, voteOptions: MAP_IDS, voteMs: voteLength(), voteWonMs: voteLength() < 12000 ? 80 : 1300 });
   }
 
   _resetGame() {

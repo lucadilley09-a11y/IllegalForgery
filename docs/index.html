@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Art Forger</title>
   <link rel="icon" href="data:," />
-  <script type="module" crossorigin src="./assets/main-f-NKlfFV.js"></script>
-  <link rel="modulepreload" crossorigin href="./assets/match-Dj2_muEJ.js">
-  <link rel="stylesheet" crossorigin href="./assets/main-Bx4hwAE_.css">
+  <script type="module" crossorigin src="./assets/main-4RMgVjbE.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/match-ks7BHd_C.js">
+  <link rel="stylesheet" crossorigin href="./assets/main-jBP5hlho.css">
 </head>
 <body>
   <canvas id="stage" aria-label="The museum"></canvas>
@@ -21,7 +21,8 @@
           <span class="wm-forger" aria-hidden="true"><i>F</i><i>o</i><i>r</i><i>g</i><i>e</i><i>r</i></span>
         </h1>
       </div>
-      <p class="plaque">Test build &middot; v0.3.0</p>
+      <p class="plaque">Test build &middot; v0.4.0</p>
+      <button id="btn-news" class="btn small news-btn" type="button">News <i id="news-dot" class="news-dot" hidden></i></button>
     </header>
 
     <section class="who" aria-label="Your name">
@@ -66,6 +67,11 @@
         </div>
       </div>
 
+      <section class="lobbies" aria-label="Public lobbies">
+        <div class="lobbies-head"><h2>Public lobbies</h2><span id="lobbies-state" class="lobbies-state">Looking&hellip;</span></div>
+        <ul id="lobby-list" class="lobby-list"></ul>
+      </section>
+
       <p id="status" class="status" role="status" aria-live="polite"></p>
     </section>
 
@@ -74,6 +80,10 @@
       <div id="tiles" class="tiles" aria-label="Room code"></div>
       <div class="tear" aria-hidden="true"></div>
       <ul id="players" class="players" aria-label="Players in the room"></ul>
+      <label id="public-wrap" class="public-toggle" hidden>
+        <input id="public-room" type="checkbox" />
+        <span><b>Public lobby</b><small>Shows up in everyone's list on the main menu</small></span>
+      </label>
       <div id="rules" class="rules" aria-label="Game rules"></div>
       <button id="btn-lobby" class="btn primary big" type="button">
         <span id="lobby-main">Ready up</span>
@@ -112,10 +122,17 @@
   <div id="roundchip" class="chip" hidden></div>
   <div id="studychip" class="chip" hidden></div>
   <div id="carrychip" class="chip" hidden></div>
+  <div id="stambar" hidden aria-label="Stamina"><span id="stamfill"></span></div>
   <div id="holdbar" hidden><span id="holdfill"></span></div>
   <div id="pad" hidden role="dialog" aria-label="Sketchpad"></div>
   <div id="banner" hidden aria-live="polite"></div>
   <div id="confetti" aria-hidden="true"></div>
+  <div id="news" hidden role="dialog" aria-label="News">
+    <div class="news-card">
+      <button id="news-close" class="btn small news-x" type="button">Close</button>
+      <div id="news-body"></div>
+    </div>
+  </div>
   <div id="vote" hidden role="dialog" aria-label="Vote for the next map">
     <div class="vote-card">
       <p id="vote-kicker" class="splash-kicker"></p>

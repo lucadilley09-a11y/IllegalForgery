@@ -232,12 +232,13 @@ const ATRIUM_ZONES = [
 ];
 
 function buildAtrium(api, buildBooths) {
-  const { THREE, FH, WALL_H, ROOM, lambert, glow, pool, part, at, bx, block, round, wall, floorPatch, ceilingAt } = api;
+  const { THREE, FH, WALL_H, ROOM, lambert, glow, pool, part, at, bx, block, round, wall, floorPatch, rug, ceilingAt } = api;
   const O = ROOM + 0.2;
   const POL = 0xd8d0c0, SAGE = 0x4f6f66, PLUM = 0x5a3f55, SAND = 0xb59a6a, NAVY = 0x2f3f5e, BRICK = 0x7a3a40, HALLW = 0xc9b998;
 
   // ---- Floors and ceilings ----
   floorPatch(-15, 9, 15, 15, 'marble');
+  rug(-10.5, 3, 5, 7, 0); rug(10.5, 3, 5, 7, 0, '#2f4a52'); rug(0, 0, 6, 4, 0, '#3b5a46');
   floorPatch(-6, -15, 6, 9, 'marble', 0, slabTex(THREE, '#cfc6b2', 'rgba(70,62,50,0.6)', 6, 12));
   floorPatch(-15, -15, -6, -3, 'wood', 0, carpetTex(THREE, '#6a2f3a', '#3b1820', '#c9a24a', 2.5, 3));
   floorPatch(-15, -3, -6, 9, 'wood', 0, parquetTex(THREE, '#8a6238', '#765128', 2.5, 3));
@@ -480,13 +481,14 @@ const armor = (api, x, z, ry = 0) => {
 };
 
 function buildManor(api, buildBooths) {
-  const { THREE, FH, WALL_H, ROOM, lambert, glow, pool, part, at, bx, block, round, wall, floorPatch, ceilingAt } = api;
+  const { THREE, FH, WALL_H, ROOM, lambert, glow, pool, part, at, bx, block, round, wall, floorPatch, rug, ceilingAt } = api;
   const O = ROOM + 0.2, g0 = { fl: 0, h: FH };
   const PANEL = 0x5a2f3a, GREEN = 0x3a5a48, CREAM = 0xd2c3a2, WINE = 0x6e2f3a, TEAL = 0x2f5e5a, OCHRE = 0x9a7433, SLATE = 0x4a5870;
 
   // ---- Floors ----
   floorPatch(-6, 6, 6, 15, 'marble');
   floorPatch(-6, -15, 6, 6, 'wood', 0, parquetTex(THREE, '#7a5230', '#68431f', 3, 10.5));
+  rug(0, -4, 4, 8, 0); rug(-10.5, 9, 5, 7, 0, '#2f4a52'); rug(10.5, 9, 5, 7, 0);
   floorPatch(-15, 3, -6, 15, 'wood', 0, carpetTex(THREE, '#3b5a46', '#1d3326', '#c9a24a', 2.25, 3));       // library
   floorPatch(-15, -15, -6, 3, 'wood', 0, slabTex(THREE, '#a8a090', 'rgba(60,54,46,0.7)', 4.5, 9));          // kitchen
   floorPatch(6, 3, 15, 15, 'wood', 0, carpetTex(THREE, '#6a2f3a', '#3b1820', '#d9c27a', 2.25, 3));          // dining
