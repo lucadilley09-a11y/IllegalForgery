@@ -151,8 +151,11 @@ function updateLobbyButton() {
   if (net.role === 'host') {
     const others = [...players.values()];
     const waiting = others.filter((p) => !p.ready).length;
-    main.textContent = 'Start game';
-    if (!others.length) { sub.textContent = 'Waiting for someone to join'; b.disabled = true; }
+    const s = net.settings || DEFAULT_SETTINGS;
+    const solo = !others.length && s.guard === 'ai' && s.forgers === 1;
+    main.textContent = solo ? 'Start solo heist' : 'Start game';
+    if (solo) { sub.textContent = 'Just you against the AI guard'; b.disabled = false; }
+    else if (!others.length) { sub.textContent = 'Waiting for someone to join'; b.disabled = true; }
     else if (waiting) { sub.textContent = `${others.length - waiting} of ${others.length} ready`; b.disabled = true; }
     else { sub.textContent = others.length === 1 ? 'Your friend is ready' : 'Everyone is ready'; b.disabled = false; }
   } else {
