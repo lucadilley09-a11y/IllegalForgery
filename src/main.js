@@ -1303,7 +1303,7 @@ if (safeMode) { document.documentElement.classList.add('safe'); }
 try {
   // Smooth edges cost a little speed, so they are on for machines that can afford them (?aa=1 or ?aa=0 forces it).
   const strong = (navigator.hardwareConcurrency || 4) >= 6 && (navigator.deviceMemory || 8) >= 8;
-  const wantAA = params.has('aa') ? params.get('aa') === '1' : strong;
+  const wantAA = params.has('aa') ? params.get('aa') === '1' : true; // smooth edges on by default; ?aa=0 turns them off
   if (copyMode) { glCanvas = document.createElement('canvas'); shown = $('stage').getContext('2d'); }
   renderer = new THREE.WebGLRenderer({ canvas: glCanvas || $('stage'), antialias: safeMode ? false : wantAA, powerPreference: safeMode ? 'default' : 'high-performance' });
   renderer.debug.onShaderError = (gl, program, vs, fs) => noteProblem('shader: ' + String(gl.getProgramInfoLog(program)).slice(0, 200));

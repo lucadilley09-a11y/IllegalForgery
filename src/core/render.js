@@ -36,7 +36,7 @@ export function mergeScene(scene) {
   }
 }
 
-export function makeOutlineMaterial(color = 0x0b0810) {
+export function makeOutlineMaterial(color = 0x1c1722) {
   return new THREE.LineBasicMaterial({ color });
 }
 
