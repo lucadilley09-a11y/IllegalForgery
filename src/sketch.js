@@ -21,12 +21,20 @@ export function similarity(drawn, original) {
     return g.getImageData(0, 0, cols, rows).data;
   };
   const a = sample(drawn, true), b = sample(original, false);
-  let total = 0;
+  // Measured against a blank page, so a pale painting does not hand out free marks for an empty sheet.
+  const paper = document.createElement('canvas');
+  paper.width = 1; paper.height = 1;
+  const pg = paper.getContext('2d');
+  pg.fillStyle = PAPER; pg.fillRect(0, 0, 1, 1);
+  const pp = pg.getImageData(0, 0, 1, 1).data;
+  let total = 0, blank = 0;
   for (let i = 0; i < a.length; i += 4) {
     total += Math.hypot(a[i] - b[i], a[i + 1] - b[i + 1], a[i + 2] - b[i + 2]) / 441.67;
+    blank += Math.hypot(pp[0] - b[i], pp[1] - b[i + 1], pp[2] - b[i + 2]) / 441.67;
   }
   const d = total / (cols * rows);
-  return Math.max(0, Math.min(100, Math.round(100 * (1 - d / 0.55))));
+  const worst = Math.max(0.14, (blank / (cols * rows)) * 1.1);
+  return Math.max(0, Math.min(100, Math.round(100 * (1 - d / worst))));
 }
 
 function el(tag, cls, text) {

@@ -1473,6 +1473,17 @@ function buildRoom() {
     pool('warm', lx, lz, 12, 12);
     round(lx, lz, 0.2);
   }
+  // two lanterns either side of the front door, so the way out reads from the yard
+  for (const sx2 of [-2.4, 2.4]) {
+    bx(at(sx2, ROOM + 0.5), 0.3, 0.5, 0.3, 0x2a2a32, 0, 2.7, 0);
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.34, 0.2), glow(0xffd9a0));
+    lamp.position.set(sx2, 2.7, ROOM + 0.68); scene.add(lamp);
+    pool('warm', sx2 * 0.6, ROOM + 2.2, 6, 5);
+  }
+  const doorLight = new THREE.PointLight(0xffcf98, 34, 24, 2);
+  doorLight.position.set(0, 3.6, ROOM + 5);
+  scene.add(doorLight);
+  warmLights.push(doorLight);
   const yardLight = new THREE.PointLight(0xffd9a8, 26, 26, 2);
   yardLight.position.set(0, 4.5, ROOM + 12);
   scene.add(yardLight);
@@ -1762,9 +1773,9 @@ if (gfxSetting !== 'auto') tier = gfxSetting;
 function applyTier(next) {
   tier = next;
   if (!renderer) return;
-  // warmLights: 0 west, 1 central, 2 east, 3 hall
+  // warmLights: 0 west, 1 central, 2 east, 3 hall, 4 front yard
   warmLights.forEach((l, i) => {
-    l.visible = tier === 'high' || (tier === 'medium' && (i === 1 || i === 3));
+    l.visible = tier === 'high' || (tier === 'medium' && (i === 1 || i === 3 || i === 4));
   });
   if (hemiLight) hemiLight.intensity = tier === 'high' ? 1.05 : tier === 'medium' ? 1.25 : 1.6;
   if (moonLight) moonLight.intensity = tier === 'low' ? 0.7 : 0.5;
