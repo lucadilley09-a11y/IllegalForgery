@@ -52,6 +52,8 @@ html, body {
   display: block;
   cursor: crosshair;
 }
+/* Colour grade: deeper contrast and richer colour, like a film print. One cheap pass on the finished picture. */
+#game.graded { filter: contrast(1.08) saturate(1.16) brightness(1.03); }
 
 [hidden] { display: none !important; }
 

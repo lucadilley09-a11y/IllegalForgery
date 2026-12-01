@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tag Yard (example game on the shared core)</title>
+  <style>body{color:#f5efe0;text-align:center;background:#15101a;margin:0;font:16px system-ui,-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Noto Sans,Ubuntu,Cantarell,Helvetica Neue,sans-serif}canvas{background:#2a2433;border:3px solid #000;max-width:96vw;margin-top:12px}button,input{font:inherit;margin:4px;padding:6px 12px}#msg{min-height:1.5em}</style>
+  <script type="module" crossorigin src="../assets/example-DuCGi7Vw.js"></script>
+  <link rel="modulepreload" crossorigin href="../assets/match-CeChWF_Z.js">
+</head>
+<body>
+  <h1>Tag Yard</h1>
+  <p>An example game in about 100 lines, built on <code>src/core</code>. One chaser, everyone else runs. Arrow keys / WASD move. Touch a runner to tag them.</p>
+  <div><button id="host">Host a room</button> <input id="code" maxlength="4" placeholder="CODE" /> <button id="join">Join</button> <button id="start" hidden>Start</button></div>
+  <p id="msg"></p>
+  <canvas id="c" width="640" height="420"></canvas>
+</body>
+</html>

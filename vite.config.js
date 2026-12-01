@@ -9,5 +9,6 @@ export default defineConfig({
     emptyOutDir: true,
     target: 'es2020',
     chunkSizeWarningLimit: 900,
+    rollupOptions: { input: { main: 'index.html', example: 'example/index.html' } },
   },
 });

@@ -423,6 +423,11 @@ export class RoomNet {
   }
 
 
+  // A guest sends the host a game message (the host's hostMessage hook receives it).
+  sendToHost(msg) {
+    if (this.role === 'client' && this.connected && this.hostConn && this.hostConn.open) this.hostConn.send(msg);
+  }
+
   // Host only: after the last round, back to the lobby for another go.
   backToLobby() {
     if (this.role !== 'host') return;

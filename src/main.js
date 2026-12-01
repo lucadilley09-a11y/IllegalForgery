@@ -2,9 +2,11 @@ import '@fontsource-variable/fredoka';
 import '@fontsource-variable/nunito';
 import './style.css';
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Net } from './net.js';
 import { PLAYER_COLORS, HAT_NAMES, FACE_NAMES, SKIN_TONES, cleanLook, cleanSettings, DEFAULT_SETTINGS, colorIndex, hashString, seededRandom } from './config.js';
+import { nextStep, startScale } from './core/quality.js';
+import { makeSfx, announceBanner, confetti } from './core/fx.js';
+import { mergeScene, outlineScene, outlineChar, makeOutlineMaterial } from './core/render.js';
 import { AiGuard, NODES as AI_NODES, EDGES as AI_EDGES } from './ai.js';
 import { buildCharacter, poseCharacter, drawLook, setCarry } from './character.js';
 import { makePaintingTexture, drawPainting, paintingTitle, paintingCanvasSize } from './paintings.js';
@@ -507,60 +509,12 @@ function toast(text, ms = 2600) {
 
 // ---- Game-show moments: banners, confetti and little synth sounds (no audio files) ----
 
-let audio = null;
-let muted = false;
-try { muted = localStorage.getItem('af-muted') === '1'; } catch { /* fine */ }
-function beep(notes, gap = 0.08, type = 'square', vol = 0.05) {
-  if (muted) return;
-  try {
-    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-    if (audio.state === 'suspended') audio.resume();
-    const t0 = audio.currentTime;
-    notes.forEach((f, i) => {
-      const o = audio.createOscillator(), g = audio.createGain();
-      o.type = type; o.frequency.value = f;
-      g.gain.setValueAtTime(vol, t0 + i * gap);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + i * gap + gap * 1.6);
-      o.connect(g); g.connect(audio.destination);
-      o.start(t0 + i * gap); o.stop(t0 + i * gap + gap * 1.7);
-    });
-  } catch { /* sound is a bonus */ }
-}
-const SFX = {
-  take: () => beep([330, 494], 0.07),
-  swap: () => beep([392, 330, 523], 0.07),
-  bank: () => beep([523, 659, 784, 1047], 0.07, 'triangle', 0.07),
-  round: () => beep([262, 330, 392, 523], 0.11, 'triangle', 0.07),
-  can: () => beep([196, 147, 110, 131, 98], 0.045, 'sawtooth', 0.05),
-};
-
-let bannerTimer = 0;
-function announce(text, hot = false) {
-  const b = $('banner');
-  b.textContent = text;
-  b.className = hot ? 'hot' : '';
-  b.hidden = false;
-  void b.offsetWidth; // restart the animation
-  b.classList.add('pop');
-  clearTimeout(bannerTimer);
-  bannerTimer = setTimeout(() => { b.hidden = true; }, 1950);
-}
-
-function confettiBurst(n = 26) {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const box = $('confetti');
-  for (let i = 0; i < n; i++) {
-    const p = document.createElement('i');
-    const a = Math.random() * Math.PI * 2, d = 120 + Math.random() * 260;
-    p.style.left = `calc(50% + ${Math.round((Math.random() - 0.5) * 60)}px)`;
-    p.style.background = PLAYER_COLORS[i % PLAYER_COLORS.length];
-    p.style.setProperty('--dx', Math.round(Math.cos(a) * d) + 'px');
-    p.style.setProperty('--dy', Math.round(Math.sin(a) * d * 0.7 + 160) + 'px');
-    p.style.setProperty('--rot', Math.round((Math.random() - 0.5) * 900) + 'deg');
-    box.append(p);
-    setTimeout(() => p.remove(), 1400);
-  }
-}
+const sfx = makeSfx({ take: [[330, 494], 0.07], swap: [[392, 330, 523], 0.07], bank: [[523, 659, 784, 1047], 0.07, 'triangle', 0.07], round: [[262, 330, 392, 523], 0.11, 'triangle', 0.07], can: [[196, 147, 110, 131, 98], 0.045, 'sawtooth', 0.05] }, 'af-muted');
+const SFX = sfx.play;
+const beep = sfx.beep;
+const toggleMute = () => sfx.toggle();
+const announce = (text, hot) => announceBanner($('banner'), text, hot);
+const confettiBurst = (n) => confetti($('confetti'), PLAYER_COLORS, n);
 
 // ---- Taking paintings off the wall ----
 
@@ -783,14 +737,31 @@ function onFound() {
 
 // ---- Paint cans: kick one over and everybody hears it ----
 
-const cans = [];
+const cans = [];       // { x, z, down }
 const canGeo = new THREE.CylinderGeometry(0.17, 0.17, 0.32, 8);
 const canLid = new THREE.CylinderGeometry(0.15, 0.15, 0.02, 8);
-const spillGeo = new THREE.CircleGeometry(0.55, 9);
+const spillGeo = new THREE.CircleGeometry(0.55, 9).rotateX(-Math.PI / 2);
 const CAN_COLORS = [0xc0392b, 0x2e86c1, 0xd4ac0d, 0x229954, 0x8e44ad, 0xe67e22];
+// All the cans are three instanced meshes (bodies, lids, spills): three draw calls however many there are.
+let canMeshes = null;
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _e = new THREE.Euler();
+
+function setCanMatrices(i, c) {
+  const lay = c.down ? Math.PI / 2 : 0;
+  _q.setFromEuler(_e.set(0, 0, lay));
+  _m.compose(_p.set(c.x + (c.down ? 0.1 : 0), c.down ? 0.17 : 0.16, c.z), _q, _s);
+  canMeshes.body.setMatrixAt(i, _m);
+  _m.compose(_p.set(c.x + (c.down ? 0.27 : 0), c.down ? 0.17 : 0.33, c.z), _q, _s);
+  canMeshes.lid.setMatrixAt(i, _m);
+  const k = c.down ? 1 : 0.0001;
+  _m.compose(_p.set(c.x + 0.35, 0.012, c.z), _q.identity(), _s.set(k, 1, k));
+  _s.set(1, 1, 1);
+  canMeshes.spill.setMatrixAt(i, _m);
+  for (const m of [canMeshes.body, canMeshes.lid, canMeshes.spill]) m.instanceMatrix.needsUpdate = true;
+}
 
 function clearCans() {
-  for (const c of cans) scene.remove(c.group);
+  if (canMeshes) { for (const m of [canMeshes.body, canMeshes.lid, canMeshes.spill]) { scene.remove(m); m.dispose(); } canMeshes = null; }
   cans.length = 0;
 }
 
@@ -812,28 +783,28 @@ function buildCans(seed) {
     if (!pointFree(x, z, 0.9)) continue;
     if (cans.some((c) => Math.hypot(c.x - x, c.z - z) < 3)) continue;
     if (Math.hypot(x, z - 12) < 4) continue; // keep the spawn clear
-    const g = new THREE.Group();
-    const color = CAN_COLORS[cans.length % CAN_COLORS.length];
-    const body = new THREE.Mesh(canGeo, lambert(0xb8bcc2));
-    body.position.y = 0.16;
-    const lid = new THREE.Mesh(canLid, lambert(color));
-    lid.position.y = 0.33;
-    const spill = new THREE.Mesh(spillGeo, lambert(color));
-    spill.rotation.x = -Math.PI / 2; spill.position.set(0.35, 0.012, 0); spill.visible = false;
-    g.add(body, lid, spill);
-    g.position.set(x, 0, z);
-    scene.add(g);
-    cans.push({ x, z, group: g, body, lid, spill, down: false });
+    cans.push({ x, z, down: false });
   }
+  const white = lambert(0xffffff);
+  canMeshes = {
+    body: new THREE.InstancedMesh(canGeo, lambert(0xb8bcc2), cans.length),
+    lid: new THREE.InstancedMesh(canLid, white, cans.length),
+    spill: new THREE.InstancedMesh(spillGeo, white, cans.length),
+  };
+  cans.forEach((c, i) => {
+    const col = new THREE.Color(CAN_COLORS[i % CAN_COLORS.length]);
+    canMeshes.lid.setColorAt(i, col);
+    canMeshes.spill.setColorAt(i, col);
+    setCanMatrices(i, c);
+  });
+  for (const m of [canMeshes.body, canMeshes.lid, canMeshes.spill]) { m.frustumCulled = false; scene.add(m); }
 }
 
 function onCan(i, x, z) {
   const c = cans[i];
   if (!c || c.down) return;
   c.down = true;
-  c.body.rotation.z = Math.PI / 2; c.body.position.set(0.1, 0.17, 0);
-  c.lid.rotation.z = Math.PI / 2; c.lid.position.set(0.27, 0.17, 0);
-  c.spill.visible = true;
+  setCanMatrices(i, c);
   const d = Math.hypot(x - me.x, z - me.z);
   if (d < 22) beep([196, 147, 110, 131, 98], 0.045, 'sawtooth', Math.max(0.01, 0.06 * (1 - d / 22)));
   if (net.role === 'host' && round && round.guards.length === 0) ai.brain.hear(x, z);
@@ -855,7 +826,7 @@ function stepCans() {
     if (Math.hypot(me.x - c.x, me.z - c.z) < 0.55) { onCanLocal(i, c); }
   }
 }
-function onCanLocal(i, c) { if (net.role === 'host') net.knockCan(i, c.x, c.z); else { net.knockCan(i, c.x, c.z); onCan(i, c.x, c.z); } }
+function onCanLocal(i, c) { net.knockCan(i, c.x, c.z); if (net.role !== 'host') onCan(i, c.x, c.z); }
 
 // ---- The AI guard (the host plays it; everyone sees it) ----
 
@@ -1248,7 +1219,10 @@ $('reopen').addEventListener('click', () => setMode('menu'));
 
 let renderer = null;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: false, powerPreference: 'high-performance' });
+  // Smooth edges cost a little speed, so they are on for machines that can afford them (?aa=1 or ?aa=0 forces it).
+  const strong = (navigator.hardwareConcurrency || 4) >= 6 && (navigator.deviceMemory || 8) >= 8;
+  const wantAA = params.has('aa') ? params.get('aa') === '1' : strong;
+  renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: wantAA, powerPreference: 'high-performance' });
 } catch {
   glMissing = true;
   $('hint').hidden = false;
@@ -1443,52 +1417,19 @@ function poolTexture(r, g, b, a) {
   return new THREE.CanvasTexture(c);
 }
 
-// Glue every static piece that shares a material into one mesh. The hall is a few
-// hundred small boxes, and drawing them one by one is what would cost frames.
-function underNoMerge(o) {
-  for (let p = o; p; p = p.parent) if (p.userData && p.userData.noMerge) return true;
-  return false;
-}
-
-function mergeStatic() {
-  scene.updateMatrixWorld(true);
-  const groups = new Map();
-  scene.traverse((o) => {
-    if (!o.isMesh || underNoMerge(o)) return;
-    const k = o.material.uuid;
-    if (!groups.has(k)) groups.set(k, { mat: o.material, list: [] });
-    groups.get(k).list.push(o);
-  });
-  for (const { mat, list } of groups.values()) {
-    if (list.length < 2) continue;
-    const geos = list.map((m) => {
-      const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
-      g.applyMatrix4(m.matrixWorld);
-      return g;
-    });
-    const merged = mergeGeometries(geos);
-    geos.forEach((g) => g.dispose());
-    if (!merged) continue;
-    list.forEach((m) => { m.removeFromParent(); });
-    const mesh = new THREE.Mesh(merged, mat);
-    mesh.renderOrder = mat.transparent ? 1 : 0;
-    scene.add(mesh);
-  }
-}
-
 function buildRoom() {
   const night = 0x15101a;
   scene.background = new THREE.Color(night);
   scene.fog = new THREE.Fog(night, 10, 44);
 
   // Key idea: cool moonlight from above, warm pools where the art is. Warm against cool is what stops it looking flat.
-  hemiLight = new THREE.HemisphereLight(0x8a94c2, 0x5e4538, 1.05);
+  hemiLight = new THREE.HemisphereLight(0x86a3c8, 0x6a4632, 1.05);
   scene.add(hemiLight);
   const moon = new THREE.DirectionalLight(0x9db2ff, 0.5);
   moonLight = moon;
   moon.position.set(-6, 14, 8);
   scene.add(moon);
-  for (const [x, z, color, power] of [[-10, -9, 0xffb98a, 34], [0, -9, 0xffd7a0, 38], [10, -9, 0xffc58a, 34], [0, 5, 0xffd9a8, 30]]) {
+  for (const [x, z, color, power] of [[-10, -9, 0xffae78, 34], [0, -9, 0xffd08e, 38], [10, -9, 0xffb97a, 34], [0, 5, 0xffd09a, 30]]) {
     const warm = new THREE.PointLight(color, power, 20, 2);
     warm.position.set(x, 3.5, z);
     scene.add(warm);
@@ -1988,43 +1929,10 @@ function buildRoom() {
   outlineWorld();
 }
 
-// A thin black line along every hard edge, drawn as one batch so it costs a single draw call.
-const outlineMat = new THREE.LineBasicMaterial({ color: 0x0b0810 });
-function outlineWorld() {
-  const parts = [];
-  scene.updateMatrixWorld(true);
-  scene.traverse((o) => {
-    if (!o.isMesh || !o.material || underNoMerge(o) || o.material.transparent || o.material.blending === THREE.AdditiveBlending) return;
-    if (o.material.isMeshBasicMaterial) return; // lights and signs
-    const e = new THREE.EdgesGeometry(o.geometry, 35);
-    e.applyMatrix4(o.matrixWorld);
-    parts.push(e);
-  });
-  if (!parts.length) return;
-  const geo = mergeGeometries(parts);
-  parts.forEach((p) => p.dispose());
-  if (!geo) return;
-  const lines = new THREE.LineSegments(geo, outlineMat);
-  lines.frustumCulled = false;
-  scene.add(lines);
-}
-
-// Outline for a character: each limb and the head get their own line set, shared by geometry.
-const edgeCache = new Map();
-function outlineCharacter(root) {
-  const meshes = [];
-  root.traverse((o) => { if (o.isMesh && !o.material.transparent) meshes.push(o); });
-  for (const o of meshes) {
-    o.geometry.computeBoundingBox();
-    const sz = o.geometry.boundingBox.getSize(new THREE.Vector3());
-    if (Math.max(sz.x, sz.y, sz.z) < 0.42 || Math.min(sz.x, sz.y, sz.z) < 0.04) continue; // small bits and flat decals stay clean
-    let e = edgeCache.get(o.geometry.uuid);
-    if (!e) { e = new THREE.EdgesGeometry(o.geometry, 35); edgeCache.set(o.geometry.uuid, e); }
-    const l = new THREE.LineSegments(e, outlineMat);
-    l.userData.shared = true;
-    o.add(l);
-  }
-}
+const outlineMat = makeOutlineMaterial();
+const mergeStatic = () => mergeScene(scene);
+const outlineWorld = () => outlineScene(scene, outlineMat);
+const outlineCharacter = (root) => outlineChar(root, outlineMat);
 
 if (renderer) {
   buildRoom();
@@ -2172,7 +2080,7 @@ window.addEventListener('keydown', (e) => {
   if (mode !== 'play') return;
   if (e.code === 'Escape') { setMode('menu'); return; }
   if (e.code === 'KeyQ' && !e.repeat) { openPad(); return; }
-  if (e.code === 'KeyM' && !e.repeat && mode === 'play') { muted = !muted; try { localStorage.setItem('af-muted', muted ? '1' : '0'); } catch { /* fine */ } toast(muted ? 'Sound off (M)' : 'Sound on (M)', 1500); return; }
+  if (e.code === 'KeyM' && !e.repeat && mode === 'play') { toast(toggleMute() ? 'Sound off (M)' : 'Sound on (M)', 1500); return; }
   if (e.code === 'KeyH' && !e.repeat) { toggleConceal(); return; }
   if (e.code === 'KeyF' && !e.repeat) { guardArrest(); return; }
   keys.add(e.code);
@@ -2288,8 +2196,8 @@ function stepRemote(dt, now) {
 // 60 fps is the floor. When a machine falls short the game gives things up in an order that
 // costs the picture least: lights first, then the film curve and vignette, and only then pixels.
 // Changes are applied right before a draw, so the canvas never shows a blank frame.
-const baseScale = (parseFloat(params.get('scale')) || 1) * Math.min(window.devicePixelRatio || 1, 1);
-const MIN_SCALE = 0.5;
+const baseScale = startScale(window.devicePixelRatio, parseFloat(params.get('scale')) || 1);
+const SCALE_FLOOR = 0.75;
 let renderScale = baseScale;
 let scaleDirty = false;
 
@@ -2315,6 +2223,7 @@ function applyTier(next) {
   renderer.toneMapping = tier === 'low' ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.25;
   $('vignette').hidden = tier === 'low';
+  $('game').classList.toggle('graded', tier !== 'low'); // the colour grade: a little punch, skipped on the weakest tier
   paintGfxControls();
 }
 
@@ -2422,15 +2331,10 @@ function frame(now) {
           if (slowSeconds >= 4) {
             slowSeconds = 0;
             settleSeconds = 3;
-            const i = TIERS.indexOf(tier);
-            if (i < TIERS.length - 1) {
-              applyTier(TIERS[i + 1]);
-            } else if (renderScale > baseScale * MIN_SCALE + 0.01) {
-              renderScale = Math.max(baseScale * MIN_SCALE, renderScale * 0.8);
-              scaleDirty = true;
-            } else {
-              gaveUp = true; // nothing left to give; the slowness is somewhere else
-            }
+            const step = nextStep({ scale: renderScale, tier, tiers: TIERS, floor: SCALE_FLOOR });
+            if (step.tier) applyTier(step.tier);
+            else if (step.scale) { renderScale = step.scale; scaleDirty = true; }
+            else gaveUp = true; // nothing left to give; the slowness is somewhere else
           }
         } else {
           slowSeconds = 0;
@@ -2493,6 +2397,8 @@ window.__af = {
     }
     return bad;
   },
+  calls: () => renderer && ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, tex: renderer.info.memory.textures }),
+  sceneInfo: () => { const out = {}; scene.traverse((o) => { if (!o.isMesh && !o.isLine && !o.isSprite) return; const k = (o.isSprite ? 'sprite' : o.isLine ? 'line' : (o.geometry.type + ':' + (o.geometry.attributes.position.count > 400 ? 'big' : 'small'))) + (o.visible ? '' : ':hidden'); out[k] = (out[k] || 0) + 1; }); return out; },
   cans: () => cans.map((c) => ({ x: c.x, z: c.z, down: c.down })),
   placeMe: (x, z, yaw) => { me.x = x; me.z = z; me.yaw = yaw; },
   pressKey: (k, on) => { on ? keys.add(k) : keys.delete(k); },
