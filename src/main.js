@@ -11,6 +11,7 @@ import { makeSfx, announceBanner, confetti } from './core/fx.js';
 import { mergeScene, outlineScene, outlineChar, makeOutlineMaterial } from './core/render.js';
 import { AiGuard } from './ai.js';
 import { MAPS, MAP_LIST, scatterDecor } from './maps.js';
+import { createLobbyStage } from './lobbystage.js';
 import { heightAt, settle, stairAt } from './floors.js';
 import { buildCharacter, poseCharacter, drawLook, setCarry } from './character.js';
 import { makePaintingTexture, drawPainting, paintingTitle, paintingCanvasSize } from './paintings.js';
@@ -275,7 +276,7 @@ function renderRules() {
   }
   g.append(seg);
   box.append(g, stepper('forgers', 'Forgers', 1, 6));
-  if (s.guard === 'player') box.append(stepper('guards', 'Guards', 1, 3));
+  if (s.guard === 'player') box.append(stepper('guards', 'Guards', 1, 4));
   box.append(stepper('minutes', 'Round length', 3, 10, 'min'));
   box.append(stepper('crowd', 'Visitors', 0, 60, '', 2));
   const choice = (key, label, opts) => {
@@ -1272,7 +1273,7 @@ $('news').addEventListener('click', (e) => { if (e.target === $('news')) $('news
 }
 
 // ---- Public lobbies: the list on the main menu, and the host's Public switch ----
-var LOBBY_MAX = 8;
+var LOBBY_MAX = 10;
 var lobbyList = [], lobbyState = 'looking';
 function paintLobbies() {
   const ul = $('lobby-list');
@@ -1308,6 +1309,7 @@ function syncPublic() {
   if (lobbies) lobbies.setMine($('public-room').checked ? { code: net.code, host: myName(), players: players.size + 1, max: LOBBY_MAX, started: !!net.started } : null);
 }
 $('public-room').addEventListener('change', syncPublic);
+$('lobbies-refresh').addEventListener('click', () => { lobbies.refresh(); paintLobbies(); });
 setInterval(() => { if (net.role === 'host') syncPublic(); paintLobbies(); }, 4000);
 
 $('btn-host').addEventListener('click', async (e) => {
@@ -2531,10 +2533,36 @@ function stepStamina(dt) {
   bar.classList.toggle('winded', winded);
 }
 
+// ---- The lobby stage: while the menu is open outside a round, everyone in the room stands on a little museum podium ----
+var lobbyStage = null, stageOn = false, stageSig = '', stageClock = 0, viewOff = null;
+function stepStage(dt) {
+  if (!lobbyStage && renderer && !safeMode) { try { lobbyStage = createLobbyStage({ scene, makeAvatar, disposeAvatar }); } catch (e) { noteProblem('stage: ' + e.message); lobbyStage = false; } }
+  stageOn = !!lobbyStage && mode === 'menu' && !round && !glMissing && params.get('stage') !== '0';
+  if (!lobbyStage) return;
+  lobbyStage.show(stageOn);
+  const off = stageOn && window.innerWidth > 720 ? -Math.round(($('panel').offsetWidth || 0) / 2) : 0;
+  if (off !== viewOff) {
+    viewOff = off;
+    if (off) camera.setViewOffset(window.innerWidth, window.innerHeight, off, 0, window.innerWidth, window.innerHeight); else camera.clearViewOffset();
+    camera.updateProjectionMatrix();
+  }
+  if (!stageOn) return;
+  stageClock -= dt;
+  if (stageClock <= 0) {
+    stageClock = 0.4;
+    const rows = [{ id: net.myId || 'me', name: myName(), look: cleanLook(myLook), host: net.role === 'host', ready: net.role === 'host' || meReady, you: true, none: !net.role }];
+    for (const [id, p] of players) rows.push({ id, name: p.name, look: p.look, host: id === net.hostId, ready: !!p.ready });
+    const sig = JSON.stringify(rows);
+    if (sig !== stageSig) { stageSig = sig; lobbyStage.setPlayers(rows); }
+  }
+  lobbyStage.update(dt);
+}
+
 function stepMe(dt) {
   if (mode !== 'play') {
-    // Menu: stand still and let the camera drift a little, like a slow look around the hall.
     const t = performance.now() / 1000;
+    if (stageOn) { const p = lobbyStage.cameraPose(t); camera.position.set(p.x, p.y, p.z); camera.lookAt(p.lx, p.ly, p.lz); return; }
+    // Menu without the stage: stand still and let the camera drift a little, like a slow look around the hall.
     camera.position.set(me.x, me.y + 1.62, me.z);
     camera.rotation.set(me.pitch * 0.5, me.yaw + Math.sin(t * 0.18) * 0.5, 0);
     return;
@@ -2670,6 +2698,7 @@ function resize() {
   renderer.setSize(w, h, false);
   if (shown) { $('stage').width = renderer.domElement.width; $('stage').height = renderer.domElement.height; }
   camera.aspect = w / h;
+  viewOff = null;
   camera.updateProjectionMatrix();
 }
 // A window resize also blanks the canvas, so it waits for the next draw too.
@@ -2714,6 +2743,7 @@ function frame(now) {
   last = now;
 
   try { // one failing step must never stop the picture from being drawn
+    stepStage(dt);
     stepMe(dt);
     stepStudy(dt, now);
     stepAction(dt);

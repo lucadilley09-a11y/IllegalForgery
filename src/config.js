@@ -30,7 +30,7 @@ export function cleanSettings(s) {
   return {
     guard: s.guard === 'ai' ? 'ai' : 'player',
     forgers: n(s.forgers, 1, 6, DEFAULT_SETTINGS.forgers),
-    guards: n(s.guards, 1, 3, DEFAULT_SETTINGS.guards),
+    guards: n(s.guards, 1, 4, DEFAULT_SETTINGS.guards),
     minutes: n(s.minutes, 3, 10, DEFAULT_SETTINGS.minutes),
     crowd: n(s.crowd, 0, 60, DEFAULT_SETTINGS.crowd),
     ai: ['easy', 'normal', 'hard'].includes(s.ai) ? s.ai : 'normal',

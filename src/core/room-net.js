@@ -175,6 +175,7 @@ export class RoomNet {
     if (this.names.has(conn.peer) && this.hostMessage(conn.peer, d)) return;
     if (d.t === 'votecast') { this._takeVote(conn.peer, d.pick); return; }
     if (d.t === 'hello') {
+      if (this.names.size >= (this.cfg.maxPlayers || 10)) { try { conn.send({ t: 'full' }); } catch { /* ignore */ } setTimeout(() => { try { conn.close(); } catch { /* ignore */ } }, 300); return; }
       const name = cleanName(d.name);
       const look = this.cfg.cleanLook(d.look);
       this.names.set(conn.peer, name);
@@ -295,6 +296,7 @@ export class RoomNet {
   _clientData(d) {
     if (!d || typeof d !== 'object') return;
     if (d.t !== 'welcome' && this.clientMessage(d)) return;
+    if (d.t === 'full') { clearTimeout(this.joinTimer); this.h.onStatus('That room is full (10 players).', 'bad'); this.leave?.(); return; }
     if (d.t === 'welcome') {
       this.connected = true;
       clearTimeout(this.joinTimer);

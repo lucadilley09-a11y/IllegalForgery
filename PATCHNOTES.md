@@ -1,5 +1,11 @@
 # Art Forger patch notes
 
+## v0.6.0
+- 3D lobby stage showing every player with Host / Ready badges.
+- Up to 10 players per room, up to 4 guards.
+- Lobby directory runs on four slots so the list survives tabs closing; Refresh button.
+- Wall bookcases and cabinets on all maps (only where walls are free of paintings).
+
 ## v0.5.0
 - Guard flashlight (L), with a beam everyone can see.
 - Results screen Skip button for the host.

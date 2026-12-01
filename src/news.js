@@ -3,6 +3,22 @@
 
 export const NEWS = [
   {
+    version: '0.6.0',
+    date: '2026-12-01',
+    title: 'A real lobby stage, 10 players and a sturdier lobby list',
+    sections: [
+      ['New', [
+        'Lobby stage: your character, and everyone in your room, now stand on a spotlit museum podium in front of a velvet curtain and framed paintings. Names and Host / Ready badges float above them, and ready players hop.',
+        'Up to 10 players in one room (was 8), and up to 4 guards.',
+        'Refresh button on the public lobby list.',
+        'Bookcases and glass cabinets stand against some walls on all maps.',
+      ]],
+      ['Fixes', [
+        'The public lobby list no longer disappears when one browser tab closes: several tabs now keep the list at once.',
+      ]],
+    ],
+  },
+  {
     version: '0.5.0',
     date: '2026-12-01',
     title: 'Flashlights, noisy props and a lot more furniture',

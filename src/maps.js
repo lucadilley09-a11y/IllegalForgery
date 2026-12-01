@@ -190,6 +190,63 @@ const showcase = (api, x, z, ry = 0, fl = 0) => {
   block(x, z, 0.5, 0.5, fl);
 };
 
+
+// A bookcase or a glass-fronted cabinet standing flat against a wall, facing into the room.
+const wallCase = (api, x, z, dx, dz, fl, kind, rnd) => {
+  const { THREE, FH, at, bx, glow, block } = api;
+  const y0 = fl * FH, g = at(x, z, Math.atan2(-dx, -dz));
+  const W = kind === 0 ? 1.8 : 1.3, H = kind === 0 ? 2.3 : 1.9;
+  bx(g, W, H, 0.42, kind === 0 ? 0x4a3222 : 0x2f2a34, 0, y0 + H / 2, 0);
+  if (kind === 0) {
+    const cols = [0x8c2f39, 0x2f5e5a, 0xb08d4b, 0x3f4f78, 0x6a4a7a, 0xa5683a, 0x4f6f46];
+    for (let r = 0; r < 4; r++) {
+      bx(g, W - 0.1, 0.05, 0.38, 0x2f2016, 0, y0 + 0.3 + r * 0.55, 0.03);
+      let cx = -W / 2 + 0.16;
+      while (cx < W / 2 - 0.2) { const bw = 0.07 + rnd() * 0.08, bh = 0.34 + rnd() * 0.14; bx(g, bw, bh, 0.28, cols[Math.floor(rnd() * cols.length)], cx, y0 + 0.33 + r * 0.55 + bh / 2, 0.07); cx += bw + 0.02; }
+    }
+  } else {
+    bx(g, W - 0.14, H - 0.4, 0.06, 0x9bbad0, 0, y0 + H / 2, 0.19).material = glow(0x7f9db4);
+    bx(g, 0.5, 0.5, 0.2, 0xd9c27a, 0, y0 + 0.95, 0.04).material = glow(0xd9c27a);
+    bx(g, W, 0.08, 0.5, 0xc9a24a, 0, y0 + H + 0.04, 0.02);
+  }
+  const alongX = Math.abs(dx) > 0.5;
+  block(x, z, alongX ? 0.26 : W / 2, alongX ? W / 2 : 0.26, fl);
+};
+
+function wallDressing(api, ctx, placed, rnd, nearRoute, onFloor) {
+  const { free, slots, floors } = ctx;
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  let n = 0; const st = { a: 0, b: 0, c: 0, d: 0, e: 0 };
+  for (let fl = 0; fl < floors; fl++) {
+    let tries = 0, got = 0;
+    while (got < 14 && tries++ < 4000) {
+      const x = Math.round((rnd() * 29 - 14.5) * 4) / 4, z = Math.round((rnd() * 29 - 14.5) * 4) / 4;
+      st.a++; if (!onFloor(x, z, fl) || !free(x, z, 0.5, fl)) continue;
+      st.b++; const [dx, dz] = dirs[Math.floor(rnd() * 4)];
+      let k = 0.15;
+      while (k < 1.3 && free(x + dx * k, z + dz * k, 0.0, fl)) k += 0.05;
+      if (k >= 1.3) continue;                                   // no wall that way
+      st.c++;
+      const px = x + dx * (k - 0.3), pz = z + dz * (k - 0.3);   // the back of the case touches the wall
+      const tx = -dz, tz = dx;
+      let ok = true;
+      for (const m of [-0.9, -0.45, 0, 0.45, 0.9]) {              // a straight wall run, with clear floor in front of it
+        if (free(px + dx * 0.4 + tx * m, pz + dz * 0.4 + tz * m, 0.0, fl)) ok = false;
+        if (!free(px - dx * 0.8 + tx * m, pz - dz * 0.8 + tz * m, 0.25, fl)) ok = false;
+      }
+      if (!ok || !free(px, pz, 0.0, fl) || !onFloor(px, pz, fl)) continue;
+      st.d++;
+      if (nearRoute(px, pz, fl, 0.75)) continue;
+      if (placed.some((p) => p.fl === fl && Math.hypot(p.x - px, p.z - pz) < 3.2)) continue;
+      st.e++; if (slots.some((s) => (s.fl | 0) === fl && Math.hypot(s.x - px, s.z - pz) < 1.9)) continue;
+      placed.push({ x: px, z: pz, fl });
+      wallCase(api, px, pz, dx, dz, fl, rnd() < 0.62 ? 0 : 1, rnd);
+      got++; n++;
+    }
+  }
+  return n;
+}
+
 // Decorate the corners of rooms on every map: plants, lamps, vases, glass cases, little benches.
 // Only spots that are clear all round, tucked in a corner, off the guard's routes and away from paintings are used, so nothing ever blocks a door or a painting.
 export function scatterDecor(api, ctx) {
@@ -198,12 +255,12 @@ export function scatterDecor(api, ctx) {
   const rnd = () => { st = (st * 1664525 + 1013904223) >>> 0; return st / 4294967296; };
   const segs = [];
   for (const [a, b] of edges) { const A = nodes[a], B = nodes[b]; if (A && B) segs.push([A[0], A[1], B[0], B[1], A[2] | 0, B[2] | 0]); }
-  const nearRoute = (x, z, fl) => {
+  const nearRoute = (x, z, fl, R = 1.7) => {
     for (const [ax, az, bx2, bz, fa, fb] of segs) {
       if (fa !== fl && fb !== fl) continue;
       const dx = bx2 - ax, dz = bz - az, L = dx * dx + dz * dz || 1;
       const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L));
-      if (Math.hypot(x - (ax + dx * t), z - (az + dz * t)) < 1.7) return true;
+      if (Math.hypot(x - (ax + dx * t), z - (az + dz * t)) < R) return true;
     }
     return false;
   };
@@ -226,6 +283,7 @@ export function scatterDecor(api, ctx) {
       got++; n++;
     }
   }
+  n += wallDressing(api, ctx, placed, rnd, nearRoute, onFloor);
   return n;
 }
 
