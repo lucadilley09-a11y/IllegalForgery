@@ -6,7 +6,7 @@
 // talk to each other directly.
 
 import { Peer } from 'peerjs';
-import { CODE_CHARS, ROOM_PREFIX, peerOptions } from './config.js';
+import { CODE_CHARS, ROOM_PREFIX, peerOptions, cleanLook, cleanSettings, DEFAULT_SETTINGS } from './config.js';
 
 const round2 = (n) => Math.round(n * 100) / 100;
 const cleanName = (n) => String(n || '').replace(/\s+/g, ' ').trim().slice(0, 14) || 'Player';
@@ -16,6 +16,7 @@ export class Net {
   // onPlayerJoined(id, name), onPlayerLeft(id), onState(id, p, r), onPing(ms), onReset()
   constructor(handlers) {
     this.h = handlers;
+    this.look = cleanLook({}); // how I look; set by the page before hosting or joining
     this.seed = 0; // which set of paintings the room is using; the host decides
     this._clear();
   }
@@ -33,6 +34,8 @@ export class Net {
     this.hostId = null;
     this.ready = new Map(); // host only: id -> true when that player readied up
     this.started = false;
+    this.looks = new Map(); // host only: id -> look
+    this.settings = { ...DEFAULT_SETTINGS };
     this.pingTimer = null;
     this.joinTimer = null;
   }
@@ -118,6 +121,7 @@ export class Net {
     this.myId = this.peer.id;
     this.hostId = this.myId;
     this.names.set(this.myId, name);
+    this.looks.set(this.myId, cleanLook(this.look));
     this.peer.on('connection', (conn) => this._hostAccept(conn));
     this.peer.on('error', (err) => this.h.onStatus(this._explain(err), 'fail'));
     this.peer.on('disconnected', () => {
@@ -141,17 +145,20 @@ export class Net {
     if (!d || typeof d !== 'object') return;
     if (d.t === 'hello') {
       const name = cleanName(d.name);
+      const look = cleanLook(d.look);
       this.names.set(conn.peer, name);
+      this.looks.set(conn.peer, look);
       conn.send({
         t: 'welcome',
         id: conn.peer,
         hostId: this.myId,
-        players: [...this.names].map(([id, n]) => ({ id, name: n, ready: !!this.ready.get(id) })),
+        players: [...this.names].map(([id, n]) => ({ id, name: n, ready: !!this.ready.get(id), look: this.looks.get(id) })),
         started: this.started,
         seed: this.seed,
+        settings: this.settings,
       });
-      this._broadcast({ t: 'join', id: conn.peer, name }, conn.peer);
-      this.h.onPlayerJoined(conn.peer, name);
+      this._broadcast({ t: 'join', id: conn.peer, name, look }, conn.peer);
+      this.h.onPlayerJoined(conn.peer, name, look);
       this.h.onLink('ok', `Connected: ${this.conns.size} other player${this.conns.size === 1 ? '' : 's'} in the room`);
       this.h.onStatus(`${name} joined the room.`, 'ok');
     } else if (d.t === 's') {
@@ -169,6 +176,12 @@ export class Net {
       this.names.set(conn.peer, name);
       this._broadcast({ t: 'name', id: conn.peer, name }, conn.peer);
       this.h.onPlayerRenamed?.(conn.peer, name);
+    } else if (d.t === 'look') {
+      if (!this.names.has(conn.peer)) return;
+      const look = cleanLook(d.look);
+      this.looks.set(conn.peer, look);
+      this._broadcast({ t: 'look', id: conn.peer, look }, conn.peer);
+      this.h.onPlayerLooked?.(conn.peer, look);
     } else if (d.t === 'ping') {
       conn.send({ t: 'pong', ts: d.ts });
     }
@@ -176,6 +189,7 @@ export class Net {
 
   _hostDrop(id) {
     this.ready.delete(id);
+    this.looks.delete(id);
     const known = this.conns.delete(id) | this.names.delete(id);
     if (!known) return;
     this._broadcast({ t: 'left', id });
@@ -223,7 +237,7 @@ export class Net {
       }
     }, 15000);
 
-    conn.on('open', () => conn.send({ t: 'hello', name }));
+    conn.on('open', () => conn.send({ t: 'hello', name, look: this.look }));
     conn.on('data', (d) => this._clientData(d));
     conn.on('close', () => {
       if (this.connected) {
@@ -252,9 +266,11 @@ export class Net {
       this.seed = d.seed || 0;
       this.started = !!d.started;
       this.h.onSeed?.(this.seed);
+      this.settings = cleanSettings(d.settings);
+      this.h.onSettings?.(this.settings);
       for (const p of d.players) {
         if (p.id === this.myId) continue;
-        this.h.onPlayerJoined(p.id, p.name);
+        this.h.onPlayerJoined(p.id, p.name, cleanLook(p.look));
         if (p.ready) this.h.onReady?.(p.id, true);
       }
       this.h.onRoom(this.code);
@@ -265,7 +281,12 @@ export class Net {
         if (this.hostConn && this.hostConn.open) this.hostConn.send({ t: 'ping', ts: performance.now() });
       }, 2000);
     } else if (d.t === 'join') {
-      this.h.onPlayerJoined(d.id, d.name);
+      this.h.onPlayerJoined(d.id, d.name, cleanLook(d.look));
+    } else if (d.t === 'look') {
+      this.h.onPlayerLooked?.(d.id, cleanLook(d.look));
+    } else if (d.t === 'settings') {
+      this.settings = cleanSettings(d.s);
+      this.h.onSettings?.(this.settings);
     } else if (d.t === 'left') {
       this.h.onPlayerLeft(d.id);
     } else if (d.t === 's') {
@@ -297,6 +318,25 @@ export class Net {
     this.started = true;
     this._broadcast({ t: 'start' });
     return true;
+  }
+
+  // Host only: change the rules. Everyone else sees the new rules straight away.
+  setSettings(patch) {
+    if (this.role !== 'host' || this.started) return false;
+    this.settings = cleanSettings({ ...this.settings, ...patch });
+    this._broadcast({ t: 'settings', s: this.settings });
+    this.h.onSettings?.(this.settings);
+    return true;
+  }
+
+  setLook(look) {
+    this.look = cleanLook(look);
+    if (this.role === 'host') {
+      this.looks.set(this.myId, this.look);
+      this._broadcast({ t: 'look', id: this.myId, look: this.look });
+    } else if (this.role === 'client' && this.connected && this.hostConn && this.hostConn.open) {
+      this.hostConn.send({ t: 'look', look: this.look });
+    }
   }
 
   rename(name) {

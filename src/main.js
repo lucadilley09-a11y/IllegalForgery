@@ -4,7 +4,8 @@ import './style.css';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Net } from './net.js';
-import { PLAYER_COLORS, colorIndex, hashString, seededRandom } from './config.js';
+import { PLAYER_COLORS, HAT_NAMES, FACE_NAMES, SKIN_TONES, cleanLook, cleanSettings, DEFAULT_SETTINGS, colorIndex, hashString, seededRandom } from './config.js';
+import { buildCharacter, poseCharacter, drawLook } from './character.js';
 import { makePaintingTexture, drawPainting } from './paintings.js';
 import { CHECK_DEFS, initChecks, setCheck, runNetworkChecks, buildReport, setExtraReport } from './diag.js';
 
@@ -34,6 +35,16 @@ const nameInput = $('name');
 nameInput.value = loadName();
 const myName = () => (nameInput.value.replace(/\s+/g, ' ').trim() || 'Player').slice(0, 14);
 let committedName = myName();
+
+// How I look: saved on this device, shared with the room.
+function loadLook() {
+  try {
+    const raw = localStorage.getItem('af-look');
+    if (raw) return cleanLook(JSON.parse(raw));
+  } catch { /* storage can be blocked, or the saved value is junk */ }
+  return cleanLook({ c: Math.floor(Math.random() * PLAYER_COLORS.length), s: Math.floor(Math.random() * SKIN_TONES.length) });
+}
+let myLook = loadLook();
 
 // Called when the player finishes editing their tag (Enter, or clicking away).
 function commitName() {
@@ -94,12 +105,17 @@ function renderPlayers() {
   const list = $('players');
   list.replaceChildren();
   if (!net.role) { updateLobbyButton(); return; }
-  const rows = [{ id: net.myId || 'me', name: myName(), you: true, host: net.role === 'host', ready: net.role === 'host' || meReady }];
-  for (const [id, p] of players) rows.push({ id, name: p.name, you: false, host: id === net.hostId, ready: !!p.ready });
+  const rows = [{ id: net.myId || 'me', look: myLook, name: myName(), you: true, host: net.role === 'host', ready: net.role === 'host' || meReady }];
+  for (const [id, p] of players) rows.push({ id, look: p.look, name: p.name, you: false, host: id === net.hostId, ready: !!p.ready });
   for (const r of rows) {
     const li = document.createElement('li');
     li.className = 'player';
-    li.style.background = PLAYER_COLORS[colorIndex(r.id)];
+    li.style.background = PLAYER_COLORS[cleanLook(r.look).c];
+    const icon = document.createElement('canvas');
+    icon.width = 56; icon.height = 56;
+    icon.className = 'head-icon';
+    drawLook(icon, r.look);
+    li.append(icon);
     const label = document.createElement('span');
     label.textContent = r.name;
     li.append(label);
@@ -112,6 +128,7 @@ function renderPlayers() {
     li.append(r.host ? tagEl('host', 'yes') : r.ready ? tagEl('ready', 'yes') : tagEl('not yet', 'wait'));
     list.appendChild(li);
   }
+  renderRules();
   updateLobbyButton();
 }
 
@@ -144,6 +161,113 @@ function updateLobbyButton() {
   }
 }
 
+// ---- Look picker ----
+
+const wrap = (i, d, n) => (i + d + n) % n;
+
+function paintLook() {
+  drawLook($('look-preview'), myLook);
+  $('look-h').textContent = HAT_NAMES[myLook.h];
+  $('look-f').textContent = FACE_NAMES[myLook.f];
+  for (const [id, key, list] of [['sw-c', 'c', PLAYER_COLORS], ['sw-s', 's', SKIN_TONES]]) {
+    const box = $(id);
+    if (!box.children.length) {
+      list.forEach((color, i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'swatch';
+        b.style.background = color;
+        b.setAttribute('aria-label', `${key === 'c' ? 'Shirt' : 'Skin'} ${i + 1}`);
+        b.addEventListener('click', () => setLook({ [key]: i }));
+        box.appendChild(b);
+      });
+    }
+    [...box.children].forEach((b, i) => b.setAttribute('aria-pressed', String(i === myLook[key])));
+  }
+}
+
+function setLook(patch) {
+  myLook = cleanLook({ ...myLook, ...patch });
+  try { localStorage.setItem('af-look', JSON.stringify(myLook)); } catch { /* ignore */ }
+  net.setLook(myLook);
+  paintLook();
+  renderPlayers();
+}
+
+for (const b of document.querySelectorAll('.step[data-look]')) {
+  b.addEventListener('click', () => {
+    const key = b.dataset.look;
+    const n = key === 'h' ? HAT_NAMES.length : FACE_NAMES.length;
+    setLook({ [key]: wrap(myLook[key], Number(b.dataset.d), n) });
+  });
+}
+
+// ---- Rules (the host changes them, everyone sees them) ----
+
+function elt(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function renderRules() {
+  const box = $('rules');
+  box.replaceChildren();
+  if (!net.role) return;
+  const s = net.settings || DEFAULT_SETTINGS;
+  const editable = net.role === 'host' && !net.started;
+  box.append(elt('p', 'rules-label', editable ? 'Rules' : 'Rules (the host sets these)'));
+
+  const row = (label) => {
+    const r = elt('div', 'rule');
+    r.append(elt('span', 'rule-name', label));
+    return r;
+  };
+  const stepper = (key, label, lo, hi, unit) => {
+    const r = row(label);
+    const ctl = elt('div', 'rule-ctl');
+    const minus = elt('button', 'step', '\u2212');
+    const plus = elt('button', 'step', '+');
+    for (const b of [minus, plus]) { b.type = 'button'; b.disabled = !editable; }
+    minus.setAttribute('aria-label', `Fewer ${label.toLowerCase()}`);
+    plus.setAttribute('aria-label', `More ${label.toLowerCase()}`);
+    minus.disabled = !editable || s[key] <= lo;
+    plus.disabled = !editable || s[key] >= hi;
+    minus.addEventListener('click', () => net.setSettings({ [key]: s[key] - 1 }));
+    plus.addEventListener('click', () => net.setSettings({ [key]: s[key] + 1 }));
+    ctl.append(minus, elt('span', 'rule-val', unit ? `${s[key]} ${unit}` : String(s[key])), plus);
+    r.append(ctl);
+    return r;
+  };
+
+  const g = row('Guard');
+  const seg = elt('div', 'seg seg-sm');
+  for (const [val, text] of [['player', 'A player'], ['ai', 'AI']]) {
+    const b = elt('button', 'seg-btn', text);
+    b.type = 'button';
+    b.disabled = !editable;
+    b.setAttribute('aria-pressed', String(s.guard === val));
+    b.addEventListener('click', () => net.setSettings({ guard: val }));
+    seg.append(b);
+  }
+  g.append(seg);
+  box.append(g, stepper('forgers', 'Forgers', 1, 6));
+  if (s.guard === 'player') box.append(stepper('guards', 'Guards', 1, 3));
+  box.append(stepper('minutes', 'Round length', 3, 10, 'min'));
+
+  // The plain sums: how many people, how many rounds, how long.
+  const total = players.size + 1;
+  const rounds = s.guard === 'player' ? Math.max(1, Math.ceil(total / s.guards)) : 3;
+  const note = elt('p', 'rules-note', `${total} ${total === 1 ? 'player' : 'players'} \u00b7 ${rounds} ${rounds === 1 ? 'round' : 'rounds'} \u00b7 about ${rounds * s.minutes} min`);
+  box.append(note);
+  if (s.guard === 'player') {
+    const full = s.forgers + s.guards;
+    if (total < full) note.append(elt('span', 'rules-warn', `Full game is ${s.forgers} forgers + ${s.guards} guard${s.guards > 1 ? 's' : ''}. Roles will adjust to who is here.`));
+    else if (total % s.guards) note.append(elt('span', 'rules-warn', 'Uneven: someone would guard twice.'));
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Networking
 // ---------------------------------------------------------------------------
@@ -154,7 +278,9 @@ const net = new Net({
   onStatus: setStatus,
   onRoom: (code) => { showRoom(code); renderPlayers(); },
   onLink: (state, detail) => setCheck('link', state, detail),
-  onPlayerJoined: (id, name) => addPlayer(id, name),
+  onPlayerJoined: (id, name, look) => addPlayer(id, name, look),
+  onPlayerLooked: (id, look) => relookPlayer(id, look),
+  onSettings: () => renderPlayers(),
   onPlayerLeft: (id) => removePlayer(id),
   onReady: (id, ready) => {
     const p = players.get(id);
@@ -174,6 +300,9 @@ const net = new Net({
     updateHud();
   },
 });
+
+net.look = myLook;
+paintLook();
 
 $('btn-host').addEventListener('click', async (e) => {
   const button = e.currentTarget;
@@ -948,45 +1077,57 @@ function nameSprite(name) {
   g.fillText(name, 128, 38, 220);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true }));
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, fog: false }));
   s.scale.set(1.5, 0.42, 1);
   return s;
 }
 
-const solid = (c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
-
-function makeAvatar(id, name) {
-  const r = seededRandom(hashString(id));
-  const color = new THREE.Color(PLAYER_COLORS[colorIndex(id)]);
-  const h = 1.0 + r() * 0.22;
-  const w = 0.3 + r() * 0.07;
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.82, w, h, 7), solid(color));
-  body.position.y = h / 2 + 0.2;
-  const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.25 + r() * 0.04, 0), solid(color.clone().offsetHSL(0, 0, 0.08)));
-  head.position.y = h + 0.5;
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.11, 0.14), solid(0x2b2433));
-  visor.position.set(0, h + 0.52, -0.2); // the front of a character is -Z
-  const footL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.2, 0.3), solid(0x2b2433));
-  const footR = new THREE.Mesh(footL.geometry, footL.material);
-  footL.position.set(-0.14, 0.1, -0.04);
-  footR.position.set(0.14, 0.1, -0.04);
+function makeAvatar(id, name, look) {
+  const g = buildCharacter(look);
   const tag = nameSprite(name);
-  tag.position.y = h + 1.05;
-  g.add(body, head, visor, footL, footR, tag);
+  tag.position.y = g.userData.tagY;
+  g.add(tag);
   g.userData.tag = tag;
-  g.userData.tagY = tag.position.y;
-  g.userData.body = body;
-  g.userData.baseY = body.position.y;
+  g.userData.phase = 0;
+  g.userData.amount = 0;
   scene.add(g);
   return g;
 }
 
-function addPlayer(id, name) {
+function disposeAvatar(avatar) {
+  scene.remove(avatar);
+  avatar.traverse((o) => {
+    if (o.geometry) o.geometry.dispose();
+    const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    for (const mt of mats) {
+      if (mt.map && !mt.map.userData.shared) mt.map.dispose();
+      mt.dispose();
+    }
+  });
+}
+
+function addPlayer(id, name, look) {
   if (players.has(id)) return;
-  const avatar = renderer ? makeAvatar(id, name) : null;
+  look = cleanLook(look);
+  const avatar = renderer ? makeAvatar(id, name, look) : null;
   if (avatar) avatar.visible = false; // shown once we know where they are
-  players.set(id, { name, avatar, x: 0, z: 0, yaw: 0, tx: 0, tz: 0, tyaw: 0, seen: false, moving: false });
+  players.set(id, { name, look, avatar, x: 0, z: 0, yaw: 0, tx: 0, tz: 0, tyaw: 0, seen: false, moving: false });
+  renderPlayers();
+}
+
+function relookPlayer(id, look) {
+  const p = players.get(id);
+  if (!p) return;
+  p.look = cleanLook(look);
+  if (p.avatar) {
+    const old = p.avatar;
+    const wasVisible = old.visible;
+    p.avatar = makeAvatar(id, p.name, p.look);
+    p.avatar.visible = wasVisible;
+    p.avatar.position.copy(old.position);
+    p.avatar.rotation.y = old.rotation.y;
+    disposeAvatar(old);
+  }
   renderPlayers();
 }
 
@@ -1010,13 +1151,7 @@ function renamePlayer(id, name) {
 function removePlayer(id, silent) {
   const p = players.get(id);
   if (!p) return;
-  if (p.avatar) {
-    scene.remove(p.avatar);
-    p.avatar.traverse((o) => {
-      if (o.geometry) o.geometry.dispose();
-      if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); }
-    });
-  }
+  if (p.avatar) disposeAvatar(p.avatar);
   players.delete(id);
   if (!silent) renderPlayers();
 }
@@ -1132,8 +1267,10 @@ function stepRemote(dt, now) {
     p.yaw += dy * k;
     p.avatar.position.set(p.x, 0, p.z);
     p.avatar.rotation.y = p.yaw;
-    const body = p.avatar.userData.body;
-    body.position.y = p.avatar.userData.baseY + (p.moving ? Math.abs(Math.sin(now * 0.011)) * 0.05 : 0);
+    const u = p.avatar.userData;
+    u.amount += ((p.moving ? 1 : 0) - u.amount) * Math.min(1, dt * 10);
+    if (p.moving) u.phase += dt * 11;
+    poseCharacter(p.avatar, u.phase, u.amount);
   }
 }
 
@@ -1311,6 +1448,11 @@ window.__af = {
   mode: () => mode,
   setMode,
   paintingSeed: () => paintingSeed,
+  addFake: (i) => {
+    const id = 'fake' + i;
+    addPlayer(id, ['Mina', 'Otto', 'Bea', 'Jun', 'Wren', 'Pip'][i], { c: i, h: i, f: i % 5, s: i % 4 });
+    applyState(id, [-7.5 + i * 3, 7], Math.PI + (i % 2 ? 0.3 : -0.3));
+  },
   sheet: (first, count, cols) => {
     const cw = 256, ch = 190, rows = Math.ceil(count / cols);
     const c = document.createElement('canvas'); c.width = cw * cols; c.height = ch * rows;
@@ -1322,5 +1464,5 @@ window.__af = {
     return c.toDataURL('image/png');
   },
   drawInfo: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
-  remote: () => [...players.entries()].map(([id, p]) => ({ id, name: p.name, x: p.x, z: p.z, yaw: p.yaw, seen: p.seen })),
+  remote: () => [...players.entries()].map(([id, p]) => ({ id, look: p.look, name: p.name, x: p.x, z: p.z, yaw: p.yaw, seen: p.seen })),
 };

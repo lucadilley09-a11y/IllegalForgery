@@ -11,6 +11,30 @@ export const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 // Player colours. The same list colours the 3D characters and the name tokens in the panel.
 export const PLAYER_COLORS = ['#ef6a45', '#4a9be0', '#f2b632', '#55b57a', '#a67bd6', '#ee7aa8'];
 
+// What a player can change about how they look. Indexes, so they are cheap to send.
+export const HAT_NAMES = ['No hat', 'Beret', 'Top hat', 'Flat cap', 'Fedora', 'Party cone'];
+export const FACE_NAMES = ['Smile', 'Cool', 'Worried', 'Grumpy', 'Wink'];
+export const SKIN_TONES = ['#f1c9a0', '#d9a273', '#b87a4b', '#8a5634'];
+
+export function cleanLook(l) {
+  const n = (v, max) => { v = Math.floor(Number(v)); return v >= 0 && v < max ? v : 0; };
+  l = l || {};
+  return { c: n(l.c, PLAYER_COLORS.length), h: n(l.h, HAT_NAMES.length), f: n(l.f, FACE_NAMES.length), s: n(l.s, SKIN_TONES.length) };
+}
+
+export const DEFAULT_SETTINGS = { guard: 'player', forgers: 3, guards: 1, minutes: 5 };
+
+export function cleanSettings(s) {
+  s = s || {};
+  const n = (v, lo, hi, d) => { v = Math.floor(Number(v)); return v >= lo && v <= hi ? v : d; };
+  return {
+    guard: s.guard === 'ai' ? 'ai' : 'player',
+    forgers: n(s.forgers, 1, 6, DEFAULT_SETTINGS.forgers),
+    guards: n(s.guards, 1, 3, DEFAULT_SETTINGS.guards),
+    minutes: n(s.minutes, 3, 10, DEFAULT_SETTINGS.minutes),
+  };
+}
+
 export function hashString(text) {
   let h = 2166136261;
   for (let i = 0; i < text.length; i++) {

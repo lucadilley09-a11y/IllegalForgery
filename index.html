@@ -29,6 +29,26 @@
       <p class="who-note"><span>Click your tag to change it.</span> <span class="who-sub">Everyone in the room sees it above your head.</span></p>
     </section>
 
+    <section class="look" aria-label="Your look">
+      <canvas id="look-preview" class="look-preview" width="168" height="190" aria-hidden="true"></canvas>
+      <div class="look-controls">
+        <div class="look-row">
+          <span class="look-label">Hat</span>
+          <button class="step" type="button" data-look="h" data-d="-1" aria-label="Previous hat">&lsaquo;</button>
+          <span id="look-h" class="look-val"></span>
+          <button class="step" type="button" data-look="h" data-d="1" aria-label="Next hat">&rsaquo;</button>
+        </div>
+        <div class="look-row">
+          <span class="look-label">Face</span>
+          <button class="step" type="button" data-look="f" data-d="-1" aria-label="Previous face">&lsaquo;</button>
+          <span id="look-f" class="look-val"></span>
+          <button class="step" type="button" data-look="f" data-d="1" aria-label="Next face">&rsaquo;</button>
+        </div>
+        <div class="look-row"><span class="look-label">Shirt</span><div id="sw-c" class="swatches" role="group" aria-label="Shirt colour"></div></div>
+        <div class="look-row"><span class="look-label">Skin</span><div id="sw-s" class="swatches" role="group" aria-label="Skin tone"></div></div>
+      </div>
+    </section>
+
     <section id="play" class="play" aria-label="Start or join a room">
       <button id="btn-host" class="btn primary big" type="button">
         <span>Start a room</span>
@@ -51,6 +71,7 @@
       <div id="tiles" class="tiles" aria-label="Room code"></div>
       <div class="tear" aria-hidden="true"></div>
       <ul id="players" class="players" aria-label="Players in the room"></ul>
+      <div id="rules" class="rules" aria-label="Game rules"></div>
       <button id="btn-lobby" class="btn primary big" type="button">
         <span id="lobby-main">Ready up</span>
         <small id="lobby-sub"></small>
