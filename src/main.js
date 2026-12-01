@@ -1223,6 +1223,8 @@ try {
   const strong = (navigator.hardwareConcurrency || 4) >= 6 && (navigator.deviceMemory || 8) >= 8;
   const wantAA = params.has('aa') ? params.get('aa') === '1' : strong;
   renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: wantAA, powerPreference: 'high-performance' });
+  $('game').addEventListener('webglcontextlost', e => { e.preventDefault(); });
+  $('game').addEventListener('webglcontextrestored', () => { location.reload(); });
 } catch {
   glMissing = true;
   $('hint').hidden = false;
@@ -2223,7 +2225,7 @@ function applyTier(next) {
   renderer.toneMapping = tier === 'low' ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.25;
   $('vignette').hidden = tier === 'low';
-  $('game').classList.toggle('graded', tier !== 'low'); // the colour grade: a little punch, skipped on the weakest tier
+  renderer.toneMappingExposure = tier === 'low' ? 1.25 : 1.3; // the colour grade now lives in the renderer, not a CSS filter that can blank the canvas
   paintGfxControls();
 }
 
