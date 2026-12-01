@@ -1,40 +1,95 @@
 // PEAK AI, step 0: a baseplate, a tower to climb later, and a first-person body to walk and jump with.
+import '@fontsource-variable/nunito';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x9ad0ea);
-scene.fog = new THREE.Fog(0x9ad0ea, 40, 140);
+scene.background = new THREE.Color(0xa9c4d4);
+scene.fog = new THREE.Fog(0xa9c4d4, 50, 170);
 const cam = new THREE.PerspectiveCamera(75, 1, 0.1, 300);
-scene.add(new THREE.HemisphereLight(0xffffff, 0x8a9a70, 1.5));
-const sun = new THREE.DirectionalLight(0xfff2d0, 1.6); sun.position.set(30, 60, 20); scene.add(sun);
+scene.add(new THREE.HemisphereLight(0xdfe8ee, 0x6d6a66, 1.15));
+const sun = new THREE.DirectionalLight(0xffe6c0, 1.9); sun.position.set(-26, 50, 34); scene.add(sun);
 
 const lam = (c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
-const solids = []; // axis-aligned boxes: { min, max }
-function box(w, h, d, x, y, z, color) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), lam(color));
-  m.position.set(x, y, z); scene.add(m);
-  solids.push({ min: new THREE.Vector3(x - w / 2, y - h / 2, z - d / 2), max: new THREE.Vector3(x + w / 2, y + h / 2, z + d / 2) });
+const solids = []; // axis-aligned boxes the player collides with: { min, max }
+const solid = (w, h, d, x, y, z) => solids.push({ min: new THREE.Vector3(x - w / 2, y - h / 2, z - d / 2), max: new THREE.Vector3(x + w / 2, y + h / 2, z + d / 2) });
+
+// Small deterministic random, so the wall looks the same every visit.
+let seed = 7;
+const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+
+// The baseplate: cool mid gray, mottled by hand, with a faint 4 m grid so distance and height read.
+{
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = '#8d9094'; g.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 260; i++) {
+    const v = 120 + Math.floor(rnd() * 40);
+    g.fillStyle = `rgba(${v},${v + 2},${v + 6},${0.05 + rnd() * 0.09})`;
+    g.beginPath(); g.ellipse(rnd() * 512, rnd() * 512, 10 + rnd() * 60, 8 + rnd() * 40, rnd() * 3, 0, 7); g.fill();
+  }
+  g.strokeStyle = 'rgba(40,44,50,0.28)'; g.lineWidth = 2; g.strokeRect(1, 1, 510, 510);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(200 / 4 / 1, 200 / 4 / 1);
+  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshLambertMaterial({ map: tex }));
+  plate.rotation.x = -Math.PI / 2; scene.add(plate);
+  solid(200, 1, 200, 0, -0.5, 0);
 }
-box(200, 1, 200, 0, -0.5, 0, 0x9a9a9a);          // the gray baseplate
-box(24, 40, 2, 0, 20, -14, 0x6c6c6c);             // the wall to climb
+
+// The wall: 24 m wide, 40 m tall, front face at z = -13. Built from irregular slabs, each a little recessed and a
+// little different in tone, darker and grubbier near the ground. The collision is one flat box, so no slab ever sticks out.
+{
+  const W = 24, H = 40, FACE = -13, DEPTH = 2;
+  solid(W, H, DEPTH, 0, H / 2, FACE - DEPTH / 2);
+  const parts = [];
+  const add = (w, h, d, x, y, z, r, g, b) => {
+    const geo = new THREE.BoxGeometry(w, h, d).toNonIndexed();
+    geo.translate(x, y, z);
+    const n = geo.attributes.position.count, col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { col[i * 3] = r; col[i * 3 + 1] = g; col[i * 3 + 2] = b; }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.deleteAttribute('uv');
+    parts.push(geo);
+  };
+  add(W, H, DEPTH - 0.3, 0, H / 2, FACE - DEPTH / 2 - 0.15, 0.1, 0.1, 0.11); // dark backing shows through the joints
+  const tone = new THREE.Color();
+  for (let y = 0; y < H;) {
+    const rowH = 0.9 + rnd() * 0.9;
+    const h = Math.min(rowH, H - y);
+    for (let x = -W / 2; x < W / 2;) {
+      const w = Math.min(1.1 + rnd() * 1.6, W / 2 - x);
+      const sunk = rnd() * 0.22, gap = 0.05;
+      const grime = Math.max(0, 1 - (y + h / 2) / 7); // dirt near the ground
+      const warm = rnd() < 0.18 ? 0.04 : 0; // an occasional rust-tinted slab
+      const l = 0.30 + rnd() * 0.1 - grime * 0.08;
+      tone.setRGB(l + warm, l + warm * 0.4 + 0.008, l + 0.03);
+      add(w - gap, h - gap, 0.5, x + w / 2, y + h / 2, FACE - sunk - 0.25, tone.r, tone.g, tone.b);
+      x += w;
+    }
+    y += h;
+  }
+  const geo = mergeGeometries(parts);
+  parts.forEach((q) => q.dispose());
+  scene.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })));
+}
 
 const R = 0.35, H = 1.7;
 const me = { p: new THREE.Vector3(0, 0, 6), v: new THREE.Vector3(), yaw: 0, pitch: 0, ground: false };
 const keys = {};
 let grab = false;
 const st = { cur: 100, max: 100, fallFrom: 0 };
-const fill = document.getElementById('fill'), bar = document.getElementById('bar');
-const lost = document.createElement('div');
-lost.style.cssText = 'position:absolute;right:0;top:0;height:100%;background:#7a2a2a;';
-bar.style.position = 'relative'; bar.appendChild(lost);
+const fill = document.getElementById('fill'), lost = document.getElementById('lost'), num = document.getElementById('num');
+const cross = document.getElementById('cross'), intro = document.getElementById('intro');
+document.addEventListener('pointerlockchange', () => { intro.hidden = document.pointerLockElement === canvas; });
 addEventListener('mousedown', (e) => { if (e.button === 0 && document.pointerLockElement === canvas) grab = true; });
 addEventListener('mouseup', (e) => { if (e.button === 0) grab = false; });
 addEventListener('keydown', (e) => { keys[e.code] = true; });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 canvas.addEventListener('click', () => canvas.requestPointerLock?.());
+intro.querySelector('button').addEventListener('click', () => canvas.requestPointerLock?.());
 addEventListener('mousemove', (e) => {
   if (document.pointerLockElement !== canvas) return;
   me.yaw -= e.movementX * 0.0025;
@@ -102,7 +157,8 @@ function frame(now) {
     st.cur = Math.min(st.max, st.cur + 25 * dt);
   } else if (!wall && me.p.y > st.fallFrom) st.fallFrom = me.p.y;
   st.cur = Math.max(0, Math.min(st.cur, st.max));
-  fill.style.width = st.cur + '%'; lost.style.width = (100 - st.max) + '%';
+  fill.style.width = st.cur + '%'; lost.style.width = (100 - st.max) + '%'; num.textContent = Math.round(st.cur);
+  cross.classList.toggle('on', !!wall);
   if (me.p.y < -30) { me.p.set(0, 0, 6); st.max = 100; st.cur = 100; }
   cam.position.set(me.p.x, me.p.y + 1.55, me.p.z);
   cam.rotation.set(me.pitch, me.yaw, 0, 'YXZ');

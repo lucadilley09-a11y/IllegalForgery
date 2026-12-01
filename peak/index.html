@@ -6,19 +6,62 @@
   <title>PEAK AI</title>
   <link rel="icon" href="data:," />
   <style>
-    html, body { margin: 0; height: 100%; overflow: hidden; background: #9ad0ea; font-family: system-ui, sans-serif; }
+    :root {
+      --ink: #1f2327; --paper: #ecebe6; --muted: #7b8086; --line: #3a4046;
+      --accent: #e8b14a; --injury: #a8483c; --panel: #23272b;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #a9c4d4; font-family: 'Nunito Variable', system-ui, sans-serif; color: var(--paper); }
     canvas { display: block; width: 100%; height: 100%; }
-    #hud { position: fixed; left: 16px; bottom: 16px; width: 220px; }
-    #bar { height: 14px; background: #0006; border-radius: 7px; overflow: hidden; }
-    #fill { height: 100%; width: 100%; background: #f2c14e; }
-    #hint { position: fixed; top: 12px; left: 12px; color: #123; font-size: 14px; }
-    #hint a { color: #123; }
+
+    #hud { position: fixed; left: 24px; bottom: 24px; width: 248px; }
+    #hud .row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+    #hud .label { font-size: 12px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: var(--paper); text-shadow: 0 1px 2px #1f232799; }
+    #hud #num { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; text-shadow: 0 1px 2px #1f232799; }
+    #bar { position: relative; height: 12px; background: #1f2327b8; border: 1px solid #1f2327; border-radius: 3px; overflow: hidden; }
+    #fill { height: 100%; width: 100%; background: var(--accent); }
+    #lost { position: absolute; right: 0; top: 0; height: 100%; width: 0; background: var(--injury); }
+
+    #cross { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: var(--paper); opacity: 0.7; transition: transform 120ms ease-out, background-color 120ms ease-out; }
+    #cross.on { background: var(--accent); transform: scale(1.8); opacity: 1; }
+
+    #intro { position: fixed; inset: 0; display: flex; align-items: flex-end; padding: 0 0 12vh 8vw; background: linear-gradient(90deg, #1f2327cc 0%, #1f232700 62%); }
+    #intro[hidden] { display: none; }
+    #intro .card { max-width: 360px; }
+    #intro h1 { margin: 0 0 4px; font-size: 44px; line-height: 1; font-weight: 900; letter-spacing: -0.01em; }
+    #intro .tag { margin: 0 0 28px; font-size: 15px; line-height: 1.5; color: #cfd2d4; }
+    #intro dl { display: grid; grid-template-columns: 96px 1fr; gap: 8px 12px; margin: 0 0 28px; font-size: 14px; }
+    #intro dt { color: var(--muted); font-weight: 700; }
+    #intro dd { margin: 0; color: var(--paper); }
+    #intro button { font: inherit; font-weight: 800; font-size: 15px; letter-spacing: 0.02em; padding: 12px 22px; color: var(--ink); background: var(--accent); border: 0; border-radius: 3px; cursor: pointer; transition: background-color 120ms ease-out, transform 120ms ease-out; }
+    #intro button:hover { background: #f0c068; }
+    #intro button:active { transform: translateY(1px); background: #d9a23c; }
+    #intro button:focus-visible, #intro a:focus-visible { outline: 2px solid var(--paper); outline-offset: 3px; }
+    #intro a { margin-left: 20px; color: #cfd2d4; font-size: 14px; text-underline-offset: 3px; }
+    #intro a:hover { color: var(--paper); }
   </style>
 </head>
 <body>
   <canvas id="c"></canvas>
-  <div id="hint">Click to play · WASD move · Space jump · hold mouse or E at the wall to climb · Esc release · <a href="../">back</a></div>
-  <div id="hud"><div id="bar"><div id="fill"></div></div></div>
+  <div id="cross" aria-hidden="true"></div>
+  <div id="hud" aria-label="Stamina">
+    <div class="row"><span class="label">Stamina</span><span id="num">100</span></div>
+    <div id="bar"><div id="fill"></div><div id="lost"></div></div>
+  </div>
+  <div id="intro">
+    <div class="card">
+      <h1>PEAK AI</h1>
+      <p class="tag">Climb the wall without running out of stamina. A long fall costs you some of it for good.</p>
+      <dl>
+        <dt>Move</dt><dd>W A S D, Shift to run</dd>
+        <dt>Jump</dt><dd>Space</dd>
+        <dt>Grab the wall</dt><dd>Hold mouse or E, facing it</dd>
+        <dt>Climb</dt><dd>W S up and down, A D sideways</dd>
+        <dt>Leave</dt><dd>Esc</dd>
+      </dl>
+      <button type="button">Click to play</button><a href="../">All games</a>
+    </div>
+  </div>
   <script type="module" src="./main.js"></script>
 </body>
 </html>
