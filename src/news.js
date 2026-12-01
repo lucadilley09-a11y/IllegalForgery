@@ -3,6 +3,19 @@
 
 export const NEWS = [
   {
+    version: '0.6.1',
+    date: '2026-12-01',
+    title: 'Lobby and bookcase fixes',
+    sections: [
+      ['Fixes', [
+        'Bookcases and glass cabinets no longer flicker (z-fighting): they are rebuilt as open frames, and the back-room shelves got the same fix.',
+        'Cabinets and bookcases now only stand against real walls, never against benches or other furniture. Glass cabinets show items inside.',
+        'The lobby spotlight no longer flickers where it meets the floor.',
+        'Characters stand still in the lobby instead of hopping.',
+      ]],
+    ],
+  },
+  {
     version: '0.6.0',
     date: '2026-12-01',
     title: 'A real lobby stage, 10 players and a sturdier lobby list',

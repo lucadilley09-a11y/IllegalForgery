@@ -1,5 +1,10 @@
 # Art Forger patch notes
 
+## v0.6.1
+- Bookcases/cabinets rebuilt as open frames (no z-fighting); only placed on real walls; glass cabinets show items.
+- Back-room shelf z-fight fixed.
+- Lobby spotlight flicker fixed; lobby characters no longer hop.
+
 ## v0.6.0
 - 3D lobby stage showing every player with Host / Ready badges.
 - Up to 10 players per room, up to 4 guards.

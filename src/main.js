@@ -1673,7 +1673,7 @@ function makeApi() {
     return g;
   };
   const bx = (g, w, h, d, color, x, y, z) => part(g, new THREE.BoxGeometry(w, h, d), lambert(color), x, y, z);
-  const block = (x, z, hw, hd, f) => colliders.push({ circle: false, x, z, hw, hd, f });
+  const block = (x, z, hw, hd, f, wall = false) => colliders.push({ circle: false, x, z, hw, hd, f, wall });
   const round = (x, z, r, f) => colliders.push({ circle: true, x, z, r, f });
 
   const floorPatch = (x1, z1, x2, z2, kind, fl = 0, tex) => {
@@ -1750,7 +1750,7 @@ function makeApi() {
         put(new THREE.Mesh(size(len, 1.0, Tw + 0.04), panel), mid, 0.5);
         put(new THREE.Mesh(size(len, 0.07, Tw + 0.09), panelRail), mid, 1.04);
       }
-      if (axis === 'x') block(mid, fixed, len / 2, T / 2, cf); else block(fixed, mid, T / 2, len / 2, cf);
+      if (axis === 'x') block(mid, fixed, len / 2, T / 2, cf, true); else block(fixed, mid, T / 2, len / 2, cf, true);
     }
     put(new THREE.Mesh(size(b - a, 0.2, Tw + 0.16), cornice), (a + b) / 2, WH - 0.1);
     for (const [c, w] of cuts) {
@@ -1978,7 +1978,7 @@ function buildMuseum(api) {
       bx(g, 0.07, 1.95, 0.5, 0x5a5a56, sxm * (len / 2 - 0.04), 0.98, 0);
     }
     [0.3, 0.85, 1.4, 1.95].forEach((y) => {
-      bx(g, len, 0.05, 0.5, 0x7a6a50, 0, y, 0);
+      bx(g, len, 0.05, 0.46, 0x7a6a50, 0, y, 0);
       if (y < 1.9) for (let i = 0; i < 3 + Math.floor(rnd() * 3); i++) {
         const w = 0.25 + rnd() * 0.35, h = 0.2 + rnd() * 0.3;
         bx(g, w, h, 0.3 + rnd() * 0.15, [0x9a9186, 0xb08d4b, 0x5d7a8a, 0xa5503a, 0x6a7a52][Math.floor(rnd() * 5)], (rnd() - 0.5) * (len - 0.8), y + 0.03 + h / 2, (rnd() - 0.5) * 0.1);
@@ -2224,7 +2224,7 @@ function buildRoom(mapId = 'museum') {
   const api = makeApi();
   if (m.id === 'museum') buildMuseum(api); else m.build(api, buildBooths);
   buildYard(api);
-  if (params.get('decor') !== '0') scatterDecor(api, { free: (x, z, pad, fl) => pointFree(x, z, pad, fl), rects: floorRects, nodes: m.nodes || {}, edges: m.edges || [], slots: paintingSlots, floors: m.floors || 1, seed: m.id.split('').reduce((a, c) => a * 31 + c.charCodeAt(0), 7) });
+  if (params.get('decor') !== '0') scatterDecor(api, { free: (x, z, pad, fl) => pointFree(x, z, pad, fl), walls: colliders.filter((c) => c.wall), rects: floorRects, nodes: m.nodes || {}, edges: m.edges || [], slots: paintingSlots, floors: m.floors || 1, seed: m.id.split('').reduce((a, c) => a * 31 + c.charCodeAt(0), 7) });
   if (params.has('floatcheck')) { window.__floaters = findFloaters(); window.__zfights = findZFights(); }
   mergeStatic();
   outlineWorld();

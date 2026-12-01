@@ -83,7 +83,7 @@ export function createLobbyStage({ scene, makeAvatar, disposeAvatar }) {
 
   // ---- per-slot spot pools and cones (shown only where someone stands) ----
   const poolTex = poolTexture();
-  const poolMat = new THREE.MeshBasicMaterial({ map: poolTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.9 });
+  const poolMat = new THREE.MeshBasicMaterial({ map: poolTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.9, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   const coneGeo = new THREE.ConeGeometry(1.15, 7, 14, 1, true).translate(0, -3.5, 0);
   const coneMat = new THREE.MeshBasicMaterial({ color: 0xffe2a8, transparent: true, opacity: 0.075, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   const slots = [];
@@ -157,7 +157,7 @@ export function createLobbyStage({ scene, makeAvatar, disposeAvatar }) {
     for (const [id, f] of folks) if (!seen.has(id)) { group.remove(f.avatar); disposeAvatar(f.avatar); if (f.badge) { f.badge.material.map.dispose(); f.badge.material.dispose(); } folks.delete(id); }
     slots.forEach((s, i) => { const on = i < count; s.pool.visible = s.cone.visible = on; });
     // light follows the final standing spots
-    ordered.forEach((r) => { const f = folks.get(r.id); const sp = f.target; const s = slots[f.slot]; s.pool.position.set(sp.x, sp.y + 0.03, sp.z); s.cone.position.set(sp.x, sp.y + 7, sp.z); });
+    ordered.forEach((r) => { const f = folks.get(r.id); const sp = f.target; const s = slots[f.slot]; s.pool.position.set(sp.x, sp.y + 0.09, sp.z); s.cone.position.set(sp.x, sp.y + 7.08, sp.z); });
   }
 
   let t = 0;
@@ -172,7 +172,7 @@ export function createLobbyStage({ scene, makeAvatar, disposeAvatar }) {
       const walking = Math.hypot(dx, dz) > 0.05;
       f.x += dx * k; f.z += dz * k; f.y += (tg.y - f.y) * k;
       const a = f.avatar;
-      const hop = f.ready ? Math.pow(Math.max(0, Math.sin(t * 3.2 + f.i * 1.3)), 6) * 0.14 : 0;
+      const hop = 0;
       a.position.set(f.x, f.y + hop + Math.sin(t * 1.7 + f.i) * 0.012, f.z);
       a.rotation.y = Math.PI - f.x * 0.07 + (walking ? 0 : Math.sin(t * 0.6 + f.i) * 0.06);
       const r = a.userData.rig;

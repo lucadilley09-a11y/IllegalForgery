@@ -194,51 +194,69 @@ const showcase = (api, x, z, ry = 0, fl = 0) => {
 // A bookcase or a glass-fronted cabinet standing flat against a wall, facing into the room.
 const wallCase = (api, x, z, dx, dz, fl, kind, rnd) => {
   const { THREE, FH, at, bx, glow, block } = api;
+  if (typeof window !== 'undefined') (window.__cases = window.__cases || []).push([x, z, dx, dz, fl, kind]);
   const y0 = fl * FH, g = at(x, z, Math.atan2(-dx, -dz));
-  const W = kind === 0 ? 1.8 : 1.3, H = kind === 0 ? 2.3 : 1.9;
-  bx(g, W, H, 0.42, kind === 0 ? 0x4a3222 : 0x2f2a34, 0, y0 + H / 2, 0);
+  const W = kind === 0 ? 1.8 : 1.3, H = kind === 0 ? 2.3 : 1.9, WOOD = kind === 0 ? 0x4a3222 : 0x2f2a34;
+  // an open frame (back, two sides, top, plinth) so nothing inside shares a plane with it
+  bx(g, W, H, 0.04, WOOD, 0, y0 + H / 2, -0.17);
+  bx(g, 0.07, H, 0.42, WOOD, -(W / 2 - 0.035), y0 + H / 2, 0);
+  bx(g, 0.07, H, 0.42, WOOD, W / 2 - 0.035, y0 + H / 2, 0);
+  bx(g, W, 0.08, 0.44, WOOD, 0, y0 + H + 0.0, 0);
+  bx(g, W - 0.02, 0.14, 0.4, 0x2f2016, 0, y0 + 0.07, 0.01);
   if (kind === 0) {
     const cols = [0x8c2f39, 0x2f5e5a, 0xb08d4b, 0x3f4f78, 0x6a4a7a, 0xa5683a, 0x4f6f46];
     for (let r = 0; r < 4; r++) {
-      bx(g, W - 0.1, 0.05, 0.38, 0x2f2016, 0, y0 + 0.3 + r * 0.55, 0.03);
-      let cx = -W / 2 + 0.16;
-      while (cx < W / 2 - 0.2) { const bw = 0.07 + rnd() * 0.08, bh = 0.34 + rnd() * 0.14; bx(g, bw, bh, 0.28, cols[Math.floor(rnd() * cols.length)], cx, y0 + 0.33 + r * 0.55 + bh / 2, 0.07); cx += bw + 0.02; }
+      const sy = 0.34 + r * 0.52;
+      bx(g, W - 0.2, 0.04, 0.34, 0x2f2016, 0, y0 + sy, -0.01);
+      let cx = -W / 2 + 0.2;
+      while (cx < W / 2 - 0.26) { const bw = 0.07 + rnd() * 0.08, bh = 0.3 + rnd() * 0.14; bx(g, bw, bh, 0.24, cols[Math.floor(rnd() * cols.length)], cx + bw / 2, y0 + sy + 0.02 + bh / 2, -0.04); cx += bw + 0.025; }
     }
   } else {
-    bx(g, W - 0.14, H - 0.4, 0.06, 0x9bbad0, 0, y0 + H / 2, 0.19).material = glow(0x7f9db4);
-    bx(g, 0.5, 0.5, 0.2, 0xd9c27a, 0, y0 + 0.95, 0.04).material = glow(0xd9c27a);
-    bx(g, W, 0.08, 0.5, 0xc9a24a, 0, y0 + H + 0.04, 0.02);
+    bx(g, W - 0.14, 0.04, 0.36, 0x2f2016, 0, y0 + 0.62, -0.01);
+    bx(g, W - 0.14, 0.04, 0.36, 0x2f2016, 0, y0 + 1.3, -0.01);
+    bx(g, 0.28, 0.4, 0.2, 0xd9c27a, -0.3, y0 + 0.84, -0.02).material = glow(0xd9c27a);
+    bx(g, 0.22, 0.3, 0.2, 0x8c2f39, 0.25, y0 + 0.79, -0.02);
+    bx(g, 0.3, 0.3, 0.2, 0x5f8a62, -0.1, y0 + 1.5, -0.02);
+    bx(g, 0.2, 0.36, 0.2, 0xb08d4b, 0.3, y0 + 1.53, -0.02).material = glow(0xb08d4b);
+    const pane = bx(g, W - 0.16, H - 0.2, 0.02, 0xcfe6f2, 0, y0 + H / 2 + 0.02, 0.19);
+    pane.material = new THREE.MeshBasicMaterial({ color: 0xcfe6f2, transparent: true, opacity: 0.16, depthWrite: false });
+    pane.renderOrder = 3;
   }
   const alongX = Math.abs(dx) > 0.5;
   block(x, z, alongX ? 0.26 : W / 2, alongX ? W / 2 : 0.26, fl);
 };
 
 function wallDressing(api, ctx, placed, rnd, nearRoute, onFloor) {
-  const { free, slots, floors } = ctx;
-  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-  let n = 0; const st = { a: 0, b: 0, c: 0, d: 0, e: 0 };
+  const { free, walls, slots, floors } = ctx;
+  let n = 0;
+  // every spot along every wall run, on both sides, in random order
+  const cand = [];
+  for (const c of walls) {
+    const alongX = c.hw > c.hd, half = alongX ? c.hw : c.hd, thick = alongX ? c.hd : c.hw;
+    if (half < 1.2) continue;
+    for (let t = -half + 1.0; t <= half - 1.0 + 1e-6; t += 0.5) for (const side of [-1, 1]) {
+      const off = thick + 0.27;
+      const x = alongX ? c.x + t : c.x + side * off, z = alongX ? c.z + side * off : c.z + t;
+      cand.push({ x, z, dx: alongX ? 0 : -side, dz: alongX ? -side : 0, f: c.f, r: rnd() });
+    }
+  }
+  cand.sort((p, q) => p.r - q.r);
   for (let fl = 0; fl < floors; fl++) {
-    let tries = 0, got = 0;
-    while (got < 14 && tries++ < 4000) {
-      const x = Math.round((rnd() * 29 - 14.5) * 4) / 4, z = Math.round((rnd() * 29 - 14.5) * 4) / 4;
-      st.a++; if (!onFloor(x, z, fl) || !free(x, z, 0.5, fl)) continue;
-      st.b++; const [dx, dz] = dirs[Math.floor(rnd() * 4)];
-      let k = 0.15;
-      while (k < 1.3 && free(x + dx * k, z + dz * k, 0.0, fl)) k += 0.05;
-      if (k >= 1.3) continue;                                   // no wall that way
-      st.c++;
-      const px = x + dx * (k - 0.3), pz = z + dz * (k - 0.3);   // the back of the case touches the wall
-      const tx = -dz, tz = dx;
+    let got = 0;
+    for (const k of cand) {
+      if (got >= 16) break;
+      if (k.f !== undefined && k.f !== fl) continue;
+      const { x: px, z: pz, dx, dz } = k, tx = -dz, tz = dx;
+      if (!onFloor(px, pz, fl, -0.3)) continue;
       let ok = true;
-      for (const m of [-0.9, -0.45, 0, 0.45, 0.9]) {              // a straight wall run, with clear floor in front of it
-        if (free(px + dx * 0.4 + tx * m, pz + dz * 0.4 + tz * m, 0.0, fl)) ok = false;
-        if (!free(px - dx * 0.8 + tx * m, pz - dz * 0.8 + tz * m, 0.25, fl)) ok = false;
+      for (const m of [-0.9, -0.45, 0, 0.45, 0.9]) {
+        if (!free(px + tx * m, pz + tz * m, 0.08, fl)) ok = false;                          // nothing else where the case stands
+        if (!free(px - dx * 0.85 + tx * m, pz - dz * 0.85 + tz * m, 0.25, fl)) ok = false;  // and clear floor in front of it
       }
-      if (!ok || !free(px, pz, 0.0, fl) || !onFloor(px, pz, fl)) continue;
-      st.d++;
+      if (!ok) continue;
       if (nearRoute(px, pz, fl, 0.75)) continue;
       if (placed.some((p) => p.fl === fl && Math.hypot(p.x - px, p.z - pz) < 3.2)) continue;
-      st.e++; if (slots.some((s) => (s.fl | 0) === fl && Math.hypot(s.x - px, s.z - pz) < 1.9)) continue;
+      if (slots.some((s) => (s.fl | 0) === fl && Math.hypot(s.x - px, s.z - pz) < 1.9)) continue;
       placed.push({ x: px, z: pz, fl });
       wallCase(api, px, pz, dx, dz, fl, rnd() < 0.62 ? 0 : 1, rnd);
       got++; n++;
@@ -250,6 +268,7 @@ function wallDressing(api, ctx, placed, rnd, nearRoute, onFloor) {
 // Decorate the corners of rooms on every map: plants, lamps, vases, glass cases, little benches.
 // Only spots that are clear all round, tucked in a corner, off the guard's routes and away from paintings are used, so nothing ever blocks a door or a painting.
 export function scatterDecor(api, ctx) {
+  if (typeof window !== 'undefined') window.__cases = [];
   const { free, rects, nodes, edges, slots, floors, seed } = ctx;
   let st = seed >>> 0;
   const rnd = () => { st = (st * 1664525 + 1013904223) >>> 0; return st / 4294967296; };
@@ -264,7 +283,7 @@ export function scatterDecor(api, ctx) {
     }
     return false;
   };
-  const onFloor = (x, z, fl) => rects.some((r) => r.fl === fl && x > r.x1 + 0.7 && x < r.x2 - 0.7 && z > r.z1 + 0.7 && z < r.z2 - 0.7);
+  const onFloor = (x, z, fl, mg = 0.7) => rects.some((r) => r.fl === fl && x > r.x1 + mg && x < r.x2 - mg && z > r.z1 + mg && z < r.z2 - mg);
   const placed = [];
   const kinds = [(x, z, fl) => plant(api, x, z, fl, 1 + rnd() * 0.3), (x, z, fl) => lampPost(api, x, z, fl), (x, z, fl) => vase(api, x, z, fl, [0x4f7aa8, 0xa8503a, 0x5f8a62, 0x8a6aa8][Math.floor(rnd() * 4)]), (x, z, fl) => showcase(api, x, z, rnd() * 3, fl)];
   let n = 0;
