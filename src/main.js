@@ -8,6 +8,7 @@ import { PLAYER_COLORS, HAT_NAMES, FACE_NAMES, SKIN_TONES, cleanLook, cleanSetti
 import { buildCharacter, poseCharacter, drawLook, setCarry } from './character.js';
 import { makePaintingTexture, drawPainting, paintingTitle, paintingCanvasSize } from './paintings.js';
 import { SketchPad, similarity } from './sketch.js';
+import { bakeCharacter, makeRoutes, routePose, randomLook } from './crowd.js';
 import { CHECK_DEFS, initChecks, setCheck, runNetworkChecks, buildReport, setExtraReport } from './diag.js';
 
 const $ = (id) => document.getElementById(id);
@@ -259,6 +260,7 @@ function renderRules() {
   box.append(g, stepper('forgers', 'Forgers', 1, 6));
   if (s.guard === 'player') box.append(stepper('guards', 'Guards', 1, 3));
   box.append(stepper('minutes', 'Round length', 3, 10, 'min'));
+  box.append(stepper('crowd', 'Visitors', 0, 20));
 
   // The plain sums: how many people, how many rounds, how long.
   const total = players.size + 1;
@@ -335,6 +337,8 @@ function startRound(r) {
   out = false; freezeUntil = 0; actUntil = 0;
   for (const p of players.values()) { p.seenAt = 0; p.out = false; if (p.avatar) p.avatar.visible = !!p.seen; }
   applyRoles();
+  setStationsVisible();
+  buildCrowd((net.settings || DEFAULT_SETTINGS).crowd, paintingSeed ^ (r.n * 7919));
   colorVans();
   $('hint').textContent = roleOf(net.myId) === 'guard' ? HINT_GUARD : HINT_FORGER;
   spawnMe();
@@ -503,7 +507,7 @@ let vanHint = false;
 let actUntil = 0;       // while this is in the future, other players can see you working on a painting
 let out = false;        // arrested for this round
 let freezeUntil = 0;    // searched, or a guard who tagged the wrong person
-const HOLD_LOAD = 1.2;
+const HOLD_LOAD = 1.2, HOLD_CHANGE = 1.4;
 const HINT_FORGER = 'W A S D walk \u00b7 Shift run \u00b7 Q sketchpad \u00b7 E hold to take \u00b7 H hide \u00b7 Esc menu';
 const HINT_GUARD = 'W A S D walk \u00b7 Shift run \u00b7 F arrest \u00b7 hold R search \u00b7 hold E inspect a painting \u00b7 Esc menu';
 const HOLD_TAKE = 2.5, HOLD_SWAP = 4, ACT_RANGE = 3.2;
@@ -631,7 +635,13 @@ function stepGuard(dt, now) {
     if (what) { pl.seenAt = now; pl.seenWhat = what; }
     if (dist < ARREST_RANGE && facing > 0.75 && dist < bestDist) { best = id; bestDist = dist; }
   }
-  if (best) {
+  let npcBest = false;
+  for (const it of crowd.items) {
+    const dx = it.x - me.x, dz = it.z - me.z, dist = Math.hypot(dx, dz);
+    if (dist < ARREST_RANGE && dist < bestDist && (dx * fx + dz * fz) / dist > 0.75 && lineOfSight(me.x, me.z, it.x, it.z)) { npcBest = true; bestDist = dist; }
+  }
+  if (npcBest) guardTarget = { id: null, npc: true, evidence: null };
+  else if (best) {
     const pl = players.get(best);
     guardTarget = { id: best, evidence: pl.seenAt && now - pl.seenAt < 7000 ? pl.seenWhat : null };
   }
@@ -654,13 +664,13 @@ function stepGuard(dt, now) {
     $('holdfill').style.width = Math.min(100, (guardHold.t / need) * 100) + '%';
     if (guardHold.t >= need) {
       guardHold.t = 0; guardHold.kind = ''; keys.delete('KeyR'); keys.delete('KeyE'); bar.hidden = true;
-      if (want === 'search') net.search(guardTarget.id); else net.inspect(wall);
+      if (want === 'search') { if (guardTarget.npc) announce('Clean.'); else net.search(guardTarget.id); } else net.inspect(wall);
     }
   } else bar.hidden = true;
   if (now >= toastUntil) {
     const chip = $('studychip');
     if (guardTarget) {
-      const nm = (players.get(guardTarget.id) || {}).name || 'Someone';
+      const nm = 'Someone';
       chip.textContent = guardTarget.evidence ? `${nm} · seen ${guardTarget.evidence} · F to arrest` : `${nm} · nothing seen · hold R to search`;
       chip.hidden = false;
     } else if (wall >= 0) { chip.textContent = 'Something is off about this one · hold E to inspect'; chip.hidden = false; }
@@ -670,6 +680,7 @@ function stepGuard(dt, now) {
 
 function guardArrest() {
   if (!guardTarget || performance.now() < freezeUntil) return;
+  if (guardTarget.npc) { freezeUntil = performance.now() + 10000; announce('Wrong person!', true); toast('Just a visitor. Frozen for a moment.', 3000); return; }
   net.arrest(guardTarget.id);
 }
 
@@ -705,6 +716,44 @@ function onFound() {
   SFX.take();
 }
 
+// ---- Visitors and quick-change booths ----
+
+const crowd = { items: [], t0: 0 };
+const stations = [];   // { x, z, group }
+
+function buildCrowd(count, seed) {
+  for (const it of crowd.items) { scene.remove(it.mesh); it.mesh.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+  crowd.items = [];
+  crowd.t0 = performance.now();
+  if (!renderer) return;
+  for (const route of makeRoutes(count, seed)) {
+    const mesh = bakeCharacter(route.look, outlineMat);
+    mesh.position.set(0, -50, 0);
+    scene.add(mesh);
+    crowd.items.push({ mesh, route, x: 0, z: 0, yaw: 0 });
+  }
+}
+
+function stepCrowd(now) {
+  const t = (now - crowd.t0) / 1000;
+  for (const it of crowd.items) {
+    const p = routePose(it.route, t);
+    it.x = p.x; it.z = p.z;
+    it.mesh.position.set(p.x, p.moving ? Math.abs(Math.sin(t * 9 + it.route.ph)) * 0.035 : 0, p.z);
+    it.mesh.rotation.y = p.yaw;
+  }
+}
+
+function setStationsVisible() {
+  const show = !round || roleOf(net.myId) !== 'guard'; // booths are for forgers only
+  for (const s of stations) s.group.visible = show;
+}
+
+function nearStation() {
+  if (roleOf(net.myId) === 'guard' || out || mode !== 'play') return null;
+  return stations.find((s) => Math.hypot(me.x - s.x, me.z - s.z) < 1.9) || null;
+}
+
 // ---- Vans ----
 
 function myVanIndex() {
@@ -725,6 +774,13 @@ function colorVans() {
 function nearMyVan() {
   const v = vans[myVanIndex()];
   return !!v && roleOf(net.myId) !== 'guard' && Math.hypot(me.x - v.x, me.z - v.restZ) < 2.6;
+}
+
+function changeLook() {
+  setLook(randomLook());
+  actUntil = 0;
+  announce('New look!');
+  SFX.swap();
 }
 
 function depositAll() {
@@ -751,6 +807,15 @@ function stepAction(dt) {
   const target = (mode === 'play' && !padOpen && !out && performance.now() >= freezeUntil && phase !== 'reveal' && phase !== 'over' && roleOf(net.myId) !== 'guard') ? actionTarget() : -1;
   const bar = $('holdbar');
   if (!keys.has('KeyE')) needRelease = false;
+  const st = !padOpen && phase !== 'reveal' && phase !== 'over' && performance.now() >= freezeUntil ? nearStation() : null;
+  if (st) {
+    if (!keys.has('KeyE') || needRelease) { holdT = 0; bar.hidden = true; return; }
+    holdT += dt;
+    bar.hidden = false;
+    $('holdfill').style.width = Math.min(100, (holdT / HOLD_CHANGE) * 100) + '%';
+    if (holdT >= HOLD_CHANGE) { holdT = 0; needRelease = true; bar.hidden = true; changeLook(); }
+    return;
+  }
   const canLoad = mode === 'play' && !padOpen && phase !== 'reveal' && phase !== 'over' && carried.length > 0 && nearMyVan();
   if (canLoad) {
     if (!keys.has('KeyE') || needRelease) { holdT = 0; bar.hidden = true; vanHint = true; return; }
@@ -805,6 +870,7 @@ function stepStudy(dt, now) {
   else if (best >= 0) lookDwell += dt;
   if (best >= 0 && lookDwell >= 0.8) studied = best;
   if (now < toastUntil) return;
+  if (nearStation()) { chip.textContent = 'Quick-change booth \u00b7 hold E for a new look'; chip.hidden = false; return; }
   if (carried.length && nearMyVan()) { chip.textContent = 'Your van \u00b7 hold E to load what you are carrying'; chip.hidden = false; return; }
   if (best >= 0) {
     const can = actionTarget() === best;
@@ -1173,11 +1239,16 @@ function poolTexture(r, g, b, a) {
 
 // Glue every static piece that shares a material into one mesh. The hall is a few
 // hundred small boxes, and drawing them one by one is what would cost frames.
+function underNoMerge(o) {
+  for (let p = o; p; p = p.parent) if (p.userData && p.userData.noMerge) return true;
+  return false;
+}
+
 function mergeStatic() {
   scene.updateMatrixWorld(true);
   const groups = new Map();
   scene.traverse((o) => {
-    if (!o.isMesh) return;
+    if (!o.isMesh || underNoMerge(o)) return;
     const k = o.material.uuid;
     if (!groups.has(k)) groups.set(k, { mat: o.material, list: [] });
     groups.get(k).list.push(o);
@@ -1692,6 +1763,21 @@ function buildRoom() {
     crown.position.set(tx, 3.2 * s, tz); scene.add(crown);
   }
 
+
+  // ---- Quick-change booths: forgers only, so they stay out of the merged scenery ----
+  for (const [bxp, bzp, ry] of [[-13.4, -13.4, Math.PI / 4], [13.6, 13.4, -Math.PI * 0.75]]) {
+    const g = at(bxp, bzp, ry);
+    g.userData.noMerge = true;
+    bx(g, 1.5, 2.3, 0.14, 0x6a4f9a, 0, 1.15, 0.42);          // back panel
+    bx(g, 0.14, 2.3, 0.95, 0x6a4f9a, -0.68, 1.15, 0);        // sides
+    bx(g, 0.14, 2.3, 0.95, 0x6a4f9a, 0.68, 1.15, 0);
+    part(g, new THREE.BoxGeometry(1.5, 0.14, 0.95), glow(0xff8a5a), 0, 2.37, 0);   // glowing roof stripe, easy to spot
+    const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.5, 0.03), glow(0x8fb4d6));
+    mirror.position.set(0, 1.3, 0.34); g.add(mirror);
+    for (const [hx, hc] of [[-0.45, 0xd2451e], [-0.15, 0x4a9be0], [0.15, 0xf2b632], [0.45, 0x55b57a]]) bx(g, 0.2, 0.55, 0.06, hc, hx, 1.45, -0.42);
+    block(bxp, bzp, 0.85, 0.85);
+    stations.push({ x: bxp, z: bzp, group: g });
+  }
   mergeStatic();
   outlineWorld();
 }
@@ -1702,7 +1788,7 @@ function outlineWorld() {
   const parts = [];
   scene.updateMatrixWorld(true);
   scene.traverse((o) => {
-    if (!o.isMesh || !o.material || o.material.transparent || o.material.blending === THREE.AdditiveBlending) return;
+    if (!o.isMesh || !o.material || underNoMerge(o) || o.material.transparent || o.material.blending === THREE.AdditiveBlending) return;
     if (o.material.isMeshBasicMaterial) return; // lights and signs
     const e = new THREE.EdgesGeometry(o.geometry, 35);
     e.applyMatrix4(o.matrixWorld);
@@ -1738,6 +1824,8 @@ if (renderer) {
   buildRoom();
   // Nothing in the room moves, so stop recomputing its matrices every frame.
   scene.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; });
+  buildCrowd(DEFAULT_SETTINGS.crowd, paintingSeed);
+  setStationsVisible();
 }
 
 // ---- Characters ----
@@ -1814,6 +1902,7 @@ function relookPlayer(id, look) {
   const p = players.get(id);
   if (!p) return;
   p.look = cleanLook(look);
+  p.seenAt = 0;
   rebuildAvatar(id);
   renderPlayers();
 }
@@ -1978,6 +2067,7 @@ function stepRemote(dt, now) {
     const u = p.avatar.userData;
     u.amount += ((p.moving ? 1 : 0) - u.amount) * Math.min(1, dt * 10);
     if (p.moving) u.phase += dt * 11;
+    if (u.tag) u.tag.visible = !(round && roleOf(net.myId) === 'guard' && p.role === 'forger');
     u.rig = u.rig || p.avatar.userData.rig;
     u.rig.pad.visible = !!p.pad;
     poseCharacter(p.avatar, u.phase, u.amount);
@@ -2086,6 +2176,7 @@ function frame(now) {
   stepStudy(dt, now);
   stepAction(dt);
   stepGuard(dt, now);
+  stepCrowd(now);
   updateRoundChip(now);
   stepRemote(dt, now);
 
@@ -2169,6 +2260,9 @@ window.__af = {
   },
   copies: () => copies,
   banked: () => banked.slice(),
+  crowd: () => crowd.items.map((i) => ({ x: i.x, z: i.z })),
+  stations: () => stations.map((s) => ({ x: s.x, z: s.z })),
+  buildCrowd: (n) => buildCrowd(n, paintingSeed),
   out: () => out,
   frozen: () => performance.now() < freezeUntil,
   guardTarget: () => guardTarget,
