@@ -869,7 +869,7 @@ const banked = [];                 // painting slots this player has loaded into
 
 const lambertCache = new Map();
 function lambert(color) {
-  if (!lambertCache.has(color)) lambertCache.set(color, new THREE.MeshLambertMaterial({ color, flatShading: true }));
+  if (!lambertCache.has(color)) lambertCache.set(color, new THREE.MeshLambertMaterial({ color, flatShading: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
   return lambertCache.get(color);
 }
 
@@ -1556,6 +1556,45 @@ function buildRoom() {
   }
 
   mergeStatic();
+  outlineWorld();
+}
+
+// A thin black line along every hard edge, drawn as one batch so it costs a single draw call.
+const outlineMat = new THREE.LineBasicMaterial({ color: 0x0b0810 });
+function outlineWorld() {
+  const parts = [];
+  scene.updateMatrixWorld(true);
+  scene.traverse((o) => {
+    if (!o.isMesh || !o.material || o.material.transparent || o.material.blending === THREE.AdditiveBlending) return;
+    if (o.material.isMeshBasicMaterial) return; // lights and signs
+    const e = new THREE.EdgesGeometry(o.geometry, 35);
+    e.applyMatrix4(o.matrixWorld);
+    parts.push(e);
+  });
+  if (!parts.length) return;
+  const geo = mergeGeometries(parts);
+  parts.forEach((p) => p.dispose());
+  if (!geo) return;
+  const lines = new THREE.LineSegments(geo, outlineMat);
+  lines.frustumCulled = false;
+  scene.add(lines);
+}
+
+// Outline for a character: each limb and the head get their own line set, shared by geometry.
+const edgeCache = new Map();
+function outlineCharacter(root) {
+  const meshes = [];
+  root.traverse((o) => { if (o.isMesh && !o.material.transparent) meshes.push(o); });
+  for (const o of meshes) {
+    o.geometry.computeBoundingBox();
+    const sz = o.geometry.boundingBox.getSize(new THREE.Vector3());
+    if (Math.max(sz.x, sz.y, sz.z) < 0.42 || Math.min(sz.x, sz.y, sz.z) < 0.04) continue; // small bits and flat decals stay clean
+    let e = edgeCache.get(o.geometry.uuid);
+    if (!e) { e = new THREE.EdgesGeometry(o.geometry, 35); edgeCache.set(o.geometry.uuid, e); }
+    const l = new THREE.LineSegments(e, outlineMat);
+    l.userData.shared = true;
+    o.add(l);
+  }
 }
 
 if (renderer) {
@@ -1590,6 +1629,7 @@ function nameSprite(name) {
 
 function makeAvatar(id, name, look, role) {
   const g = buildCharacter(look, role);
+  outlineCharacter(g);
   const tag = nameSprite(name);
   tag.position.y = g.userData.tagY;
   g.add(tag);
