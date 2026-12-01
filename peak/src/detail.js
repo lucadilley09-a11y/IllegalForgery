@@ -1,0 +1,44 @@
+// A small tileable grain texture, sampled from three directions (triplanar) so rock and ground get fine detail
+// on every slope without needing UVs or any downloaded image.
+import * as THREE from 'three';
+
+export function makeDetailTexture(size = 256) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = size; const g = cv.getContext('2d'), img = g.createImageData(size, size);
+  let s = 90210; const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+  const oct = [[8, 0.5], [16, 0.28], [32, 0.14], [64, 0.08]];
+  const grids = oct.map(([n]) => { const a = new Float32Array(n * n); for (let i = 0; i < a.length; i++) a[i] = rnd(); return a; });
+  const sm = (t) => t * t * (3 - 2 * t);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    let v = 0;
+    for (let k = 0; k < oct.length; k++) {
+      const n = oct[k][0], fx = (x / size) * n, fy = (y / size) * n, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = sm(fx - x0), ty = sm(fy - y0), a = grids[k];
+      const at = (i, j) => a[((j % n + n) % n) * n + ((i % n + n) % n)];
+      v += oct[k][1] * ((at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx) * (1 - ty) + (at(x0, y0 + 1) * (1 - tx) + at(x0 + 1, y0 + 1) * tx) * ty);
+    }
+    const c = Math.max(0, Math.min(255, Math.round(v * 255))), o = (y * size + x) * 4; img.data[o] = img.data[o + 1] = img.data[o + 2] = c; img.data[o + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t;
+}
+
+// Adds triplanar grain to a Lambert material: one coarse and one fine sample, fading out with distance.
+export function addGrain(material, tex, strength = 1, flat = false) {
+  material.onBeforeCompile = (sh) => {
+    sh.uniforms.detailMap = { value: tex }; sh.uniforms.grain = { value: strength };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNor;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(position, 1.0)).xyz;\nvWNor = normalize(mat3(modelMatrix) * normal);');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNor;\nuniform sampler2D detailMap;\nuniform float grain;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      {
+        vec3 gn = ${flat ? 'normalize(cross(dFdx(vWPos), dFdy(vWPos)))' : 'normalize(vWNor)'};
+        vec3 w = pow(abs(gn), vec3(4.0)); w /= (w.x + w.y + w.z);
+        float a = texture2D(detailMap, vWPos.zy * 0.085).r * w.x + texture2D(detailMap, vWPos.xz * 0.085).r * w.y + texture2D(detailMap, vWPos.xy * 0.085).r * w.z;
+        float b = texture2D(detailMap, vWPos.zy * 0.55).r * w.x + texture2D(detailMap, vWPos.xz * 0.55).r * w.y + texture2D(detailMap, vWPos.xy * 0.55).r * w.z;
+        float fade = 1.0 - smoothstep(35.0, 120.0, length(vViewPosition));
+        float m = (0.62 + 0.9 * a) * (0.8 + 0.4 * b);
+        diffuseColor.rgb *= mix(1.0, m, grain * fade);
+      }`);
+  };
+  material.customProgramCacheKey = () => 'grain';
+  return material;
+}

@@ -1,0 +1,52 @@
+// Stamina, afflictions and passing out. The bar IS your health: afflictions each take a coloured bite out of its maximum,
+// and when they fill the whole bar you pass out. Resting, food and medicine are how you win bar space back.
+import { CFG } from './config.js';
+import { clamp } from './rng.js';
+
+export const AFFLICTIONS = {
+  injury: { label: 'Injury', color: '#e0453a', icon: '✚' },
+  hunger: { label: 'Hunger', color: '#e8a53a', icon: '●' },
+  cold: { label: 'Cold', color: '#6ec6ff', icon: '❄' },
+  hot: { label: 'Heat', color: '#ff7a2e', icon: '♨' },
+  poison: { label: 'Poison', color: '#a05bd6', icon: '☠' },
+  drowsy: { label: 'Drowsy', color: '#ff8fc4', icon: 'z' },
+  weight: { label: 'Weight', color: '#8d939c', icon: '▲' },
+};
+
+export class Survival {
+  constructor() { this.reset(true); }
+  reset(full = true) {
+    this.aff = { injury: 0, hunger: full ? 0 : this.aff.hunger * 0.5, cold: 0, hot: 0, poison: 0, drowsy: 0, weight: this.aff?.weight || 0 };
+    this.stamina = 100; this.reserve = 0; this.delay = 0; this.exhausted = false; this.poisonTime = 0; this.lastCause = '';
+  }
+  get total() { let s = 0; for (const k in this.aff) s += this.aff[k]; return s; }
+  get usableMax() { return clamp(100 - this.total, 0, 100); }
+  get passedOut() { return this.total >= 99.5; }
+  get canExert() { return !this.exhausted && this.stamina > 0.01; }
+
+  add(kind, amount) { this.aff[kind] = clamp(this.aff[kind] + amount, 0, 100); if (amount > 0) this.lastCause = kind; }
+  cure(kind, amount) { this.aff[kind] = clamp(this.aff[kind] - amount, 0, 100); }
+  addReserve(a) { this.reserve = clamp(this.reserve + a, 0, 100); }
+
+  // Spending drains the normal bar first, then the reserve.
+  spend(a) { this.delay = CFG.stamina.regenDelay; const fromBar = Math.min(this.stamina, a); this.stamina -= fromBar; a -= fromBar; if (a > 0) this.reserve = Math.max(0, this.reserve - a); }
+  drain(perSecond, dt) { this.spend(perSecond * dt); }
+
+  // ctx: { exerting, regenMul, nearFire, coldRate, hotRate, hungerPaused, weight }
+  update(dt, ctx) {
+    const S = CFG.stamina, a = this.aff;
+    a.weight = clamp(ctx.weight * CFG.weight.perPoint, 0, 60);
+    if (!ctx.hungerPaused) a.hunger = Math.min(CFG.hunger.cap, a.hunger + CFG.hunger.rate * dt);
+    if (this.poisonTime > 0) { this.poisonTime -= dt; a.poison = clamp(a.poison + CFG.poison.perSecond * dt, 0, 100); }
+    else a.poison = Math.max(0, a.poison - CFG.poison.decay * dt);
+    // Cold only leaves near a flame or with a warming item; it does not wear off by itself.
+    a.cold = clamp(a.cold + (ctx.coldRate || 0) * dt - (ctx.nearFire ? CFG.cold.fire * dt : 0), 0, 100);
+    a.hot = clamp(a.hot + (ctx.hotRate || 0) * dt - (ctx.hotRate > 0 ? 0 : CFG.hot.decay * dt), 0, 100);
+    a.drowsy = Math.max(0, a.drowsy - CFG.drowsyDecay * dt);
+    this.delay = Math.max(0, this.delay - dt);
+    const max = this.usableMax;
+    if (!ctx.exerting && this.delay <= 0) this.stamina += (S.regen * (ctx.regenMul ?? 1) * (ctx.nearFire ? 1.25 : 1)) * dt;
+    this.stamina = clamp(this.stamina, 0, max);
+    if (this.stamina <= 0.01) this.exhausted = true; else if (this.exhausted && this.stamina >= S.exhaustedUntil) this.exhausted = false;
+  }
+}

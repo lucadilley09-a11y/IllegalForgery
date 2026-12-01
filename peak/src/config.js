@@ -1,0 +1,36 @@
+// Every number that decides how the game feels lives here, so tuning never means hunting through code.
+export const CFG = {
+  grid: { X0: -120, NX: 240, Z0: -960, NZ: 1000, CELL: 1 }, // terrain grid; z runs from the sea (+40) up to the summit (-960)
+  startZ: 20,
+  seaLevel: 0.25,
+
+  player: {
+    R: 0.35, offs: [0.35, 0.95, 1.45], eye: 1.58, eyeCrouch: 1.05,
+    walk: 4.3, sprint: 7.4, crouch: 2.2, jump: 7.3, gravity: 24, accel: 40, airAccel: 7, friction: 12,
+    walkableNy: 0.68,          // steeper than this and you slide
+    reach: 1.0,                // how far from your chest a surface can be and still be grabbed
+    hold: 0.52,                // distance your chest keeps from the wall while climbing
+    climbUp: 1.55, climbSide: 1.35, climbDown: 1.9,
+    lunge: 6.4, lungeCooldown: 0.22,
+    ropeSpeed: 2.4, maxX: 106,
+  },
+
+  // Stamina is out of 100. Afflictions (injury, hunger, cold...) each take a bite out of the bar's maximum.
+  stamina: {
+    regen: 26, regenDelay: 0.85,
+    sprint: 7, jump: 6, lunge: 14,
+    climbMove: 8.5, climbHold: 2.6, rope: 4.2, ropeHold: 1.2,
+    exhaustedUntil: 12,        // after hitting zero you cannot sprint or grab until this much comes back
+  },
+  hunger: { rate: 0.11, cap: 80 },       // percent of the bar per second
+  weight: { perPoint: 2.2 },            // percent of the bar per weight point carried
+  poison: { perSecond: 3, decay: 0.25 },
+  cold: { blizzard: 1.3, base: 0.08, fire: 7 },
+  hot: { lava: 6, base: 0.35, decay: 0.9 },
+  drowsyDecay: 0.7,
+  downSeconds: 60,
+
+  fall: { safe: 5.5, tumble: 10.5, perMetre: 4.4 },
+
+  camera: { fov: 75, sens: 0.0022, climbFov: 4 },
+};

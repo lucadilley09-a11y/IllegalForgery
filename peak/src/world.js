@@ -1,0 +1,316 @@
+// The world around the player: terrain and props, camps with fires and fog walls, luggage, loose items, ropes and pitons,
+// lava, weather, and the sky and light that change from one stage of the mountain to the next.
+import * as THREE from 'three';
+import { CFG } from './config.js';
+import { Terrain, tOfZ } from './terrain.js';
+import { Props, collideProps, nearestProp } from './props.js';
+import { BIOMES, envAt } from './biomes.js';
+import { ITEMS, makeItem, buildItemModel } from './items.js';
+import { mulberry32, lerp, clamp, smoothstep } from './rng.js';
+import { makeDetailTexture, addGrain } from './detail.js';
+
+const _tc = {}, _pc = {}, _n = new THREE.Vector3();
+const LOOT = {
+  shore: [['trailberry', 5], ['sunfruit', 4], ['marshmallow', 3], ['bandage', 3], ['sparkdrink', 1], ['rope', 1]],
+  canopy: [['trailberry', 4], ['sourberry', 3], ['sunfruit', 3], ['glowcap', 3], ['bandage', 3], ['rope', 2], ['piton', 2], ['antidote', 1]],
+  frost: [['marshmallow', 4], ['warmstone', 4], ['sparkdrink', 2], ['bandage', 3], ['piton', 3], ['rope', 3], ['antidote', 1], ['sunfruit', 2]],
+  ember: [['sunfruit', 3], ['medkit', 2], ['antidote', 3], ['warmstone', 2], ['rope', 3], ['piton', 3], ['sparkdrink', 3], ['marshmallow', 2]],
+  crown: [['medkit', 3], ['sparkdrink', 3], ['rope', 3], ['piton', 3], ['bandage', 3], ['sunfruit', 2]],
+};
+const pick = (rnd, table) => { const tot = table.reduce((s, e) => s + e[1], 0); let r = rnd() * tot; for (const [id, w] of table) if ((r -= w) <= 0) return id; return table[0][0]; };
+
+export class World {
+  constructor(scene, seed) {
+    this.scene = scene; this.seed = seed;
+    this.terrain = new Terrain(seed); this.props = new Props(this.terrain, seed);
+    this.items = []; this.crates = []; this.ropes = []; this.pitons = []; this.lava = []; this.camps = this.terrain.camps;
+    this.env = {}; this.time = 0; this.weather = { rain: 0, snow: 0, gust: 0, wind: 0.3, heat: 0 };
+    this.checkpoint = null; this.shadowsOn = true;
+  }
+
+  async init(onProgress) {
+    const sc = this.scene, T = this.terrain;
+    await T.generate(onProgress);
+    this.detail = makeDetailTexture(); this.terrainMat = addGrain(new THREE.MeshLambertMaterial({ vertexColors: true }), this.detail, 1);
+    T.buildMeshes(sc, this.terrainMat, onProgress);
+    await new Promise((r) => setTimeout(r, 0));
+    this.props.build(sc, onProgress);
+    this._lights(); this._sky(); this._sea(); this._camps(); this._lava(); this._loot(); this._weatherFx();
+    onProgress?.(1);
+  }
+
+  _lights() {
+    const sc = this.scene;
+    this.hemi = new THREE.HemisphereLight(0xffffff, 0x888888, 1); sc.add(this.hemi);
+    this.sun = new THREE.DirectionalLight(0xffffff, 2); this.sun.position.set(-40, 70, 30); this.sun.castShadow = true;
+    const s = this.sun.shadow; s.mapSize.set(2048, 2048); s.camera.left = s.camera.bottom = -52; s.camera.right = s.camera.top = 52; s.camera.near = 10; s.camera.far = 220; s.bias = -0.0006; s.normalBias = 0.5;
+    sc.add(this.sun, this.sun.target);
+    this.fireLight = new THREE.PointLight(0xff9a4a, 0, 30, 1.6); sc.add(this.fireLight);
+    sc.fog = new THREE.Fog(0xbfe0ee, 60, 300); sc.background = new THREE.Color(0xbfe0ee);
+  }
+  _sky() {
+    const mat = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false,
+      uniforms: { top: { value: new THREE.Color() }, hor: { value: new THREE.Color() } },
+      vertexShader: 'varying vec3 v; void main(){ v = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: ['uniform vec3 top;', 'uniform vec3 hor;', 'varying vec3 v;', 'void main(){', '  float h = clamp(v.y*1.6+0.08,0.0,1.0);', '  gl_FragColor = vec4(mix(hor, top, pow(h,0.7)), 1.0);', '  #include <colorspace_fragment>', '}'].join('\n') });
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(420, 24, 12), mat); this.sky.renderOrder = -10; this.sky.frustumCulled = false; this.scene.add(this.sky);
+  }
+  _sea() {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1600, 900), new THREE.MeshLambertMaterial({ color: 0x4aa7c0, transparent: true, opacity: 0.82 }));
+    m.rotation.x = -Math.PI / 2; m.position.set(0, CFG.seaLevel, 400); this.scene.add(m); this.sea = m;
+  }
+
+  // ---- camps, fires, fog walls ---------------------------------------------------------------------------------
+  _camps() {
+    const sc = this.scene, T = this.terrain;
+    const logM = new THREE.MeshLambertMaterial({ color: 0x5c3d24, flatShading: true }), stoneM = new THREE.MeshLambertMaterial({ color: 0x858a8e, flatShading: true });
+    const flameM = new THREE.MeshBasicMaterial({ color: 0xffa23a, transparent: true, opacity: 0.9, fog: false }), flame2 = new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.95, fog: false });
+    const fogTex = this._fogTexture();
+    for (const c of this.camps) {
+      const g = new THREE.Group(); g.position.set(c.x, c.y, c.z); const stat = new THREE.Group(); g.add(stat); c.stat = stat;
+      for (let i = 0; i < 3; i++) { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 1.2, 6), logM); l.rotation.set(Math.PI / 2 - 0.5, 0, 0); l.rotation.order = 'YXZ'; l.rotation.y = i * 2.1; l.position.y = 0.2; stat.add(l); }
+      for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283, s = new THREE.Mesh(new THREE.IcosahedronGeometry(0.2 + (i % 3) * 0.04, 0), stoneM); s.position.set(Math.cos(a) * 0.85, 0.1, Math.sin(a) * 0.85); stat.add(s); }
+      const fl = new THREE.Group(); fl.visible = false;
+      for (let i = 0; i < 4; i++) { const f = new THREE.Mesh(new THREE.ConeGeometry(0.28 - i * 0.04, 1.0 + i * 0.2, 6), i % 2 ? flame2 : flameM); f.position.set((i - 1.5) * 0.08, 0.6, (i % 2 - 0.5) * 0.12); fl.add(f); }
+      g.add(fl); c.flame = fl; c.group = g; c.lit = c.id === 'base' ? true : false; fl.visible = c.lit;
+      // checkpoint flag
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 3.2, 5), logM); pole.position.set(2.2, 1.6, 1.0); stat.add(pole);
+      const cloth = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.7), new THREE.MeshLambertMaterial({ color: [0xd9622b, 0x3aa6a0, 0xe0b53a, 0xc43a4c, 0x7a5ac2, 0xf0f0e8][this.camps.indexOf(c)], side: THREE.DoubleSide })); cloth.position.set(2.75, 2.85, 1.0); g.add(cloth); c.cloth = cloth;
+      // a tent
+      const tent = new THREE.Mesh(new THREE.ConeGeometry(1.6, 1.8, 4), new THREE.MeshLambertMaterial({ color: 0xc9a066, flatShading: true })); tent.position.set(-3.4, 0.9, -1.2); tent.rotation.y = 0.8; stat.add(tent);
+      sc.add(g);
+      if (c.wallZ !== null) {
+        const wall = new THREE.Mesh(new THREE.PlaneGeometry(250, 170), new THREE.MeshBasicMaterial({ map: fogTex, transparent: true, opacity: 0.96, depthWrite: false, fog: false, side: THREE.DoubleSide, color: 0xffffff }));
+        const wy = T.heightAt(0, c.wallZ); wall.position.set(0, wy + 55, c.wallZ); wall.renderOrder = 5; sc.add(wall); c.wall = wall; c.wallOpen = 0;
+      }
+      if (c.id === 'summit') { // the beacon the flare lights
+        const b = new THREE.Group(); b.position.set(0, 0, -4);
+        const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.0, 1.4, 6), stoneM); plinth.position.y = 0.7; b.add(plinth);
+        const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.5, 0.4, 8), stoneM); bowl.position.y = 1.55; b.add(bowl);
+        const bf = new THREE.Group(); bf.visible = false; for (let i = 0; i < 5; i++) { const f = new THREE.Mesh(new THREE.ConeGeometry(0.4 - i * 0.04, 2.4 + i * 0.5, 6), i % 2 ? flame2 : flameM); f.position.set((i - 2) * 0.15, 2.8, 0); bf.add(f); } b.add(bf);
+        g.add(b); c.beacon = { group: b, flame: bf, lit: false, pos: new THREE.Vector3(c.x, c.y, c.z - 4) };
+      }
+    }
+    this.checkpoint = this.camps[0];
+  }
+  _fogTexture() {
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256; const g = cv.getContext('2d');
+    g.clearRect(0, 0, 512, 256); const rnd = mulberry32(5);
+    for (let i = 0; i < 90; i++) { const x = rnd() * 512, y = rnd() * 256, r = 40 + rnd() * 80, gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(235,240,245,0.55)'); gr.addColorStop(1, 'rgba(235,240,245,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
+    g.fillStyle = 'rgba(232,238,243,0.55)'; g.fillRect(0, 0, 512, 256);
+    g.globalCompositeOperation = 'destination-in'; const fade = g.createLinearGradient(0, 0, 0, 256); fade.addColorStop(0, 'rgba(0,0,0,0)'); fade.addColorStop(0.28, 'rgba(0,0,0,1)'); fade.addColorStop(0.78, 'rgba(0,0,0,1)'); fade.addColorStop(1, 'rgba(0,0,0,0.25)'); g.fillStyle = fade; g.fillRect(0, 0, 512, 256); g.globalCompositeOperation = 'source-over';
+    const t = new THREE.CanvasTexture(cv); t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping; t.repeat.set(3, 1); t.colorSpace = THREE.SRGBColorSpace; return t;
+  }
+  nearestCamp(p, maxD = 1e9) { let best = null, bd = maxD; for (const c of this.camps) { const d = Math.hypot(p.x - c.x, p.z - c.z); if (d < bd) { bd = d; best = c; } } return best ? { camp: best, d: bd } : null; }
+  lightCamp(c) { c.lit = true; c.flame.visible = true; if (c.wall) c.opening = true; if (c.id !== 'base') this.checkpoint = c; }
+  fogWallBlocks(z) { // the first closed wall ahead: you cannot pass it until its camp's fire is lit
+    for (const c of this.camps) if (c.wall && c.wallOpen < 0.98 && z < c.wallZ + 0.6 && z > c.wallZ - 40) return c.wallZ + 0.6;
+    return null;
+  }
+
+  // ---- lava, loot -----------------------------------------------------------------------------------------------
+  _lava() {
+    const T = this.terrain, rnd = mulberry32(this.seed ^ 0x1a7a), lavaM = new THREE.MeshBasicMaterial({ color: 0xff6a1a, fog: false });
+    const rimM = new THREE.MeshLambertMaterial({ color: 0x1e1615 });
+    const t0 = 0.64, t1 = 0.8; let tries = 0;
+    while (this.lava.length < 16 && tries++ < 400) {
+      const t = t0 + rnd() * (t1 - t0), z = 40 - t * 1000, x = (rnd() - 0.5) * 190, r = 2 + rnd() * 3.6;
+      if (Math.abs(x) > 100) continue; if (this.camps.some((c) => Math.hypot(c.x - x, c.z - z) < r + 22)) continue;
+      T.normalAt(x, z, _n); if (_n.y < 0.9) continue;
+      let flat = true; for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r]]) if (Math.abs(T.heightAt(x + dx, z + dz) - T.heightAt(x, z)) > 0.7) flat = false; if (!flat) continue;
+      const y = T.heightAt(x, z) + 0.06;
+      const d = new THREE.Mesh(new THREE.CircleGeometry(r, 18), lavaM); d.rotation.x = -Math.PI / 2; d.position.set(x, y, z);
+      const rim = new THREE.Mesh(new THREE.RingGeometry(r, r + 0.5, 18), rimM); rim.rotation.x = -Math.PI / 2; rim.position.set(x, y + 0.02, z);
+      this.scene.add(d, rim); d.add(rim); rim.position.set(0, 0, 0.02); rim.rotation.set(0, 0, 0); this.lava.push({ x, z, y, r, mesh: d });
+    }
+  }
+  _loot() {
+    const T = this.terrain, rnd = mulberry32(this.seed ^ 0x100d);
+    const suitcase = [0xb8503a, 0x3a6ea5, 0x4f8a4c, 0xc89b3c, 0x7a4a8c];
+    const place = (x, z, biomeId, forced) => {
+      const y = T.heightAt(x, z); const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = rnd() * 6.28;
+      const c = suitcase[(rnd() * suitcase.length) | 0];
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.45, 0.6), new THREE.MeshLambertMaterial({ color: c, flatShading: true })); body.position.y = 0.23; g.add(body);
+      const lid = new THREE.Group(); lid.position.set(0, 0.46, -0.3); const lm = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 0.6), new THREE.MeshLambertMaterial({ color: new THREE.Color(c).multiplyScalar(0.85), flatShading: true })); lm.position.set(0, 0.06, 0.3); lid.add(lm); g.add(lid);
+      const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.04), new THREE.MeshLambertMaterial({ color: 0xd9c27a })); clasp.position.set(0, 0.45, 0.31); g.add(clasp);
+      this.scene.add(g);
+      this.crates.push({ x, y: y + 0.3, z, group: g, lid, opened: false, openT: 0, biome: biomeId, forced: forced || null, yaw: g.rotation.y });
+    };
+    const near = (x, z, cs) => cs.some((c) => Math.hypot(c.x - x, c.z - z) < 12);
+    for (let bi = 0; bi < BIOMES.length; bi++) {
+      const b = BIOMES[bi]; let n = bi === 0 ? 5 : 8, tries = 0;
+      while (n > 0 && tries++ < 300) {
+        const t = b.t0 + 0.03 + rnd() * (b.t1 - b.t0 - 0.07), z = 40 - t * 1000, x = (rnd() - 0.5) * 170; T.normalAt(x, z, _n);
+        if (_n.y < 0.9 || near(x, z, this.camps)) continue; place(x, z, b.id); n--;
+      }
+    }
+    // luggage at each camp, so a rest always means supplies
+    for (const c of this.camps) place(c.x + 4.2 + (rnd() - 0.5), c.z + 3.4, c.id === 'base' ? 'shore' : c.id === 'summit' ? 'crown' : c.id, c.id === 'ember' ? 'flare' : c.id === 'summit' ? 'flare' : null);
+    // the first backpack and a little food lie near the start
+    const b0 = this.camps[0];
+    this.dropItem(makeItem('backpack'), b0.x - 2.6, b0.z + 2.6, true); this.dropItem(makeItem('trailberry'), b0.x - 1.2, b0.z + 3.4, true); this.dropItem(makeItem('bandage'), b0.x - 3.6, b0.z + 3.8, true);
+    // loose food lying about
+    for (const b of BIOMES.slice(0, 3)) for (let i = 0; i < 6; i++) {
+      const t = b.t0 + rnd() * (b.t1 - b.t0), z = 40 - t * 1000, x = (rnd() - 0.5) * 160; T.normalAt(x, z, _n); if (_n.y < 0.92 || near(x, z, this.camps)) continue;
+      this.dropItem(makeItem(pick(rnd, b.id === 'shore' ? [['trailberry', 3], ['sunfruit', 2]] : b.id === 'canopy' ? [['trailberry', 3], ['sourberry', 3], ['glowcap', 2]] : [['marshmallow', 2], ['sunfruit', 1]])), x, z, true);
+    }
+    this._lootRnd = rnd;
+  }
+  dropItem(inst, x, z, onGround, vel, y) {
+    const m = buildItemModel(inst.id, inst.cooked); const sc = ['rope', 'backpack', 'medkit'].includes(inst.id) ? 1.25 : 1.6; m.scale.setScalar(sc);
+    const e = { inst, mesh: m, x, z, y: y ?? this.terrain.heightAt(x, z) + 0.05, vx: vel?.x || 0, vy: vel?.y || 0, vz: vel?.z || 0, rest: !!onGround, spin: Math.random() * 6, age: 0 };
+    if (onGround) e.y = this.terrain.heightAt(x, z) + 0.04; this.scene.add(m); this.items.push(e); return e;
+  }
+  removeItemEntity(e) { this.scene.remove(e.mesh); this.items.splice(this.items.indexOf(e), 1); }
+  openCrate(c) {
+    if (c.opened) return; c.opened = true;
+    const rnd = this._lootRnd, tbl = LOOT[c.biome] || LOOT.shore, n = 1 + ((rnd() * 2.4) | 0);
+    const ids = []; if (c.forced) ids.push(c.forced); while (ids.length < n) ids.push(pick(rnd, tbl));
+    ids.forEach((id, i) => { const a = c.yaw + (i - (ids.length - 1) / 2) * 0.9 + rnd() * 0.3; this.dropItem(makeItem(id), c.x, c.z, false, { x: Math.sin(a) * 1.8, y: 4.2 + rnd(), z: Math.cos(a) * 1.8 }, c.y + 0.5); });
+  }
+
+  // ---- ropes and pitons -----------------------------------------------------------------------------------------
+  placeRope(x, y, z, length) {
+    const bottom = Math.max(this.terrain.heightAt(x, z) + 0.2, y - length), len = y - bottom;
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, len, 6), new THREE.MeshLambertMaterial({ color: 0xc9a066 })); m.position.set(x, y - len / 2, z);
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 5), new THREE.MeshLambertMaterial({ color: 0x8a6a40 })); knot.position.set(x, y, z);
+    this.scene.add(m, knot); const r = { x, z, top: y, bottom, mesh: m }; this.ropes.push(r); return r;
+  }
+  ropeNear(p, y, maxD = 0.75) { for (const r of this.ropes) { if (y > r.top - 0.1 || y < r.bottom - 0.4) continue; const d = Math.hypot(p.x - r.x, p.z - r.z); if (d < maxD) return r; } return null; }
+  placePiton(x, y, z, n) {
+    const g = new THREE.Group(); g.position.set(x, y, z);
+    const spike = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.25, 5), new THREE.MeshLambertMaterial({ color: 0xaeb6bd })); spike.rotation.x = Math.PI / 2; spike.position.z = 0.06; g.add(spike);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.016, 5, 10), new THREE.MeshLambertMaterial({ color: 0xc9d0d6 })); ring.position.z = 0.19; g.add(ring);
+    g.lookAt(x + n.x, y + n.y, z + n.z); this.scene.add(g); this.pitons.push({ x, y, z, mesh: g });
+  }
+  pitonNear(p, y) { for (const t of this.pitons) if (Math.hypot(t.x - p.x, t.z - p.z, t.y - y) < 1.5) return t; return null; }
+
+  // ---- collision --------------------------------------------------------------------------------------------------
+  // Pushes the body (three spheres) out of terrain and props. Fills c with ground / wall contact information.
+  resolveBody(p, c) {
+    const P = CFG.player, R = P.R, T = this.terrain;
+    c.ground = false; c.wall = false; c.hazard = null; c.gy = 0; c.gnx = 0; c.gny = 1; c.gnz = 0; c.wnx = 0; c.wny = 0; c.wnz = 0;
+    p.x = clamp(p.x, -P.maxX, P.maxX); p.z = clamp(p.z, -950, 38);
+    const hh = T.heightAt(p.x, p.z); if (p.y + 0.1 < hh) p.y = hh;
+    for (let it = 0; it < 3; it++) {
+      for (let s = 0; s < 3; s++) {
+        const cy = p.y + P.offs[s];
+        if (T.closest(p.x, cy, p.z, R, _tc) && _tc.dist < R) {
+          let nx, ny, nz, amt;
+          if (_tc.dist < 0) { nx = _tc.nx; ny = _tc.ny; nz = _tc.nz; amt = R - _tc.dist; }
+          else { const inv = 1 / (_tc.dist || 1e-6); nx = (p.x - _tc.x) * inv; ny = (cy - _tc.y) * inv; nz = (p.z - _tc.z) * inv; amt = R - _tc.dist; }
+          p.x += nx * amt; p.y += ny * amt; p.z += nz * amt;
+          if (ny >= P.walkableNy && s < 2) { c.ground = true; c.gnx = nx; c.gny = ny; c.gnz = nz; } else if (ny < P.walkableNy) { c.wall = true; c.wnx = nx; c.wny = ny; c.wnz = nz; }
+        }
+        if (collideProps(this.props, p.x, cy, p.z, R, _pc)) {
+          p.x += _pc.nx * _pc.pen; p.y += _pc.ny * _pc.pen; p.z += _pc.nz * _pc.pen;
+          if (_pc.hazard) c.hazard = _pc.hazard;
+          if (_pc.ny >= P.walkableNy && s < 2) { c.ground = true; c.gnx = _pc.nx; c.gny = _pc.ny; c.gnz = _pc.nz; } else if (_pc.ny < P.walkableNy) { c.wall = true; c.wnx = _pc.nx; c.wny = _pc.ny; c.wnz = _pc.nz; }
+        }
+      }
+    }
+    // thorns hurt on a brush, not only on a push
+    if (!c.hazard) for (const h of this.props.hazards) { if (Math.abs(h.x - p.x) < 1.6 && Math.abs(h.z - p.z) < 1.6 && Math.hypot(h.x - p.x, h.z - p.z, (h.y) - (p.y + 0.8)) < h.r + 0.6) { c.hazard = 'thorn'; break; } }
+    return c;
+  }
+  // Nearest climbable surface to a point: terrain or prop. out: dist, x,y,z, nx,ny,nz (outward, smoothed on terrain).
+  nearest(px, py, pz, maxD, out) {
+    let ok = false; out.dist = 1e9; out.kind = '';
+    if (this.terrain.closest(px, py, pz, maxD + 0.5, _tc) && Math.abs(_tc.dist) <= maxD + 0.5) {
+      ok = true; out.dist = _tc.dist; out.x = _tc.x; out.y = _tc.y; out.z = _tc.z; out.kind = 'rock';
+      this.terrain.normalAt(_tc.x, _tc.z, _n);
+      if (_tc.dist < 0) { out.nx = _tc.nx; out.ny = _tc.ny; out.nz = _tc.nz; } else {
+        // blend the smooth normal with the real direction to the surface so hand placement stays stable on facets
+        out.nx = (_n.x + _tc.nx) * 0.5; out.ny = (_n.y + _tc.ny) * 0.5; out.nz = (_n.z + _tc.nz) * 0.5; const l = 1 / Math.hypot(out.nx, out.ny, out.nz); out.nx *= l; out.ny *= l; out.nz *= l;
+      }
+    }
+    if (nearestProp(this.props, px, py, pz, maxD, _pc) && _pc.dist < out.dist) { ok = true; out.dist = _pc.dist; out.x = _pc.x; out.y = _pc.y; out.z = _pc.z; out.nx = _pc.nx; out.ny = _pc.ny; out.nz = _pc.nz; out.kind = 'tree'; }
+    return ok && out.dist <= maxD;
+  }
+  // What kind of ground is under a point, for footstep sounds.
+  surfaceAt(x, z) {
+    const t = tOfZ(z), b = BIOMES.findLast((bb) => t >= bb.t0) || BIOMES[0], y = this.terrain.heightAt(x, z);
+    this.terrain.normalAt(x, z, _n);
+    if (b.id === 'shore') return y < 1.2 ? 'wet' : _n.y < 0.8 ? 'rock' : 'sand';
+    if (_n.y < 0.8) return 'rock';
+    return b.id === 'canopy' ? 'grass' : b.id === 'frost' ? 'snow' : b.id === 'ember' ? 'ash' : 'stone';
+  }
+  lavaAt(x, z) { for (const l of this.lava) if (Math.hypot(l.x - x, l.z - z) < l.r + 0.3) return l; return null; }
+
+  // ---- weather, light, per frame ----------------------------------------------------------------------------------
+  _weatherFx() {
+    const rnd = mulberry32(99); const N = 2600;
+    const rp = new Float32Array(N * 6), sp = new Float32Array(1800 * 3);
+    for (let i = 0; i < N; i++) { const x = (rnd() - 0.5) * 50, y = rnd() * 28, z = (rnd() - 0.5) * 50; rp.set([x, y, z, x, y - 0.9, z], i * 6); }
+    for (let i = 0; i < 1800; i++) sp.set([(rnd() - 0.5) * 50, rnd() * 28, (rnd() - 0.5) * 50], i * 3);
+    this.rainGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(rp, 3));
+    this.rain = new THREE.LineSegments(this.rainGeo, new THREE.LineBasicMaterial({ color: 0xcfe0f0, transparent: true, opacity: 0.45, fog: false, depthWrite: false })); this.rain.frustumCulled = false; this.rain.visible = false;
+    this.snowGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(sp, 3));
+    this.snow = new THREE.Points(this.snowGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.14, transparent: true, opacity: 0.85, fog: false, depthWrite: false })); this.snow.frustumCulled = false; this.snow.visible = false;
+    this.scene.add(this.rain, this.snow);
+  }
+
+  update(dt, game) {
+    this.time += dt; const p = game.player.pos, cam = game.camera;
+    const t = tOfZ(p.z); envAt(t, this.env); const e = this.env, b = e.biome;
+    // weather cycles
+    const id = b.id; let rain = 0, snow = 0, gust = 0, heat = 0;
+    if (id === 'canopy') rain = this.time % 70 < 46 ? 1 : 0;
+    if (id === 'frost') snow = (this.time % 60 < 32) ? 1 : 0.18;
+    if (id === 'ember') heat = 1;
+    if (id === 'crown') gust = clamp(0.35 + 0.65 * Math.sin(this.time * 0.37) * Math.sin(this.time * 0.11 + 1), 0, 1);
+    const w = this.weather, k = Math.min(1, dt * 0.6);
+    w.rain += (rain - w.rain) * k; w.snow += (snow - w.snow) * k; w.heat += (heat - w.heat) * k; w.gust += (gust - w.gust) * k; w.wind = e.wind * (0.6 + 0.4 * Math.sin(this.time * 0.5)) + w.gust;
+    this.props.update(this.time, 0.4 + w.wind * 1.2);
+    const far = this.scene.fog.far * 1.05; this.terrain.updateLOD(cam.position, far); this.props.updateLOD(cam.position, far);
+    // light & fog follow the environment
+    const wetDim = 1 - w.rain * 0.18 - w.snow * 0.25;
+    this.scene.fog.color.setRGB(...e.fogF).convertSRGBToLinear(); this.scene.fog.near = e.fogNear * (1 - w.snow * 0.5 - w.rain * 0.2); this.scene.fog.far = e.fogFar * (1 - w.snow * 0.55 - w.rain * 0.3);
+    this.scene.background.copy(this.scene.fog.color);
+    this.sky.material.uniforms.hor.value.copy(this.scene.fog.color); this.sky.material.uniforms.top.value.setRGB(...e.skyF).convertSRGBToLinear();
+    this.hemi.color.setRGB(...e.hemiSkyF).convertSRGBToLinear(); this.hemi.groundColor.setRGB(...e.hemiGroundF).convertSRGBToLinear(); this.hemi.intensity = e.hemiI * wetDim;
+    this.sun.color.setRGB(...e.sunF).convertSRGBToLinear(); this.sun.intensity = e.sunI * wetDim;
+    this.sky.position.copy(cam.position);
+    // shadow follows the player, snapped so it does not shimmer
+    const sx = Math.round(p.x / 4) * 4, sy = Math.round(p.y / 4) * 4, sz = Math.round(p.z / 4) * 4;
+    this.sun.target.position.set(sx, sy, sz); this.sun.position.set(sx - 40, sy + 70, sz + 30); this.sun.target.updateMatrixWorld();
+    // precipitation
+    const recenter = (obj, geo, speed, drift, n, stride, line) => {
+      const a = geo.attributes.position.array; obj.position.set(cam.position.x, cam.position.y - 6, cam.position.z);
+      for (let i = 0; i < n; i++) { const o = i * stride; a[o + 1] -= speed * dt; if (line) a[o + 4] = a[o + 1] - 0.9; a[o] += drift * dt; if (line) a[o + 3] = a[o]; if (a[o + 1] < -4) { a[o + 1] += 30; if (line) a[o + 4] = a[o + 1] - 0.9; } if (a[o] > 25) { a[o] -= 50; if (line) a[o + 3] = a[o]; } }
+      geo.attributes.position.needsUpdate = true;
+    };
+    this.rain.visible = w.rain > 0.05; this.rain.material.opacity = 0.45 * w.rain; if (this.rain.visible) recenter(this.rain, this.rainGeo, 22, 3, 2600, 6, true);
+    this.snow.visible = w.snow > 0.05; this.snow.material.opacity = 0.85 * Math.min(1, w.snow); if (this.snow.visible) recenter(this.snow, this.snowGeo, 2.6, 5 + w.snow * 6, 1800, 3, false);
+    // fires, fog walls, flags
+    let lightFire = null, ld = 40;
+    for (const c of this.camps) {
+      const d = Math.hypot(p.x - c.x, p.z - c.z), sway = Math.sin(this.time * 1.4 + c.x) * 0.15; c.cloth.rotation.y = sway;
+      if (c.lit) {
+        c.flame.children.forEach((f, i) => { const s = 0.85 + 0.25 * Math.sin(this.time * (9 + i * 2.3) + i * 1.7) + 0.1 * Math.sin(this.time * 23 + i); f.scale.set(1, s, 1); f.position.y = 0.55 + 0.1 * s; });
+        if (d < ld) { ld = d; lightFire = c; }
+      }
+      if (c.opening) { c.wallOpen = Math.min(1, (c.wallOpen || 0) + dt * 0.28); c.wall.material.opacity = 0.96 * (1 - c.wallOpen); if (c.wallOpen >= 1) { c.wall.visible = false; c.opening = false; } }
+      if (c.wall) { c.wall.material.map.offset.x += dt * 0.004; c.wall.material.color.setRGB(...e.fogF).lerp(new THREE.Color(1, 1, 1), 0.4); }
+      if (c.beacon?.lit) c.beacon.flame.children.forEach((f, i) => { const s = 0.85 + 0.3 * Math.sin(this.time * (8 + i * 2) + i); f.scale.set(1, s, 1); });
+    }
+    if (lightFire) { this.fireLight.position.set(lightFire.x, lightFire.y + 1.4, lightFire.z); this.fireLight.intensity = (3.2 + Math.sin(this.time * 17) * 0.5 + Math.sin(this.time * 7.3) * 0.4) * (1 - ld / 40); } else this.fireLight.intensity = 0;
+    // distance culling for the many small objects: camps keep their flag and flame visible from afar so the route reads
+    for (const c of this.camps) { const d = Math.hypot(p.x - c.x, p.z - c.z); c.stat.visible = d < 150; c.flame.visible = c.lit && d < 300; if (c.beacon) c.beacon.group.visible = d < 300; }
+    for (const cr of this.crates) cr.group.visible = Math.hypot(p.x - cr.x, p.z - cr.z) < 110;
+    for (const l of this.lava) l.mesh.visible = Math.hypot(p.x - l.x, p.z - l.z) < 260;
+    // lava shimmer
+    for (const l of this.lava) l.mesh.material.color.setRGB(1, 0.35 + 0.12 * Math.sin(this.time * 2), 0.08);
+    // loose items: fall, bob, spin
+    for (const it of this.items) {
+      it.age += dt; it.spin += dt * 1.2;
+      if (!it.rest) { it.vy -= 18 * dt; it.x += it.vx * dt; it.z += it.vz * dt; it.y += it.vy * dt; const g = this.terrain.heightAt(it.x, it.z) + 0.06; if (it.y <= g) { it.y = g; it.rest = true; it.vx = it.vz = it.vy = 0; } }
+      it.mesh.visible = Math.hypot(p.x - it.x, p.z - it.z) < 90;
+      it.mesh.position.set(it.x, it.y + (it.rest ? 0.04 + Math.sin(this.time * 2 + it.spin) * 0.015 : 0), it.z); it.mesh.rotation.y = it.spin;
+    }
+    for (const c of this.crates) if (c.opened && c.openT < 1) { c.openT = Math.min(1, c.openT + dt * 3); c.lid.rotation.x = -c.openT * 1.9; }
+    // sea
+    this.sea.material.opacity = 0.8; this.sea.position.y = CFG.seaLevel + Math.sin(this.time * 0.8) * 0.04;
+  }
+  setShadows(on) { this.shadowsOn = on; this.sun.castShadow = on; }
+}
