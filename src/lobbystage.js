@@ -5,11 +5,14 @@
 import * as THREE from 'three';
 import { makePaintingTexture } from './paintings.js';
 import { poseCharacter } from './character.js';
+import { mergeScene } from './core/render.js';
 
 export const STAGE_X = 300;
 const GOLD = 0xc9a24a, VELVET = [0x6e1f2e, 0x5a1a28, 0x7a2434];
 
-const lam = (color, emissive = 0, extra) => new THREE.MeshLambertMaterial({ color, flatShading: true, emissive, ...extra });
+const lamCache = new Map();
+// Materials are shared by colour so the static set can be merged into a few draw calls.
+const lam = (color, emissive = 0) => { const k = color + ':' + emissive; let m = lamCache.get(k); if (!m) { m = new THREE.MeshLambertMaterial({ color, flatShading: true, emissive }); lamCache.set(k, m); } return m; };
 
 function poolTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 128;
@@ -34,36 +37,40 @@ function badgeSprite(text, bg, fg = '#2b2433') {
   return s;
 }
 
+// The stage lives on camera layer 1 and the real map on layer 0, so while the menu shows the stage the whole museum is skipped by the renderer.
+export const STAGE_LAYER = 1;
+const onStage = (o) => o.traverse((c) => c.layers.set(STAGE_LAYER));
+
 export function createLobbyStage({ scene, makeAvatar, disposeAvatar }) {
   const group = new THREE.Group();
-  group.position.set(STAGE_X, 0, 0);
   group.visible = false;
   scene.add(group);
 
-  // ---- the set ----
+  // ---- the set (merged into a handful of meshes once built) ----
+  const set = new THREE.Group(); group.add(set);
   const floorMat = lam(0x3a3344, 0x1a1622);
-  const podium = new THREE.Mesh(new THREE.CylinderGeometry(7.4, 7.6, 0.3, 28), floorMat); podium.position.y = -0.15; group.add(podium);
-  const inner = new THREE.Mesh(new THREE.CylinderGeometry(6.2, 6.2, 0.04, 28), lam(0x463d52, 0x201b2a)); inner.position.y = 0.01; group.add(inner);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(7.5, 0.1, 5, 40), lam(GOLD, 0x403010)); rim.rotation.x = Math.PI / 2; rim.position.y = 0.02; group.add(rim);
-  const rim2 = new THREE.Mesh(new THREE.TorusGeometry(6.25, 0.05, 5, 40), lam(GOLD, 0x403010)); rim2.rotation.x = Math.PI / 2; rim2.position.y = 0.05; group.add(rim2);
-  const step = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.5, 3.4), lam(0x383040, 0x13101a)); step.position.set(0, 0.25, -3.1); group.add(step);
-  const stepTrim = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.06, 0.1), lam(GOLD, 0x403010)); stepTrim.position.set(0, 0.5, -1.4); group.add(stepTrim);
+  const podium = new THREE.Mesh(new THREE.CylinderGeometry(7.4, 7.6, 0.3, 28), floorMat); podium.position.y = -0.15; set.add(podium);
+  const inner = new THREE.Mesh(new THREE.CylinderGeometry(6.2, 6.2, 0.04, 28), lam(0x463d52, 0x201b2a)); inner.position.y = 0.01; set.add(inner);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(7.5, 0.1, 5, 40), lam(GOLD, 0x403010)); rim.rotation.x = Math.PI / 2; rim.position.y = 0.02; set.add(rim);
+  const rim2 = new THREE.Mesh(new THREE.TorusGeometry(6.25, 0.05, 5, 40), lam(GOLD, 0x403010)); rim2.rotation.x = Math.PI / 2; rim2.position.y = 0.05; set.add(rim2);
+  const step = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.5, 3.4), lam(0x383040, 0x13101a)); step.position.set(0, 0.25, -3.1); set.add(step);
+  const stepTrim = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.06, 0.1), lam(GOLD, 0x403010)); stepTrim.position.set(0, 0.5, -1.4); set.add(stepTrim);
 
   // velvet curtain wall, a gold valance and a row of framed paintings
   for (let i = 0; i < 25; i++) {
     const x = (i - 12) * 0.74;
     const m = new THREE.Mesh(new THREE.BoxGeometry(0.78, 7.6, 0.3 + (i % 2) * 0.22), lam(VELVET[i % 3], 0x240812));
     m.position.set(x, 3.8, -7.2 - (i % 2) * 0.12 + Math.abs(x) * 0.05);
-    group.add(m);
+    set.add(m);
   }
-  const valance = new THREE.Mesh(new THREE.BoxGeometry(19, 0.7, 0.6), lam(GOLD, 0x30240c)); valance.position.set(0, 7.2, -6.7); group.add(valance);
-  [-9, 9].forEach((x) => { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.36, 7.8, 8), lam(0x3a2f26, 0x120e0a)); p.position.set(x, 3.9, -6.5); group.add(p); const cap = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.3, 0.9), lam(GOLD, 0x30240c)); cap.position.set(x, 7.85, -6.5); group.add(cap); });
+  const valance = new THREE.Mesh(new THREE.BoxGeometry(19, 0.7, 0.6), lam(GOLD, 0x30240c)); valance.position.set(0, 7.2, -6.7); set.add(valance);
+  [-9, 9].forEach((x) => { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.36, 7.8, 8), lam(0x3a2f26, 0x120e0a)); p.position.set(x, 3.9, -6.5); set.add(p); const cap = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.3, 0.9), lam(GOLD, 0x30240c)); cap.position.set(x, 7.85, -6.5); set.add(cap); });
   const frames = [];
   [-6.2, -2.1, 2.1, 6.2].forEach((x, i) => {
     const fg = new THREE.Group(); fg.position.set(x, 4.3, -6.95);
     const frame = new THREE.Mesh(new THREE.BoxGeometry(2.9, 2.2, 0.16), lam(GOLD, 0x3a2c0c)); fg.add(frame);
     const art = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 1.85), new THREE.MeshBasicMaterial({ color: 0xffffff })); art.position.z = 0.09; fg.add(art);
-    group.add(fg); frames.push(art);
+    set.add(fg); frames.push(art);
   });
   let artSeed = 0;
   const repaint = () => {
@@ -76,10 +83,11 @@ export function createLobbyStage({ scene, makeAvatar, disposeAvatar }) {
   const postGeo = new THREE.CylinderGeometry(0.05, 0.07, 0.95, 8), baseGeo = new THREE.CylinderGeometry(0.2, 0.24, 0.06, 10);
   for (const side of [-1, 1]) for (let i = 0; i < 3; i++) {
     const x = side * (6.6 - i * 0.2), z = 1.2 + i * 1.9;
-    const post = new THREE.Mesh(postGeo, lam(GOLD, 0x30240c)); post.position.set(x, 0.5, z); group.add(post);
-    const base = new THREE.Mesh(baseGeo, lam(GOLD, 0x30240c)); base.position.set(x, 0.04, z); group.add(base);
-    if (i < 2) { const r = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 1.9), lam(0x8c1f33, 0x2a0810)); r.position.set(x - side * 0.1, 0.85, z + 0.95); group.add(r); }
+    const post = new THREE.Mesh(postGeo, lam(GOLD, 0x30240c)); post.position.set(x, 0.5, z); set.add(post);
+    const base = new THREE.Mesh(baseGeo, lam(GOLD, 0x30240c)); base.position.set(x, 0.04, z); set.add(base);
+    if (i < 2) { const r = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 1.9), lam(0x8c1f33, 0x2a0810)); r.position.set(x - side * 0.1, 0.85, z + 0.95); set.add(r); }
   }
+  mergeScene(set);
 
   // ---- per-slot spot pools and cones (shown only where someone stands) ----
   const poolTex = poolTexture();
@@ -104,8 +112,14 @@ export function createLobbyStage({ scene, makeAvatar, disposeAvatar }) {
 
   // ---- the people ----
   const folks = new Map(); // id -> { key, avatar, badge, badgeKey, slot, x, y, z, ready, i }
+  let limbGlow = null;
   const glowUp = (avatar) => avatar.traverse((o) => {
     const m = o.material;
+    if (o.isMesh && m && m.vertexColors) { // the merged limbs share one material: give the stage its own, lightly glowing copy
+      if (!limbGlow) { limbGlow = m.clone(); limbGlow.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vColor.rgb * 0.3;'); };
+      limbGlow.customProgramCacheKey = () => 'limbglow'; limbGlow.userData.shared = true; }
+      o.material = limbGlow; return;
+    }
     if (!o.isMesh || !m || m.isMeshBasicMaterial || m.side === THREE.BackSide || !m.color || !m.emissive) return;
     m.emissive.copy(m.color).multiplyScalar(0.3);
   });
@@ -140,6 +154,7 @@ export function createLobbyStage({ scene, makeAvatar, disposeAvatar }) {
         if (f) { group.remove(f.avatar); disposeAvatar(f.avatar); if (f.badge) { f.badge.material.map.dispose(); f.badge.material.dispose(); } }
         const avatar = makeAvatar(r.id, r.name, r.look, 'forger');
         group.add(avatar); // moves it out of the world scene
+        onStage(avatar);
         glowUp(avatar);
         if (avatar.userData.tag) avatar.userData.tag.scale.multiplyScalar(0.8);
         f = { key, avatar, badge: null, badgeKey: '', x: 0, y: 0, z: 0, i };
@@ -152,7 +167,7 @@ export function createLobbyStage({ scene, makeAvatar, disposeAvatar }) {
       if (f.badgeKey !== bk) {
         if (f.badge) { f.avatar.remove(f.badge); f.badge.material.map.dispose(); f.badge.material.dispose(); f.badge = null; }
         if (bk !== 'NONE') f.badge = badgeSprite(bk === 'WAITING' ? 'not ready' : bk, bk === 'HOST' ? '#f2b632' : bk === 'READY' ? '#8fe0a8' : '#d7d1c4');
-        if (f.badge) { f.badge.position.y = f.avatar.userData.tagY + 0.3; f.badge.scale.multiplyScalar(0.85); f.avatar.add(f.badge); }
+        if (f.badge) { f.badge.position.y = f.avatar.userData.tagY + 0.3; f.badge.scale.multiplyScalar(0.85); f.avatar.add(f.badge); f.badge.layers.set(STAGE_LAYER); }
         f.badgeKey = bk;
       }
     });
@@ -192,6 +207,8 @@ export function createLobbyStage({ scene, makeAvatar, disposeAvatar }) {
     dustGeo.attributes.position.needsUpdate = true;
   }
 
+  group.position.set(STAGE_X, 0, 0); // placed last: the set above was merged in its own space
+  onStage(group);
   return {
     group,
     get count() { return count; },

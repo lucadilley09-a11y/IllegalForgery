@@ -4,6 +4,7 @@
 // six hats. Everything is built from a look: { c: colour, h: hat, f: face, s: skin tone }.
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PLAYER_COLORS, SKIN_TONES, cleanLook } from './config.js';
 
 const INK = '#2b2433';
@@ -137,7 +138,34 @@ export function blobShadow() {
   return m;
 }
 
-export function buildCharacter(lookIn, role) {
+let limbMat = null;
+// Folds the small bits of a limb (cuffs, shoes, ears, hair...) into one vertex-coloured mesh, so a
+// character costs about ten draw calls instead of thirty. Big parts and decals stay as they were.
+function mergeLimb(root, group) {
+  const inv = new THREE.Matrix4().copy(group.matrixWorld).invert();
+  const parts = [], dead = [];
+  group.traverse((o) => {
+    if (!o.isMesh || o.material.map || o.material.transparent) return;
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    const sz = o.geometry.boundingBox.getSize(new THREE.Vector3());
+    if (Math.max(sz.x, sz.y, sz.z) >= 0.42 || Math.min(sz.x, sz.y, sz.z) < 0.04) return;
+    const g = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone());
+    g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+    const n = g.attributes.position.count, col = new Float32Array(n * 3), c = o.material.color;
+    for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color'].includes(k)) g.deleteAttribute(k);
+    parts.push(g); dead.push(o);
+  });
+  if (parts.length < 2) { parts.forEach((g) => g.dispose()); return; }
+  const geo = mergeGeometries(parts);
+  parts.forEach((g) => g.dispose());
+  for (const o of dead) { o.parent.remove(o); o.geometry.dispose(); o.material.dispose(); }
+  if (!limbMat) { limbMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }); limbMat.userData.shared = true; }
+  group.add(new THREE.Mesh(geo, limbMat));
+}
+
+export function buildCharacter(lookIn, role, opts) {
   const look = cleanLook(lookIn);
   const guard = role === 'guard';
   const shirt = guard ? '#2f3f5e' : PLAYER_COLORS[look.c]; // guards wear the uniform
@@ -247,6 +275,10 @@ export function buildCharacter(lookIn, role) {
   model.add(pad);
 
   root.userData.rig = { armL, armR, legL, legR, torso, head, pad };
+  if ((!opts || opts.merge !== false)) {
+    root.updateMatrixWorld(true);
+    for (const g of [legL, legR, torso, armL, armR, head]) mergeLimb(root, g);
+  }
   root.userData.tagY = !guard && (look.h === 2 || look.h === 5) ? 2.55 : 2.25; // clear of the hat
   root.userData.look = look;
   root.add(blobShadow());

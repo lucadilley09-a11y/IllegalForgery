@@ -18,7 +18,7 @@ const eyeColor = new THREE.Color('#1c1722');
 
 // One merged mesh for a whole character, so a visitor costs a single draw call.
 export function bakeCharacter(look, outlineMat) {
-  const root = buildCharacter(look, 'forger');
+  const root = buildCharacter(look, 'forger', { merge: false });
   root.updateMatrixWorld(true);
   const parts = [];
   root.traverse((o) => {

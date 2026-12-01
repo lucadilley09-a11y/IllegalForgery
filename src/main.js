@@ -11,7 +11,7 @@ import { makeSfx, announceBanner, confetti } from './core/fx.js';
 import { mergeScene, outlineScene, outlineChar, makeOutlineMaterial } from './core/render.js';
 import { AiGuard } from './ai.js';
 import { MAPS, MAP_LIST, scatterDecor } from './maps.js';
-import { createLobbyStage } from './lobbystage.js';
+import { createLobbyStage, STAGE_LAYER } from './lobbystage.js';
 import { heightAt, settle, stairAt } from './floors.js';
 import { buildCharacter, poseCharacter, drawLook, setCarry } from './character.js';
 import { makePaintingTexture, drawPainting, paintingTitle, paintingCanvasSize } from './paintings.js';
@@ -2366,7 +2366,7 @@ function disposeAvatar(avatar) {
     const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
     for (const mt of mats) {
       if (mt.map && !mt.map.userData.shared) mt.map.dispose();
-      mt.dispose();
+      if (!mt.userData.shared) mt.dispose();
     }
   });
 }
@@ -2534,12 +2534,15 @@ function stepStamina(dt) {
 }
 
 // ---- The lobby stage: while the menu is open outside a round, everyone in the room stands on a little museum podium ----
-var lobbyStage = null, stageOn = false, stageSig = '', stageClock = 0, viewOff = null;
+var lobbyStage = null, stageOn = false, stageWas = false, stageSig = '', stageClock = 0, viewOff = null;
 function stepStage(dt) {
   if (!lobbyStage && renderer && !safeMode) { try { lobbyStage = createLobbyStage({ scene, makeAvatar, disposeAvatar }); } catch (e) { noteProblem('stage: ' + e.message); lobbyStage = false; } }
   stageOn = !!lobbyStage && mode === 'menu' && !round && !glMissing && params.get('stage') !== '0';
   if (!lobbyStage) return;
   lobbyStage.show(stageOn);
+  // Lights must be on the stage layer too, or the stage would be unlit; the museum (layer 0) is skipped while the stage shows.
+  if (stageOn) { for (const c of scene.children) if (c.isLight && !c.layers.isEnabled(STAGE_LAYER)) c.layers.enable(STAGE_LAYER); }
+  if (stageOn !== stageWas) { stageWas = stageOn; if (stageOn) camera.layers.set(STAGE_LAYER); else camera.layers.set(0); }
   const off = stageOn && window.innerWidth > 720 ? -Math.round(($('panel').offsetWidth || 0) / 2) : 0;
   if (off !== viewOff) {
     viewOff = off;
@@ -2841,6 +2844,7 @@ setExtraReport(() => [
 
 // Handy for automated checks. Not used by the game.
 window.__af = {
+  scene,
   stagePos: () => (lobbyStage ? lobbyStage.positions() : null),
   remoteYaw: (id) => { const p = players.get(id); return p && p.avatar ? p.avatar.rotation.y : null; },
   floaters: () => window.__floaters || null,

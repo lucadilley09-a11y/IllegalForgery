@@ -3,6 +3,20 @@
 
 export const NEWS = [
   {
+    version: '1.0.0',
+    date: '2026-12-01',
+    title: 'Art Forger 1.0: the final version',
+    sections: [
+      ['Faster', [
+        'Characters are now built from a handful of merged parts instead of about thirty, so full lobbies and busy rounds draw much faster, especially on Chromebooks.',
+        'The lobby stage is drawn on its own layer and merged, so the museum is not drawn behind the menu.',
+      ]],
+      ['Polish', [
+        'Full test pass across every map, the lobby directory, guards, AI, scoring and the flashlight.',
+      ]],
+    ],
+  },
+  {
     version: '0.6.2',
     date: '2026-12-01',
     title: 'Lobby look changes and turning',

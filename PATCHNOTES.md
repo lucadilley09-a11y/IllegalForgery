@@ -1,5 +1,10 @@
 # Art Forger patch notes
 
+## v1.0.0 (final)
+- Characters merged into per-limb meshes (~10 draw calls each instead of ~30).
+- Lobby stage on its own camera layer with merged set: menu draws ~50 calls.
+- Full test suite passing.
+
 ## v0.6.2
 - Lobby stage: changing your look rebuilds your model in place (no teleport and fly-back).
 - Disguised forgers turn at a steady 4.5 rad/s like visitors.
