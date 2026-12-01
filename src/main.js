@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Net } from './net.js';
 import { PLAYER_COLORS, HAT_NAMES, FACE_NAMES, SKIN_TONES, cleanLook, cleanSettings, DEFAULT_SETTINGS, colorIndex, hashString, seededRandom } from './config.js';
+import { AiGuard } from './ai.js';
 import { buildCharacter, poseCharacter, drawLook, setCarry } from './character.js';
 import { makePaintingTexture, drawPainting, paintingTitle, paintingCanvasSize } from './paintings.js';
 import { SketchPad, similarity } from './sketch.js';
@@ -261,6 +262,20 @@ function renderRules() {
   if (s.guard === 'player') box.append(stepper('guards', 'Guards', 1, 3));
   box.append(stepper('minutes', 'Round length', 3, 10, 'min'));
   box.append(stepper('crowd', 'Visitors', 0, 20));
+  if (s.guard === 'ai') {
+    const d = row('AI difficulty');
+    const dseg = elt('div', 'seg seg-sm');
+    for (const [val, text] of [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']]) {
+      const b = elt('button', 'seg-btn', text);
+      b.type = 'button';
+      b.disabled = !editable;
+      b.setAttribute('aria-pressed', String(s.ai === val));
+      b.addEventListener('click', () => net.setSettings({ ai: val }));
+      dseg.append(b);
+    }
+    d.append(dseg);
+    box.append(d);
+  }
 
   // The plain sums: how many people, how many rounds, how long.
   const total = players.size + 1;
@@ -339,6 +354,8 @@ function startRound(r) {
   applyRoles();
   setStationsVisible();
   buildCrowd((net.settings || DEFAULT_SETTINGS).crowd, paintingSeed ^ (r.n * 7919));
+  ai.hide(); ai.tx = ai.x = 8; ai.tz = ai.z = 10.5;
+  if (net.role === 'host' && r.guards.length === 0) ai.brain.reset([8, 10.5]);
   colorVans();
   $('hint').textContent = roleOf(net.myId) === 'guard' ? HINT_GUARD : HINT_FORGER;
   spawnMe();
@@ -360,6 +377,7 @@ function startRound(r) {
 
 function showOver() {
   phase = 'over';
+  ai.hide();
   if (document.pointerLockElement) document.exitPointerLock(); // the mouse has to be free to press the button
   const host = net.role === 'host';
   renderCopies();
@@ -367,6 +385,7 @@ function showOver() {
 }
 
 function leaveGame() {
+  ai.hide();
   if (padOpen) pad.close();
   round = null;
   phase = 'idle';
@@ -716,6 +735,68 @@ function onFound() {
   SFX.take();
 }
 
+// ---- The AI guard (the host plays it; everyone sees it) ----
+
+const ai = {
+  brain: new AiGuard({
+    onCatch: (id, what) => net.aiCatch(id, what),
+    onSearch: (id) => net.aiSearch(id),
+    onFound: (slot) => net.aiFoundFake(slot),
+  }),
+  avatar: null, x: 8, z: 10.5, yaw: 0, tx: 8, tz: 10.5, tyaw: 0, moving: false,
+  show() {
+    if (this.avatar || !renderer) return;
+    this.avatar = makeAvatar('ai', 'Guard', cleanLook({ c: 0, h: 0, f: 0, s: 1 }), 'guard');
+    this.avatar.userData.tag.visible = false;
+    this.x = this.tx; this.z = this.tz; this.yaw = this.tyaw;
+  },
+  hide() { if (this.avatar) { disposeAvatar(this.avatar); this.avatar = null; } },
+};
+
+function aiActive() {
+  return round && round.guards.length === 0 && phase === 'play' && mode === 'play';
+}
+
+function stepAi(dt, now) {
+  if (net.role === 'host' && aiActive()) {
+    const forgers = [];
+    for (const id of round.forgers) {
+      if (id === net.myId) {
+        if (out) continue;
+        const vis = carried.filter((c) => !c.concealed).length;
+        const what = padOpen ? 'sketching' : now < actUntil ? 'taking a painting' : vis ? 'carrying a painting' : null;
+        forgers.push({ id, x: me.x, z: me.z, doing: !!what, doingWhat: what });
+      } else {
+        const pl = players.get(id);
+        if (!pl || pl.out || !pl.seen) continue;
+        const what = evidenceOf(pl);
+        forgers.push({ id, x: pl.x, z: pl.z, doing: !!what, doingWhat: what });
+      }
+    }
+    const slots = paintingSlots.map((s, i) => ({ x: s.x, z: s.z, nx: s.nx, nz: s.nz, state: s.state, i }));
+    ai.brain.step(dt, { forgers, slots, los: lineOfSight, level: (net.settings || DEFAULT_SETTINGS).ai }, now);
+    resolveCollisions(ai.brain);
+    ai.tx = ai.x = ai.brain.x; ai.tz = ai.z = ai.brain.z; ai.tyaw = ai.yaw = ai.brain.yaw; ai.moving = ai.brain.moving;
+    if (!ai.avatar) ai.show();
+    aiClock += dt;
+    if (aiClock >= 1 / 15) { aiClock = 0; net.sendAi(ai.x, ai.z, ai.yaw, ai.moving); }
+  } else if (net.role === 'host' && ai.avatar && !aiActive() && !(round && round.guards.length === 0)) ai.hide();
+  if (!ai.avatar) return;
+  const a = ai.avatar, k = 1 - Math.exp(-12 * dt);
+  if (net.role !== 'host') {
+    ai.x += (ai.tx - ai.x) * k; ai.z += (ai.tz - ai.z) * k;
+    let dy = ai.tyaw - ai.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); ai.yaw += dy * k;
+  }
+  a.position.set(ai.x, 0, ai.z);
+  a.rotation.y = ai.yaw;
+  const u = a.userData;
+  u.amount += ((ai.moving ? 1 : 0) - u.amount) * Math.min(1, dt * 10);
+  if (ai.moving) u.phase += dt * 11;
+  if (u.rig && u.rig.pad) u.rig.pad.visible = false;
+  poseCharacter(a, u.phase, u.amount);
+}
+let aiClock = 0;
+
 // ---- Visitors and quick-change booths ----
 
 const crowd = { items: [], t0: 0 };
@@ -914,6 +995,7 @@ const net = new Net({
   onWall: (slot, state, img, by) => onWall(slot, state, img, by),
   onBanked: () => {},
   onCaught: (id, by, how, what) => onCaught(id, by, how, what),
+  onAi: (p, r, m) => { ai.tx = p[0]; ai.tz = p[1]; ai.tyaw = r; ai.moving = !!m; if (!ai.avatar) ai.show(); },
   onWrong: (by, ms) => onWrong(by, ms),
   onClean: (id, by) => onClean(id, by),
   onFound: () => onFound(),
@@ -2176,6 +2258,7 @@ function frame(now) {
   stepStudy(dt, now);
   stepAction(dt);
   stepGuard(dt, now);
+  stepAi(dt, now);
   stepCrowd(now);
   updateRoundChip(now);
   stepRemote(dt, now);
@@ -2266,6 +2349,10 @@ window.__af = {
   out: () => out,
   frozen: () => performance.now() < freezeUntil,
   guardTarget: () => guardTarget,
+  ai: () => ({ x: ai.brain.x, z: ai.brain.z, mode: ai.brain.mode, avatar: !!ai.avatar, ax: ai.x, az: ai.z }),
+  aiPlace: (x, z, yaw) => { ai.brain.x = x; ai.brain.z = z; ai.brain.yaw = yaw; },
+  giveCarry: (slot, concealed) => { carried.push({ slot, concealed: !!concealed, fake: false }); },
+  placeMe: (x, z, yaw) => { me.x = x; me.z = z; me.yaw = yaw; },
   pressKey: (k, on) => { on ? keys.add(k) : keys.delete(k); },
   vans: () => vans.map((v) => ({ x: v.x, z: v.restZ })),
   vanNear: () => nearMyVan(),

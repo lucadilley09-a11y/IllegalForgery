@@ -22,7 +22,7 @@ export function cleanLook(l) {
   return { c: n(l.c, PLAYER_COLORS.length), h: n(l.h, HAT_NAMES.length), f: n(l.f, FACE_NAMES.length), s: n(l.s, SKIN_TONES.length) };
 }
 
-export const DEFAULT_SETTINGS = { guard: 'player', forgers: 3, guards: 1, minutes: 5, crowd: 8 };
+export const DEFAULT_SETTINGS = { guard: 'player', forgers: 3, guards: 1, minutes: 5, crowd: 8, ai: 'normal' };
 
 export function cleanSettings(s) {
   s = s || {};
@@ -33,6 +33,7 @@ export function cleanSettings(s) {
     guards: n(s.guards, 1, 3, DEFAULT_SETTINGS.guards),
     minutes: n(s.minutes, 3, 10, DEFAULT_SETTINGS.minutes),
     crowd: n(s.crowd, 0, 20, DEFAULT_SETTINGS.crowd),
+    ai: ['easy', 'normal', 'hard'].includes(s.ai) ? s.ai : 'normal',
   };
 }
 

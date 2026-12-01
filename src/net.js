@@ -327,6 +327,8 @@ export class Net {
       this.h.onClean?.(d.id, d.by);
     } else if (d.t === 'found') {
       this.h.onFound?.(d.slot);
+    } else if (d.t === 'ai') {
+      this.h.onAi?.(d.p, d.r, d.m);
     } else if (d.t === 'banked') {
       this.h.onBanked?.(d.id, d.slots);
     } else if (d.t === 'wall') {
@@ -460,6 +462,10 @@ export class Net {
   // The guard studies a painting on the wall. A fake comes down, and nobody is told who hung it.
   inspectAttempt(by, slot) {
     if (this.role !== 'host' || !this.round || !this.round.guards.includes(by)) return false;
+    return this._foundFake(slot);
+  }
+
+  _foundFake(slot) {
     const w = this.walls.get(slot);
     if (!w || w.state !== 'fake') return false;
     this.walls.set(slot, { state: 'missing', img: null });
@@ -468,6 +474,24 @@ export class Net {
     this.h.onWall?.(slot, 'missing', null, null);
     this.h.onFound?.(slot);
     return true;
+  }
+
+  // The AI guard (host only). It is held to the same rules: a catch needs something seen, a search needs a hidden painting.
+  aiCatch(id, what) {
+    if (this.role !== 'host' || !this.round || !this.round.forgers.includes(id) || this.arrested.has(id)) return false;
+    this._caught(id, 'ai', 'arrest', what);
+    return true;
+  }
+  aiSearch(id) {
+    if (this.role !== 'host' || !this.round || !this.round.forgers.includes(id) || this.arrested.has(id)) return false;
+    if ((this.hidden.get(id) || 0) > 0) { this._caught(id, 'ai', 'search', 'a hidden painting'); return true; }
+    this._broadcast({ t: 'clean', id, by: 'ai' });
+    this.h.onClean?.(id, 'ai');
+    return false;
+  }
+  aiFoundFake(slot) { return this.role === 'host' && !!this.round && this._foundFake(slot); }
+  sendAi(x, z, yaw, moving) {
+    if (this.role === 'host') this._broadcast({ t: 'ai', p: [round2(x), round2(z)], r: round2(yaw), m: moving ? 1 : 0 });
   }
 
   // Calls the guard's client makes.
