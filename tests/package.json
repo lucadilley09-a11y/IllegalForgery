@@ -1,0 +1,8 @@
+{
+  "name": "artforger-tests",
+  "private": true,
+  "type": "module",
+  "description": "Browser tests for the games. Run `npm install` here once, then `node run-all.mjs`.",
+  "scripts": { "test": "node run-all.mjs" },
+  "dependencies": { "peer": "^1.0.2", "puppeteer-core": "^25.19.0" }
+}
