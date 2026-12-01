@@ -73,13 +73,10 @@ function renderPlayers() {
   for (const r of rows) {
     const li = document.createElement('li');
     li.className = 'player';
-    const token = document.createElement('span');
-    token.className = 'token';
-    token.style.background = PLAYER_COLORS[colorIndex(r.id)];
-    token.textContent = r.name.charAt(0).toUpperCase();
+    li.style.background = PLAYER_COLORS[colorIndex(r.id)];
     const label = document.createElement('span');
     label.textContent = r.name;
-    li.append(token, label);
+    li.append(label);
     if (r.you) {
       const you = document.createElement('span');
       you.className = 'you';
@@ -168,9 +165,39 @@ async function copyText(text, button, idleLabel) {
   setTimeout(() => { button.textContent = idleLabel; }, 1600);
 }
 
-// Hide / show the panel
-$('btn-hide').addEventListener('click', () => { $('panel').hidden = true; $('reopen').hidden = false; });
-$('reopen').addEventListener('click', () => { $('panel').hidden = false; $('reopen').hidden = true; });
+// Menu or play. In the menu nothing moves; in play the menu is out of the way.
+let mode = 'menu';
+let glMissing = false;
+
+function setMode(next) {
+  mode = next;
+  const playing = next === 'play';
+  $('panel').hidden = playing;
+  $('reopen').hidden = !playing;
+  $('hint').hidden = !playing && !glMissing;
+  if (!playing) {
+    keys.clear();
+    dragging = false;
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+  if (playing && document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+}
+
+function enterPlay() {
+  setMode('play');
+  requestLook();
+}
+
+function requestLook() {
+  if (document.pointerLockElement) return;
+  try {
+    const pending = canvas.requestPointerLock();
+    if (pending && pending.catch) pending.catch(() => {});
+  } catch { /* drag-to-look still works */ }
+}
+
+$('btn-play').addEventListener('click', enterPlay);
+$('reopen').addEventListener('click', () => setMode('menu'));
 
 // ---------------------------------------------------------------------------
 // 3D room
@@ -180,11 +207,19 @@ let renderer = null;
 try {
   renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: false, powerPreference: 'high-performance' });
 } catch {
-  $('hint').textContent = '3D is not available in this browser, so only the network test works here.';
+  glMissing = true;
+  $('hint').hidden = false;
+  $('hint').textContent = '3D is not available in this browser, so only the connection test works here.';
+}
+
+if (renderer) {
+  // A filmic curve gives the dim interior real contrast: deep shadows, warm highlights.
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.25;
 }
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 90);
+const camera = new THREE.PerspectiveCamera(72, 1, 0.2, 55);
 camera.rotation.order = 'YXZ';
 const colliders = [];
 const ROOM = 15; // half the size of the square hall
@@ -225,6 +260,7 @@ function woodFloorTexture(rx, rz) {
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(rx, rz); // one tile covers 4 metres
   t.magFilter = THREE.NearestFilter;
+  t.anisotropy = 4;
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
@@ -315,7 +351,7 @@ function marbleTexture(rx, rz) {
   const r = seededRandom(23);
   for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
     const k = 0.94 + r() * 0.1;
-    g.fillStyle = (i + j) % 2 ? `rgb(${Math.round(176 * k)},${Math.round(170 * k)},${Math.round(150 * k)})` : `rgb(${Math.round(214 * k)},${Math.round(207 * k)},${Math.round(189 * k)})`;
+    g.fillStyle = (i + j) % 2 ? `rgb(${Math.round(70 * k)},${Math.round(88 * k)},${Math.round(84 * k)})` : `rgb(${Math.round(214 * k)},${Math.round(204 * k)},${Math.round(180 * k)})`;
     g.fillRect(i * 32, j * 32, 32, 32);
   }
   g.fillStyle = 'rgba(40,36,30,0.55)';
@@ -328,6 +364,7 @@ function marbleTexture(rx, rz) {
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(rx, rz);
   t.magFilter = THREE.NearestFilter;
+  t.anisotropy = 4;
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
@@ -351,8 +388,23 @@ function concreteTexture(rx, rz) {
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(rx, rz);
   t.magFilter = THREE.NearestFilter;
+  t.anisotropy = 4;
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+
+// A soft pool of light lying on the floor. Cheap stand-in for a real light.
+function poolTexture(r, g, b, a) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const x = c.getContext('2d');
+  const grad = x.createRadialGradient(64, 64, 2, 64, 64, 64);
+  grad.addColorStop(0, `rgba(${r},${g},${b},${a})`);
+  grad.addColorStop(0.6, `rgba(${r},${g},${b},${a * 0.35})`);
+  grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+  x.fillStyle = grad;
+  x.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
 }
 
 // Glue every static piece that shares a material into one mesh. The hall is a few
@@ -384,18 +436,18 @@ function mergeStatic() {
 }
 
 function buildRoom() {
-  const night = 0x101219;
+  const night = 0x15101a;
   scene.background = new THREE.Color(night);
-  scene.fog = new THREE.Fog(night, 12, 46);
+  scene.fog = new THREE.Fog(night, 10, 44);
 
-  // The building after closing: dim, with warm light pooled on the art.
-  scene.add(new THREE.HemisphereLight(0xc9cfe6, 0x4a3b2c, 0.95));
-  const key = new THREE.DirectionalLight(0xffe9c8, 0.7);
-  key.position.set(5, 14, 9);
-  scene.add(key);
-  for (const [x, z] of [[0, -9], [0, 3]]) {
-    const warm = new THREE.PointLight(0xffd7a0, 40, 26, 2);
-    warm.position.set(x, 3.6, z);
+  // Key idea: cool moonlight from above, warm pools where the art is. Warm against cool is what stops it looking flat.
+  scene.add(new THREE.HemisphereLight(0x8a94c2, 0x5e4538, 1.05));
+  const moon = new THREE.DirectionalLight(0x9db2ff, 0.5);
+  moon.position.set(-6, 14, 8);
+  scene.add(moon);
+  for (const [x, z, color, power] of [[-10, -9, 0xffb98a, 34], [0, -9, 0xffd7a0, 38], [10, -9, 0xffc58a, 34], [0, 5, 0xffd9a8, 30]]) {
+    const warm = new THREE.PointLight(color, power, 20, 2);
+    warm.position.set(x, 3.5, z);
     scene.add(warm);
   }
 
@@ -404,6 +456,20 @@ function buildRoom() {
   const glow = (color) => {
     if (!glowMats.has(color)) glowMats.set(color, new THREE.MeshBasicMaterial({ color }));
     return glowMats.get(color);
+  };
+  const poolMat = (r, g, b, a) => new THREE.MeshBasicMaterial({
+    map: poolTexture(r, g, b, a), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  });
+  const pools = { warm: poolMat(255, 205, 140, 0.5), moon: poolMat(140, 170, 255, 0.3), cold: poolMat(190, 235, 215, 0.45) };
+  const pool = (kind, x, z, w, d, ry = 0) => {
+    const g = new THREE.Group();
+    g.position.set(x, 0.03, z);
+    g.rotation.y = ry;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), pools[kind]);
+    m.rotation.x = -Math.PI / 2;
+    g.add(m);
+    scene.add(g);
   };
   const part = (g, geo, mat, x, y, z, ry = 0) => {
     const m = new THREE.Mesh(geo, mat);
@@ -440,7 +506,7 @@ function buildRoom() {
   floorPatch(-15, 3, -6, 15, 'concrete');
   floorPatch(6, 3, 15, 15, 'concrete');
 
-  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(ROOM * 2, ROOM * 2), lambert(0x5a5d68));
+  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(ROOM * 2, ROOM * 2), lambert(0xb4aabd));
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.y = WALL_H;
   scene.add(ceiling);
@@ -449,7 +515,7 @@ function buildRoom() {
   for (const x of [-10, 0, 10]) {
     const frame = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.1, 8.4), lambert(0x15161b));
     frame.position.set(x, WALL_H - 0.05, -9);
-    const glass = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.05, 7.9), glow(0x4a5f8c));
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.05, 7.9), glow(0x34456e));
     glass.position.set(x, WALL_H - 0.12, -9);
     scene.add(frame, glass);
   }
@@ -458,10 +524,12 @@ function buildRoom() {
   const skirting = lambert(0x4a3524);
   const cornice = lambert(0xcfc8b8);
   const jamb = lambert(0x6a4a2b);
+  const panel = lambert(0x3a2820);
+  const panelRail = lambert(0x6a4a2b);
   const DOOR_H = 3.0;
   const T = 0.4;
   // Runs along x at z = fixed (axis 'x'), or along z at x = fixed (axis 'z'). Each opening is [centre, width].
-  const wall = (axis, fixed, a, b, color, openings = []) => {
+  const wall = (axis, fixed, a, b, color, openings = [], dado = true) => {
     const body = lambert(color);
     const cuts = [...openings].sort((p, q) => p[0] - q[0]);
     const segs = [];
@@ -477,25 +545,36 @@ function buildRoom() {
       const len = e - s, mid = (s + e) / 2;
       put(new THREE.Mesh(size(len, WALL_H, T), body), mid, WALL_H / 2);
       put(new THREE.Mesh(size(len, 0.3, T + 0.12), skirting), mid, 0.15);
+      if (dado) {
+        put(new THREE.Mesh(size(len, 1.0, T + 0.04), panel), mid, 0.5);
+        put(new THREE.Mesh(size(len, 0.07, T + 0.09), panelRail), mid, 1.04);
+      }
       if (axis === 'x') block(mid, fixed, len / 2, T / 2); else block(fixed, mid, T / 2, len / 2);
     }
     put(new THREE.Mesh(size(b - a, 0.2, T + 0.16), cornice), (a + b) / 2, WALL_H - 0.1);
     for (const [c, w] of cuts) {
       put(new THREE.Mesh(size(w, WALL_H - DOOR_H, T), body), c, DOOR_H + (WALL_H - DOOR_H) / 2);
-      put(new THREE.Mesh(size(w + 0.3, 0.14, T + 0.1), jamb), c, DOOR_H + 0.07);
-      put(new THREE.Mesh(size(0.14, DOOR_H, T + 0.1), jamb), c - w / 2 - 0.07, DOOR_H / 2);
-      put(new THREE.Mesh(size(0.14, DOOR_H, T + 0.1), jamb), c + w / 2 + 0.07, DOOR_H / 2);
+      // The trim is thicker than the wall and sits slightly inside the opening, so none of its faces lie flat against the wall's.
+      put(new THREE.Mesh(size(w + 0.2, 0.16, T + 0.14), jamb), c, DOOR_H + 0.02);
+      put(new THREE.Mesh(size(0.16, DOOR_H - 0.06, T + 0.14), jamb), c - w / 2 + 0.03, (DOOR_H - 0.06) / 2);
+      put(new THREE.Mesh(size(0.16, DOOR_H - 0.06, T + 0.14), jamb), c + w / 2 - 0.03, (DOOR_H - 0.06) / 2);
     }
   };
-  const WEST = 0xd8cfbb, CENTRAL = 0xc3cdc4, EAST = 0xdac6b0, HALL = 0x9fb0a6, LOBBY = 0xd0c8b8, BACK = 0x8e9189;
+  const WEST = 0x7a3a40, CENTRAL = 0x2f5e5a, EAST = 0x9a7433, HALL = 0xc9b998, LOBBY = 0x2f3f5e, BACK = 0x6e8b80;
   const O = ROOM + T / 2; // outer wall centre line
   // outside
   wall('x', -O, -15.6, -5, WEST);
   wall('x', -O, -5, 5, CENTRAL);
   wall('x', -O, 5, 15.6, EAST);
-  wall('x', O, -15.6, 15.6, LOBBY);
-  wall('z', -O, -15, 15, WEST);
-  wall('z', O, -15, 15, EAST);
+  wall('x', O, -15.6, -6, BACK, [], false);
+  wall('x', O, -6, 6, LOBBY);
+  wall('x', O, 6, 15.6, BACK, [], false);
+  wall('z', -O, -15, -3, WEST);
+  wall('z', -O, -3, 3, HALL);
+  wall('z', -O, 3, 15, BACK, [], false);
+  wall('z', O, -15, -3, EAST);
+  wall('z', O, -3, 3, HALL);
+  wall('z', O, 3, 15, BACK, [], false);
   // the three galleries
   wall('z', -5, -15, -3, CENTRAL, [[-9, 3]]);
   wall('z', 5, -15, -3, CENTRAL, [[-9, 3]]);
@@ -505,36 +584,43 @@ function buildRoom() {
   // back rooms: maintenance and storage on the west, restoration studio and security office on the east
   wall('z', -6, 3, 15, LOBBY, [[12, 3]]);
   wall('z', 6, 3, 15, LOBBY, [[12, 3]]);
-  wall('x', 9, -15, -6, BACK, [[-12, 3]]);
-  wall('x', 9, 6, 15, BACK, [[12, 3]]);
+  wall('x', 9, -15, -6, BACK, [[-12, 3]], false);
+  wall('x', 9, 6, 15, BACK, [[12, 3]], false);
 
   // ---- Paintings ----
-  const frameColors = [0x6b4a2b, 0x8a6a3a, 0x3d3028, 0x7a5a34, 0x594030];
+  const frameColors = [0xc9a24a, 0x7a5230, 0x201a18, 0xa8843f, 0x5b3a29, 0xb89040];
   const brass = lambert(0xb08d4b);
   const headMat = lambert(0x15161b);
   const washMat = new THREE.MeshBasicMaterial({
     map: washTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   });
-  const labelMats = [0, 1, 2, 3].map((i) => new THREE.MeshLambertMaterial({ map: labelTexture(i + 1) }));
+  const labelMats = [0, 1, 2, 3].map((i) => new THREE.MeshLambertMaterial({
+    map: labelTexture(i + 1), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+  }));
   let n = 0;
   // (x, z) is a point on the wall surface; rotY turns the painting to face into the room.
   const hang = (x, z, rotY, w, h, y = 2.3) => {
     n++;
     const g = new THREE.Group();
-    const wash = new THREE.Mesh(new THREE.PlaneGeometry(w * 2.3, h * 2.4), washMat);
-    wash.position.z = 0.03;
+    const wash = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.7, h * 1.75), washMat);
+    wash.position.z = 0.05;
     const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.34, h + 0.34, 0.16), lambert(frameColors[n % frameColors.length]));
-    frame.position.z = 0.08;
-    const art = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({ map: paintingTexture(n) }));
-    art.position.z = 0.17;
+    frame.position.z = 0.1;
+    const art = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({
+      map: paintingTexture(n), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+    }));
+    art.position.z = 0.18;
     const label = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.29), labelMats[n % 4]);
-    label.position.set(w / 2 + 0.62, -h / 2 + 0.3, 0.04);
+    label.position.set(w / 2 + 0.62, -h / 2 + 0.3, 0.06);
     const bar = new THREE.Mesh(new THREE.BoxGeometry(w * 0.5, 0.05, 0.08), brass);
     bar.position.set(0, h / 2 + 0.34, 0.2);
     g.add(wash, frame, art, label, bar);
     g.position.set(x, y, z);
     g.rotation.y = rotY;
     scene.add(g);
+
+    pool('warm', x + Math.sin(rotY) * 1.25, z + Math.cos(rotY) * 1.25, w * 1.9, 2.6, rotY);
 
     // A track-light head on the ceiling, aimed at the painting.
     const head = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.34), headMat);
@@ -589,7 +675,7 @@ function buildRoom() {
   const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(1.95, 3.1, 0.08), lambert(0x2c3a34));
   doorLeaf.position.set(0, 1.55, ROOM - 0.05);
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.38), new THREE.MeshBasicMaterial({ map: exitTexture() }));
-  sign.position.set(0, 3.8, ROOM - 0.03);
+  sign.position.set(0, 3.8, ROOM - 0.08);
   sign.rotation.y = Math.PI;
   scene.add(lintel, doorLeaf, sign);
 
@@ -671,7 +757,7 @@ function buildRoom() {
   };
   const strip = (x, z, ry = 0) => {
     const g = at(x, z, ry);
-    part(g, new THREE.BoxGeometry(2.2, 0.05, 0.22), glow(0xe9f1e4), 0, WALL_H - 0.06, 0);
+    part(g, new THREE.BoxGeometry(2.2, 0.06, 0.22), glow(0xe9f1e4), 0, WALL_H - 0.12, 0);
   };
 
   // maintenance (west, north)
@@ -728,7 +814,7 @@ function buildRoom() {
   const wallScreens = at(14.95, 12.0);
   [[-1.1, 0x2a9d7a], [0, 0x24608a], [1.1, 0x2a9d7a]].forEach(([lz, color]) => {
     bx(wallScreens, 0.06, 0.78, 1.0, 0x15161b, 0, 1.95, lz);
-    part(wallScreens, new THREE.PlaneGeometry(0.88, 0.62), glow(color), -0.04, 1.95, lz, -F);
+    part(wallScreens, new THREE.PlaneGeometry(0.88, 0.62), glow(color), -0.06, 1.95, lz, -F);
   });
   const chair = at(12.6, 12.0);
   part(chair, new THREE.CylinderGeometry(0.28, 0.25, 0.1, 8), lambert(0x2b2d36), 0, 0.5, 0);
@@ -738,8 +824,8 @@ function buildRoom() {
   strip(11, 12, F);
 
   // ---- Lights in the ceiling of the hall and lobby ----
-  [-9, -3, 3, 9].forEach((x) => { const g = at(x, 0); part(g, new THREE.BoxGeometry(1.6, 0.05, 0.5), glow(0xfff0d0), 0, WALL_H - 0.06, 0); });
-  [7, 12].forEach((z) => { const g = at(0, z); part(g, new THREE.BoxGeometry(2.0, 0.05, 0.5), glow(0xfff0d0), 0, WALL_H - 0.06, 0); });
+  [-9, -3, 3, 9].forEach((x) => { const g = at(x, 0); part(g, new THREE.BoxGeometry(1.6, 0.06, 0.5), glow(0xfff0d0), 0, WALL_H - 0.12, 0); });
+  [7, 12].forEach((z) => { const g = at(0, z); part(g, new THREE.BoxGeometry(2.0, 0.06, 0.5), glow(0xfff0d0), 0, WALL_H - 0.12, 0); });
 
   // ---- Security cameras in the corners ----
   const camBody = lambert(0x20222a);
@@ -754,6 +840,12 @@ function buildRoom() {
     g.lookAt(tx, 1.2, tz);
     scene.add(g);
   });
+
+  for (const x of [-10, 0, 10]) pool('moon', x, -9, 4.4, 8.6);
+  [-9, -3, 3, 9].forEach((x) => pool('warm', x, 0, 4.2, 3.6));
+  [7, 12].forEach((z) => pool('warm', 0, z, 4.4, 4.2));
+  [[-10.5, 6], [-12.5, 6], [9.5, 6], [12.5, 6], [-10.5, 12]].forEach(([x, z]) => pool('cold', x, z, 3.6, 3.2));
+  pool('cold', 12.4, 12, 3.6, 3.4);
 
   mergeStatic();
 }
@@ -859,8 +951,9 @@ let dragging = false;
 const typing = (e) => e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
 window.addEventListener('keydown', (e) => {
   if (typing(e)) return;
+  if (mode !== 'play') return;
+  if (e.code === 'Escape') { setMode('menu'); return; }
   keys.add(e.code);
-  if (e.code === 'KeyH') { const hide = !$('panel').hidden; $('panel').hidden = hide; $('reopen').hidden = !hide; }
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
@@ -868,18 +961,17 @@ window.addEventListener('blur', () => keys.clear());
 
 const canvas = $('game');
 canvas.addEventListener('click', () => {
-  if (document.pointerLockElement) return;
-  try {
-    const pending = canvas.requestPointerLock();
-    if (pending && pending.catch) pending.catch(() => {});
-  } catch { /* the drag fallback below still works */ }
+  if (mode === 'menu') enterPlay();
+  else requestLook();
 });
-canvas.addEventListener('mousedown', () => { dragging = true; });
+canvas.addEventListener('mousedown', () => { if (mode === 'play') dragging = true; });
 window.addEventListener('mouseup', () => { dragging = false; });
+// Esc while the mouse is captured: the browser releases it, so bring the menu back.
 document.addEventListener('pointerlockchange', () => {
-  $('hint').classList.toggle('gone', document.pointerLockElement === canvas);
+  if (!document.pointerLockElement && mode === 'play') setMode('menu');
 });
 window.addEventListener('mousemove', (e) => {
+  if (mode !== 'play') return;
   if (document.pointerLockElement !== canvas && !dragging) return;
   me.yaw -= e.movementX * 0.0023;
   me.pitch = Math.max(-1.2, Math.min(1.2, me.pitch - e.movementY * 0.0023));
@@ -907,6 +999,13 @@ function resolveCollisions(pos) {
 }
 
 function stepMe(dt) {
+  if (mode !== 'play') {
+    // Menu: stand still and let the camera drift a little, like a slow look around the hall.
+    const t = performance.now() / 1000;
+    camera.position.set(me.x, 1.62, me.z);
+    camera.rotation.set(me.pitch * 0.5, me.yaw + Math.sin(t * 0.18) * 0.5, 0);
+    return;
+  }
   const f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
   const s = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
   if (f || s) {
@@ -1040,6 +1139,8 @@ window.__af = {
   me,
   where: () => ({ x: me.x, z: me.z, yaw: me.yaw }),
   place: (x, z, yaw = 0) => { me.x = x; me.z = z; me.yaw = yaw; },
+  mode: () => mode,
+  setMode,
   drawInfo: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
   remote: () => [...players.entries()].map(([id, p]) => ({ id, name: p.name, x: p.x, z: p.z, yaw: p.yaw, seen: p.seen })),
 };

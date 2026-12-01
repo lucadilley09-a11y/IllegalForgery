@@ -45,6 +45,22 @@ function paint(key) {
   row.li.querySelector('.badge').innerHTML = ICONS[row.status];
   row.li.querySelector('.dt').textContent = row.detail;
   row.li.setAttribute('aria-label', `${row.label}: ${STATE_WORDS[row.status]}. ${row.detail}`);
+  summarise();
+}
+
+// One line next to the "Connection check" heading, so it can stay folded.
+function summarise() {
+  const el = document.getElementById('check-sum');
+  if (!el) return;
+  const counts = { ok: 0, warn: 0, fail: 0, pending: 0, idle: 0 };
+  for (const r of rows.values()) counts[r.status]++;
+  let level = 'ok';
+  let text = 'All fine';
+  if (counts.fail) { level = 'fail'; text = counts.fail === 1 ? '1 problem' : counts.fail + ' problems'; }
+  else if (counts.warn) { level = 'warn'; text = counts.warn === 1 ? '1 to watch' : counts.warn + ' to watch'; }
+  else if (counts.pending) { level = 'pending'; text = 'Checking'; }
+  el.dataset.level = level;
+  el.textContent = text;
 }
 
 export function setCheck(key, status, detail = '') {

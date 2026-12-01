@@ -20,9 +20,9 @@ The built game is already in `docs/`, so there is nothing to install.
 4. Press **Make a room** on one device (or one tab). It gives a 4-letter code.
 5. On a second device or tab, type the code and press **Join**. Both of you should see each other walking around.
 
-Controls: click the scene, then W A S D to walk, Shift to run, mouse to look, Esc to let go of the mouse. Phones have no touch controls yet.
+Controls: click the scene, then W A S D to walk, Shift to run, mouse to look, Esc brings the menu back. Phones have no touch controls yet.
 
-Frame rate: the goal is 60 fps. If a machine can't hold it, the picture quietly gets less sharp instead of choppy.
+Frame rate: 60 fps is the minimum. If a machine can't hold it, the picture quietly gets less sharp instead of choppy.
 
 ## Testing options
 
