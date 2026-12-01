@@ -16,6 +16,14 @@ import { SketchPad, similarity } from './sketch.js';
 import { bakeCharacter, makeRoutes, routePose, randomLook } from './crowd.js';
 import { CHECK_DEFS, initChecks, setCheck, runNetworkChecks, buildReport, setExtraReport } from './diag.js';
 
+// Keep the first few problems so the report can show them (a black screen usually leaves a clue here).
+const problems = [];
+const noteProblem = (t) => { if (problems.length < 8 && !problems.includes(t)) problems.push(t); };
+window.addEventListener('error', (e) => noteProblem(`error: ${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`));
+window.addEventListener('unhandledrejection', (e) => noteProblem(`promise: ${e.reason && e.reason.message || e.reason}`));
+for (const k of ['error', 'warn']) { const o = console[k].bind(console); console[k] = (...a) => { noteProblem(`${k}: ${a.map((x) => String(x && x.message || x)).join(' ').slice(0, 220)}`); o(...a); }; }
+let probe = 'not measured yet';
+
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 
@@ -1292,6 +1300,7 @@ try {
   const strong = (navigator.hardwareConcurrency || 4) >= 6 && (navigator.deviceMemory || 8) >= 8;
   const wantAA = params.has('aa') ? params.get('aa') === '1' : strong;
   renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: wantAA, powerPreference: 'high-performance' });
+  renderer.debug.onShaderError = (gl, program, vs, fs) => noteProblem('shader: ' + String(gl.getProgramInfoLog(program)).slice(0, 200));
   $('game').addEventListener('webglcontextlost', e => { e.preventDefault(); });
   $('game').addEventListener('webglcontextrestored', () => { location.reload(); });
 } catch {
@@ -2394,6 +2403,19 @@ window.addEventListener('resize', () => { scaleDirty = true; });
 resize();
 if (renderer) applyTier(tier);
 
+// Read a grid of pixels right after drawing: tells a truly black picture apart from a merely dark one.
+function probeCanvas() {
+  try {
+    const gl = renderer.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, px = new Uint8Array(4);
+    let sum = 0, n = 0, max = 0;
+    for (let i = 1; i < 8; i++) for (let j = 1; j < 6; j++) {
+      gl.readPixels(Math.floor((w * i) / 8), Math.floor((h * j) / 6), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      const v = px[0] + px[1] + px[2]; sum += v; n++; max = Math.max(max, v);
+    }
+    return `average brightness ${Math.round(sum / n / 3)} of 255, brightest sample ${Math.round(max / 3)} (${w}x${h}, GL error ${gl.getError()}, context lost: ${gl.isContextLost()})`;
+  } catch (e) { return 'could not read: ' + e.message; }
+}
+
 let fps = 0;
 function updateHud() {
   const hud = $('hud');
@@ -2434,7 +2456,10 @@ function frame(now) {
   }
 
   if (scaleDirty) { scaleDirty = false; resize(); }
-  if (renderer) renderer.render(scene, camera);
+  if (renderer) {
+    renderer.render(scene, camera);
+    if (frames === 30) probe = probeCanvas();
+  }
 
   frames++;
   if (now - fpsStart >= 1000) {
@@ -2482,6 +2507,9 @@ setExtraReport(() => [
   `Graphics setting: ${gfxSetting}, running ${TIER_NAMES[tier]}`,
   `Picture sharpness: ${Math.round((renderScale / baseScale) * 100)}%`,
   `Frame rate right now: ${fps}`,
+  `Picture check: ${probe}`,
+  `Map: ${currentMap && currentMap.id}`,
+  ...(problems.length ? problems.map((p) => 'Problem: ' + p) : ['No errors seen']),
   renderer ? `Draw calls per frame: ${renderer.info.render.calls}, triangles: ${renderer.info.render.triangles}` : 'No 3D renderer',
 ]);
 
