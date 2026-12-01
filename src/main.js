@@ -332,8 +332,11 @@ function startRound(r) {
   if (r.n === 1) { copies.length = 0; studied = -1; }
   if (padOpen) pad.close();
   resetWalls();
+  out = false; freezeUntil = 0; actUntil = 0;
+  for (const p of players.values()) { p.seenAt = 0; p.out = false; if (p.avatar) p.avatar.visible = !!p.seen; }
   applyRoles();
   colorVans();
+  $('hint').textContent = roleOf(net.myId) === 'guard' ? HINT_GUARD : HINT_FORGER;
   spawnMe();
   phase = 'reveal';
   roundEndsAt = performance.now() + REVEAL_MS + r.secs * 1000;
@@ -401,7 +404,7 @@ const pad = new SketchPad($('pad'), {
 });
 
 function canSketch() {
-  return mode === 'play' && phase !== 'reveal' && phase !== 'over' && roleOf(net.myId) !== 'guard';
+  return mode === 'play' && phase !== 'reveal' && phase !== 'over' && roleOf(net.myId) !== 'guard' && !out && performance.now() >= freezeUntil;
 }
 
 function openPad() {
@@ -497,7 +500,12 @@ let lookDist = 99;
 let holdT = 0;
 let needRelease = false;
 let vanHint = false;
+let actUntil = 0;       // while this is in the future, other players can see you working on a painting
+let out = false;        // arrested for this round
+let freezeUntil = 0;    // searched, or a guard who tagged the wrong person
 const HOLD_LOAD = 1.2;
+const HINT_FORGER = 'W A S D walk \u00b7 Shift run \u00b7 Q sketchpad \u00b7 E hold to take \u00b7 H hide \u00b7 Esc menu';
+const HINT_GUARD = 'W A S D walk \u00b7 Shift run \u00b7 F arrest \u00b7 hold R search \u00b7 hold E inspect a painting \u00b7 Esc menu';
 const HOLD_TAKE = 2.5, HOLD_SWAP = 4, ACT_RANGE = 3.2;
 let emptyTex = null;
 
@@ -574,6 +582,129 @@ function toggleConceal() {
 
 function copyFor(slot) { return copies.find((c) => c.key === slot && c.fake && !c.used); }
 
+// ---- The guard: watching, arresting, searching, inspecting ----
+
+const SEE_RANGE = 14, ARREST_RANGE = 3.6;
+const guardHold = { kind: '', t: 0 };
+let guardTarget = null;   // { id, evidence }
+
+// Is there a wall or a block between two points on the floor?
+function lineOfSight(ax, az, bx, bz) {
+  for (const c of colliders) {
+    if (c.circle) continue;
+    const x0 = c.x - c.hw, x1 = c.x + c.hw, z0 = c.z - c.hd, z1 = c.z + c.hd;
+    let t0 = 0, t1 = 1;
+    const dx = bx - ax, dz = bz - az;
+    for (const [p, q, lo, hi] of [[ax, dx, x0, x1], [az, dz, z0, z1]]) {
+      if (Math.abs(q) < 1e-9) { if (p < lo || p > hi) { t0 = 2; break; } continue; }
+      let a = (lo - p) / q, b = (hi - p) / q;
+      if (a > b) [a, b] = [b, a];
+      t0 = Math.max(t0, a); t1 = Math.min(t1, b);
+      if (t0 > t1) break;
+    }
+    if (t0 <= t1) return false;
+  }
+  return true;
+}
+
+function evidenceOf(pl) {
+  if (pl.pad) return 'sketching';
+  if (pl.acting) return 'taking a painting';
+  if (pl.carry && pl.carry.length) return 'carrying a painting';
+  return null;
+}
+
+function stepGuard(dt, now) {
+  guardTarget = null;
+  const isGuard = round && roleOf(net.myId) === 'guard' && mode === 'play' && phase === 'play';
+  if (!isGuard) { guardHold.kind = ''; return; }
+  const fx = -Math.sin(me.yaw), fz = -Math.cos(me.yaw);
+  let best = null, bestDist = 99;
+  for (const [id, pl] of players) {
+    if (!pl.seen || pl.role !== 'forger' || pl.out) continue;
+    const dx = pl.x - me.x, dz = pl.z - me.z, dist = Math.hypot(dx, dz);
+    if (dist > SEE_RANGE || dist < 0.01) continue;
+    const facing = (dx * fx + dz * fz) / dist;
+    if (facing < 0.55) continue;                          // outside the cone of view
+    if (!lineOfSight(me.x, me.z, pl.x, pl.z)) continue;
+    const what = evidenceOf(pl);
+    if (what) { pl.seenAt = now; pl.seenWhat = what; }
+    if (dist < ARREST_RANGE && facing > 0.75 && dist < bestDist) { best = id; bestDist = dist; }
+  }
+  if (best) {
+    const pl = players.get(best);
+    guardTarget = { id: best, evidence: pl.seenAt && now - pl.seenAt < 7000 ? pl.seenWhat : null };
+  }
+  // a fake on the wall comes down if the guard inspects it
+  let wall = -1, wd = 3.2;
+  for (let i = 0; i < paintingSlots.length; i++) {
+    const s = paintingSlots[i];
+    if (s.state !== 'fake') continue;
+    const dx = s.x - me.x, dz = s.z - me.z, dist = Math.hypot(dx, dz);
+    if (dist > wd || (dx * fx + dz * fz) / dist < 0.8) continue;
+    wall = i; wd = dist;
+  }
+  const want = performance.now() < freezeUntil ? '' : keys.has('KeyR') && guardTarget ? 'search' : keys.has('KeyE') && wall >= 0 ? 'inspect' : '';
+  const bar = $('holdbar');
+  if (want !== guardHold.kind) { guardHold.kind = want; guardHold.t = 0; }
+  if (want) {
+    guardHold.t += dt;
+    const need = want === 'search' ? 1.6 : 3;
+    bar.hidden = false;
+    $('holdfill').style.width = Math.min(100, (guardHold.t / need) * 100) + '%';
+    if (guardHold.t >= need) {
+      guardHold.t = 0; guardHold.kind = ''; keys.delete('KeyR'); keys.delete('KeyE'); bar.hidden = true;
+      if (want === 'search') net.search(guardTarget.id); else net.inspect(wall);
+    }
+  } else bar.hidden = true;
+  if (now >= toastUntil) {
+    const chip = $('studychip');
+    if (guardTarget) {
+      const nm = (players.get(guardTarget.id) || {}).name || 'Someone';
+      chip.textContent = guardTarget.evidence ? `${nm} · seen ${guardTarget.evidence} · F to arrest` : `${nm} · nothing seen · hold R to search`;
+      chip.hidden = false;
+    } else if (wall >= 0) { chip.textContent = 'Something is off about this one · hold E to inspect'; chip.hidden = false; }
+    else if (!chip.hidden) chip.hidden = true;
+  }
+}
+
+function guardArrest() {
+  if (!guardTarget || performance.now() < freezeUntil) return;
+  net.arrest(guardTarget.id);
+}
+
+function onCaught(id, by, how, what) {
+  const pl = players.get(id);
+  if (pl) { pl.out = true; if (pl.avatar) pl.avatar.visible = false; }
+  if (id === myWallId()) {
+    out = true; carried.length = 0; updateCarryChip();
+    if (padOpen) pad.close();
+    announce('Caught!', true);
+    toast(how === 'search' ? 'They found it under your coat.' : `Seen ${what}. Sit tight until the round ends.`, 4000);
+  } else if (by === myWallId()) {
+    announce(`Got ${nameOf(id)}!`, true);
+    SFX.bank();
+  } else toast(`${nameOf(id)} was caught.`, 3000);
+}
+
+function onWrong(by, ms) {
+  if (by === myWallId()) {
+    freezeUntil = performance.now() + (ms || 10000);
+    announce('Wrong person!', true);
+    toast('You saw nothing. Frozen for a moment.', 3000);
+  }
+}
+
+function onClean(id, by) {
+  if (by === myWallId()) announce('Clean.');
+  if (id === myWallId()) { freezeUntil = performance.now() + 2000; toast('Searched. Nothing on you.', 2500); }
+}
+
+function onFound() {
+  announce('A fake was found!', true);
+  SFX.take();
+}
+
 // ---- Vans ----
 
 function myVanIndex() {
@@ -617,7 +748,7 @@ function actionTarget() {
 }
 
 function stepAction(dt) {
-  const target = (mode === 'play' && !padOpen && phase !== 'reveal' && phase !== 'over' && roleOf(net.myId) !== 'guard') ? actionTarget() : -1;
+  const target = (mode === 'play' && !padOpen && !out && performance.now() >= freezeUntil && phase !== 'reveal' && phase !== 'over' && roleOf(net.myId) !== 'guard') ? actionTarget() : -1;
   const bar = $('holdbar');
   if (!keys.has('KeyE')) needRelease = false;
   const canLoad = mode === 'play' && !padOpen && phase !== 'reveal' && phase !== 'over' && carried.length > 0 && nearMyVan();
@@ -638,11 +769,13 @@ function stepAction(dt) {
   const copy = copyFor(target);
   const need = copy ? HOLD_SWAP : HOLD_TAKE;
   holdT += dt;
+  actUntil = performance.now() + 400; // anyone watching can see what you are up to
   bar.hidden = false;
   $('holdfill').style.width = Math.min(100, (holdT / need) * 100) + '%';
   if (holdT < need) return;
   holdT = 0; needRelease = true; bar.hidden = true;
   const state = copy ? 'fake' : 'missing';
+  actUntil = performance.now() + 2500;
   if (copy) copy.used = true;
   if (net.role === 'host') net.claimWall(target, state, copy && copy.fake, myWallId());
   else if (net.role === 'client') net.actWall(target, state, copy && copy.fake);
@@ -714,6 +847,10 @@ const net = new Net({
   onState: (id, p, r, f, c) => applyState(id, p, r, f, c),
   onWall: (slot, state, img, by) => onWall(slot, state, img, by),
   onBanked: () => {},
+  onCaught: (id, by, how, what) => onCaught(id, by, how, what),
+  onWrong: (by, ms) => onWrong(by, ms),
+  onClean: (id, by) => onClean(id, by),
+  onFound: () => onFound(),
   onPing: (ms) => { pingMs = ms; updateHud(); },
   onReset: () => {
     for (const id of [...players.keys()]) removePlayer(id, true);
@@ -1709,6 +1846,7 @@ function removePlayer(id, silent) {
 function applyState(id, p, r, f, c) {
   const pl = players.get(id);
   if (!pl || !Array.isArray(p)) return;
+  pl.acting = ((Number(f) || 0) & 2) === 2;
   pl.carry = Array.isArray(c) ? c.slice(0, 6).map((n) => Math.floor(Number(n))).filter((n) => n >= 0 && n < 200) : [];
   pl.pad = ((Number(f) || 0) & 1) === 1;
   pl.tx = Number(p[0]) || 0;
@@ -1740,6 +1878,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape') { setMode('menu'); return; }
   if (e.code === 'KeyQ' && !e.repeat) { openPad(); return; }
   if (e.code === 'KeyH' && !e.repeat) { toggleConceal(); return; }
+  if (e.code === 'KeyF' && !e.repeat) { guardArrest(); return; }
   keys.add(e.code);
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
 });
@@ -1801,7 +1940,7 @@ function stepMe(dt) {
     camera.rotation.set(me.pitch * 0.5, me.yaw + Math.sin(t * 0.18) * 0.5, 0);
     return;
   }
-  const frozen = phase === 'reveal' || phase === 'over' || padOpen;
+  const frozen = phase === 'reveal' || phase === 'over' || padOpen || out || performance.now() < freezeUntil;
   const f = frozen ? 0 : (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
   const s = frozen ? 0 : (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
   if (f || s) {
@@ -1946,13 +2085,14 @@ function frame(now) {
   stepMe(dt);
   stepStudy(dt, now);
   stepAction(dt);
+  stepGuard(dt, now);
   updateRoundChip(now);
   stepRemote(dt, now);
 
   sendClock += dt;
   if (sendClock >= 1 / 15) {
     sendClock = 0;
-    net.sendState(me.x, me.z, me.yaw, padOpen ? 1 : 0, carried.filter((c) => !c.concealed).map((c) => c.slot));
+    net.sendState(me.x, me.z, me.yaw, (padOpen ? 1 : 0) | (performance.now() < actUntil ? 2 : 0), carried.filter((c) => !c.concealed).map((c) => c.slot), carried.filter((c) => c.concealed).length);
   }
 
   if (scaleDirty) { scaleDirty = false; resize(); }
@@ -2029,6 +2169,10 @@ window.__af = {
   },
   copies: () => copies,
   banked: () => banked.slice(),
+  out: () => out,
+  frozen: () => performance.now() < freezeUntil,
+  guardTarget: () => guardTarget,
+  pressKey: (k, on) => { on ? keys.add(k) : keys.delete(k); },
   vans: () => vans.map((v) => ({ x: v.x, z: v.restZ })),
   vanNear: () => nearMyVan(),
   carried: () => carried.map((c) => ({ ...c })),

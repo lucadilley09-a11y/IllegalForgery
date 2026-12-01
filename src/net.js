@@ -36,6 +36,7 @@ export class Net {
     this.started = false;
     this.match = null; // host only: { n, of, guardsOf }
     this.round = null; // the round in play: { n, of, guards, forgers, secs }
+    this.pos = new Map(); this.evid = new Map(); this.hidden = new Map(); this.frozenUntil = new Map(); this.arrested = new Set(); // host only: the referee's notes
     this.bank = new Map(); // host only: player id -> painting slots loaded into their van
     this.walls = new Map(); // host only: painting slot -> { state, img } for every painting that is not on its wall as the original
     this.looks = new Map(); // host only: id -> look
@@ -168,6 +169,7 @@ export class Net {
       this.h.onLink('ok', `Connected: ${this.conns.size} other player${this.conns.size === 1 ? '' : 's'} in the room`);
       this.h.onStatus(`${name} joined the room.`, 'ok');
     } else if (d.t === 's') {
+      this._noteState(conn.peer, d.p, d.f, d.c, d.h);
       this.h.onState(conn.peer, d.p, d.r, d.f, d.c);
       this._broadcast({ t: 's', id: conn.peer, p: d.p, r: d.r, f: d.f, c: d.c }, conn.peer);
     } else if (d.t === 'ready') {
@@ -182,6 +184,12 @@ export class Net {
       this.names.set(conn.peer, name);
       this._broadcast({ t: 'name', id: conn.peer, name }, conn.peer);
       this.h.onPlayerRenamed?.(conn.peer, name);
+    } else if (d.t === 'arrest') {
+      if (this.names.has(conn.peer)) this.arrestAttempt(conn.peer, d.target);
+    } else if (d.t === 'search') {
+      if (this.names.has(conn.peer)) this.searchAttempt(conn.peer, d.target);
+    } else if (d.t === 'inspect') {
+      if (this.names.has(conn.peer)) this.inspectAttempt(conn.peer, d.slot);
     } else if (d.t === 'bank') {
       if (!this.names.has(conn.peer)) return;
       this.claimBank(conn.peer, d.slots);
@@ -311,6 +319,14 @@ export class Net {
       this.h.onReady?.(d.id, !!d.ready);
     } else if (d.t === 'name') {
       this.h.onPlayerRenamed?.(d.id, cleanName(d.name));
+    } else if (d.t === 'caught') {
+      this.h.onCaught?.(d.id, d.by, d.how, d.what);
+    } else if (d.t === 'wrong') {
+      this.h.onWrong?.(d.by, d.ms);
+    } else if (d.t === 'clean') {
+      this.h.onClean?.(d.id, d.by);
+    } else if (d.t === 'found') {
+      this.h.onFound?.(d.slot);
     } else if (d.t === 'banked') {
       this.h.onBanked?.(d.id, d.slots);
     } else if (d.t === 'wall') {
@@ -373,6 +389,7 @@ export class Net {
     m.n++;
     const forgers = [...this.names.keys()].filter((id) => !guards.includes(id));
     this.walls.clear(); // a fresh museum every round
+    this.arrested.clear(); this.evid.clear(); this.hidden.clear(); this.frozenUntil.clear(); this.pos.clear();
     this.bank.clear();
     this.round = { n: m.n, of: m.of, guards, forgers, secs: this.settings.minutes * 60 };
     this._broadcast({ t: 'round', ...this.round });
@@ -391,6 +408,75 @@ export class Net {
     this._broadcast({ t: 'wall', slot, state, img, by });
     this.h.onWall?.(slot, state, img, by);
     return true;
+  }
+
+  // ---- The referee (host only): who has been seen doing what, and who may be caught ----
+
+  _noteState(id, p, f, c, h) {
+    if (!this.round || !Array.isArray(p)) return;
+    this.pos.set(id, p);
+    if (h !== undefined) this.hidden.set(id, Math.max(0, Math.min(5, Number(h) || 0)));
+    if (!this.round.forgers.includes(id)) return;
+    f = Number(f) || 0;
+    const what = f & 1 ? 'sketching' : f & 2 ? 'taking a painting' : Array.isArray(c) && c.length ? 'carrying a painting' : null;
+    if (what) this.evid.set(id, { t: Date.now(), what });
+  }
+
+  _guardOk(by, target, range) {
+    if (this.role !== 'host' || !this.round || !this.round.guards.includes(by)) return false;
+    if ((this.frozenUntil.get(by) || 0) > Date.now()) return false;
+    if (!this.round.forgers.includes(target) || this.arrested.has(target)) return false;
+    const a = this.pos.get(by), b = this.pos.get(target);
+    return !!a && !!b && Math.hypot(a[0] - b[0], a[1] - b[1]) <= range;
+  }
+
+  _caught(id, by, how, what) {
+    this.arrested.add(id);
+    this._broadcast({ t: 'caught', id, by, how, what });
+    this.h.onCaught?.(id, by, how, what);
+  }
+
+  // The guard tags someone. It only counts if that forger was doing something in the last few seconds.
+  arrestAttempt(by, target) {
+    if (!this._guardOk(by, target, 3.8)) return false;
+    const ev = this.evid.get(target);
+    if (ev && Date.now() - ev.t < 8000) { this._caught(target, by, 'arrest', ev.what); return true; }
+    const ms = 10000;
+    this.frozenUntil.set(by, Date.now() + ms);
+    this._broadcast({ t: 'wrong', by, ms });
+    this.h.onWrong?.(by, ms);
+    return false;
+  }
+
+  // The guard pats someone down. A painting hidden under the coat is being caught with it.
+  searchAttempt(by, target) {
+    if (!this._guardOk(by, target, 3.4)) return false;
+    if ((this.hidden.get(target) || 0) > 0) { this._caught(target, by, 'search', 'a hidden painting'); return true; }
+    this._broadcast({ t: 'clean', id: target, by });
+    this.h.onClean?.(target, by);
+    return false;
+  }
+
+  // The guard studies a painting on the wall. A fake comes down, and nobody is told who hung it.
+  inspectAttempt(by, slot) {
+    if (this.role !== 'host' || !this.round || !this.round.guards.includes(by)) return false;
+    const w = this.walls.get(slot);
+    if (!w || w.state !== 'fake') return false;
+    this.walls.set(slot, { state: 'missing', img: null });
+    this._broadcast({ t: 'wall', slot, state: 'missing', img: null, by: null });
+    this._broadcast({ t: 'found', slot });
+    this.h.onWall?.(slot, 'missing', null, null);
+    this.h.onFound?.(slot);
+    return true;
+  }
+
+  // Calls the guard's client makes.
+  arrest(target) { this._guardCall('arrest', { target }, () => this.arrestAttempt(this.myId, target)); }
+  search(target) { this._guardCall('search', { target }, () => this.searchAttempt(this.myId, target)); }
+  inspect(slot) { this._guardCall('inspect', { slot }, () => this.inspectAttempt(this.myId, slot)); }
+  _guardCall(t, body, local) {
+    if (this.role === 'host') local();
+    else if (this.role === 'client' && this.connected && this.hostConn && this.hostConn.open) this.hostConn.send({ t, ...body });
   }
 
   // Host keeps count of what each forger has loaded into their van.
@@ -457,14 +543,15 @@ export class Net {
 
   // ---- Both ----
 
-  sendState(x, z, yaw, flags = 0, carry) {
+  sendState(x, z, yaw, flags = 0, carry, hidden = 0) {
     if (!this.role) return;
     const p = [round2(x), round2(z)];
     const r = round2(yaw);
     if (this.role === 'host') {
+      this._noteState(this.myId, p, flags, carry, hidden);
       this._broadcast({ t: 's', id: this.myId, p, r, f: flags, c: carry });
     } else if (this.connected && this.hostConn && this.hostConn.open) {
-      this.hostConn.send({ t: 's', p, r, f: flags, c: carry });
+      this.hostConn.send({ t: 's', p, r, f: flags, c: carry, h: hidden });
     }
   }
 
