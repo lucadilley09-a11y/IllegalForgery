@@ -1295,11 +1295,13 @@ $('reopen').addEventListener('click', () => setMode('menu'));
 // ---------------------------------------------------------------------------
 
 let renderer = null;
+const safeMode = params.get('safe') === '1'; // plain display path for screens that show the picture black
+if (safeMode) { document.documentElement.classList.add('safe'); }
 try {
   // Smooth edges cost a little speed, so they are on for machines that can afford them (?aa=1 or ?aa=0 forces it).
   const strong = (navigator.hardwareConcurrency || 4) >= 6 && (navigator.deviceMemory || 8) >= 8;
   const wantAA = params.has('aa') ? params.get('aa') === '1' : strong;
-  renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: wantAA, powerPreference: 'high-performance' });
+  renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: safeMode ? false : wantAA, powerPreference: safeMode ? 'default' : 'high-performance' });
   renderer.debug.onShaderError = (gl, program, vs, fs) => noteProblem('shader: ' + String(gl.getProgramInfoLog(program)).slice(0, 200));
   $('game').addEventListener('webglcontextlost', e => { e.preventDefault(); });
   $('game').addEventListener('webglcontextrestored', () => { location.reload(); });
@@ -1311,7 +1313,7 @@ try {
 
 if (renderer) {
   // A filmic curve gives the dim interior real contrast: deep shadows, warm highlights.
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMapping = safeMode ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.25;
 }
 
@@ -2358,9 +2360,9 @@ function applyTier(next) {
   });
   if (hemiLight) hemiLight.intensity = tier === 'high' ? 1.05 : tier === 'medium' ? 1.25 : 1.6;
   if (moonLight) moonLight.intensity = tier === 'low' ? 0.7 : 0.5;
-  renderer.toneMapping = tier === 'low' ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+  renderer.toneMapping = (tier === 'low' || safeMode) ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.25;
-  $('vignette').hidden = tier === 'low';
+  $('vignette').hidden = tier === 'low' || safeMode;
   renderer.toneMappingExposure = tier === 'low' ? 1.25 : 1.3; // the colour grade now lives in the renderer, not a CSS filter that can blank the canvas
   paintGfxControls();
 }

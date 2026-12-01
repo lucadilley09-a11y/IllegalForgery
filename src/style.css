@@ -762,3 +762,4 @@ kbd { font-family: var(--display); font-size: 12px; font-weight: 800; padding: 0
 .vote-opt .count { float: right; margin-top: 6px; font-weight: 700; font-size: 1.05rem; }
 .vote-opt.mine { background: #ffe9b8; outline: 3px solid #ef6a45; }
 .vote-opt.won { background: #d7f1d9; outline: 4px solid #55b57a; transform: scale(1.03); }
+.safe #vote{backdrop-filter:none!important}
