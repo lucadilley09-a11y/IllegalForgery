@@ -1,0 +1,126 @@
+// The airport lobby: a bright terminal hall where players gather before the flight. It has its own scene, a simple walking
+// controller (flat floor, boxes to bump into) and two things to use: the invite kiosk (shows the room code and who has
+// joined) and the boarding gate (the host takes everyone to the mountain).
+import * as THREE from 'three';
+import { mulberry32 } from './rng.js';
+
+const mat = (c, o = {}) => new THREE.MeshLambertMaterial({ color: c, ...o });
+const basic = (c, o = {}) => new THREE.MeshBasicMaterial({ color: c, ...o });
+const box = (w, h, d, m) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+const tex = (cv, rx = 1, ry = 1) => { const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.anisotropy = 4; return t; };
+const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; };
+const HALL = { x0: -18, x1: 18, z0: -14, z1: 14, h: 9 };
+
+function checkerTexture() { const [c, g] = canvas(256, 256); for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { g.fillStyle = (i + j) % 2 ? '#f6f1e3' : '#e4dcc8'; g.fillRect(i * 64, j * 64, 64, 64); } g.strokeStyle = '#c9bfa6'; g.lineWidth = 2; g.strokeRect(0, 0, 256, 256); return tex(c, 9, 7); }
+function carpetTexture() { const [c, g] = canvas(256, 256); g.fillStyle = '#2d68ad'; g.fillRect(0, 0, 256, 256); g.strokeStyle = '#1f4f8c'; g.lineWidth = 6; for (const [x, y] of [[64, 64], [192, 64], [64, 192], [192, 192], [128, 128]]) for (let r = 14; r < 62; r += 14) { g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke(); } return tex(c, 2, 8); }
+function signTexture(text, { w = 512, h = 128, bg = '#2a2118', fg = '#f2e8c8', size = 54 } = {}) { const [c, g] = canvas(w, h); g.fillStyle = bg; g.beginPath(); g.roundRect(4, 4, w - 8, h - 8, 18); g.fill(); g.strokeStyle = '#b9a173'; g.lineWidth = 6; g.stroke(); g.fillStyle = fg; g.font = `700 ${size}px 'Fredoka Variable', sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, w / 2, h / 2 + 3); return tex(c); }
+
+export class LobbyPlayer {
+  constructor() { this.pos = new THREE.Vector3(-10, 0, 8); this.vel = new THREE.Vector3(); this.yaw = -0.9; this.pitch = 0; this.mode = 'ground'; this.flags = {}; this.eyeH = 1.6; this.climbUp = new THREE.Vector3(0, 1, 0); this.climbRight = new THREE.Vector3(1, 0, 0); this.cn = new THREE.Vector3(0, 0, 1); this.rope = null; this.events = []; this.stepDist = 0; }
+  get chest() { return new THREE.Vector3(this.pos.x, this.pos.y + 1.05, this.pos.z); }
+}
+
+export class Lobby {
+  constructor(game) {
+    this.g = game; this.scene = new THREE.Scene(); this.scene.background = new THREE.Color(0xbfe0ee); this.scene.fog = new THREE.Fog(0xcfe6f0, 40, 90);
+    this.solids = []; this.player = new LobbyPlayer(); this.t = 0; this.members = []; this.code = ''; this.isHost = true; this.offline = true;
+    this._build();
+  }
+  _solid(x, z, w, d) { this.solids.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 }); }
+  _build() {
+    const s = this.scene, { x0, x1, z0, z1, h } = HALL, W = x1 - x0, D = z1 - z0;
+    s.add(new THREE.HemisphereLight(0xeaf4ff, 0xb9c4cf, 1.55)); const sun = new THREE.DirectionalLight(0xfff3dc, 1.6); sun.position.set(-12, 22, 8); s.add(sun);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), mat(0xffffff, { map: checkerTexture() })); floor.rotation.x = -Math.PI / 2; s.add(floor);
+    const carpet = new THREE.Mesh(new THREE.PlaneGeometry(13, D - 2), mat(0xffffff, { map: carpetTexture() })); carpet.rotation.x = -Math.PI / 2; carpet.position.set(-10, 0.012, 0); s.add(carpet);
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D), mat(0xf4f1ea)); ceil.rotation.x = Math.PI / 2; ceil.position.y = h; s.add(ceil);
+    for (let i = 0; i < 5; i++) { const sky = new THREE.Mesh(new THREE.PlaneGeometry(4.4, D - 3), basic(0xcdeaf6)); sky.rotation.x = Math.PI / 2; sky.position.set(x0 + 4 + i * 7.2, h - 0.02, 0); s.add(sky); const beam = box(0.5, 0.5, D, mat(0xf0ece0)); beam.position.set(x0 + 1.4 + i * 7.2, h - 0.3, 0); s.add(beam); }
+    // walls: cream above a blue band; the left wall is mostly window
+    const wallM = mat(0xefe9d9), bandM = mat(0x2f62a6);
+    const back = box(W, h, 0.4, wallM); back.position.set(0, h / 2, z0); s.add(back); const bandB = box(W, 1.1, 0.5, bandM); bandB.position.set(0, 0.55, z0 + 0.05); s.add(bandB);
+    const front = box(W, h, 0.4, wallM); front.position.set(0, h / 2, z1); s.add(front); const bandF = box(W, 1.1, 0.5, bandM); bandF.position.set(0, 0.55, z1 - 0.05); s.add(bandF);
+    const right = box(0.4, h, D, wallM); right.position.set(x1, h / 2, 0); s.add(right);
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(D, h - 1), basic(0xa9d9ec, { transparent: true, opacity: 0.55, side: THREE.DoubleSide })); glass.rotation.y = Math.PI / 2; glass.position.set(x0, h / 2 + 0.5, 0); s.add(glass);
+    for (let i = 0; i <= 7; i++) { const m = box(0.3, h, 0.3, mat(0xf6f3ea)); m.position.set(x0, h / 2, z0 + i * (D / 7)); s.add(m); } const sill = box(0.5, 1, D, bandM); sill.position.set(x0, 0.5, 0); s.add(sill);
+    const out = new THREE.Mesh(new THREE.PlaneGeometry(120, 60), basic(0xbfe3f2)); out.rotation.y = Math.PI / 2; out.position.set(x0 - 30, 12, 0); s.add(out);
+    // columns, benches, palms
+    for (const [x, z] of [[-3, -9], [-3, 9], [9, -9], [9, 9]]) { const c = box(1.1, h, 1.1, mat(0xf3efe3)); c.position.set(x, h / 2, z); s.add(c); const cap = box(1.5, 0.35, 1.5, bandM); cap.position.set(x, 0.5, z); s.add(cap); this._solid(x, z, 1.5, 1.5); }
+    for (const [x, z, r] of [[-12, -12, 0], [-8, 12, 0], [13, 12, 0], [13, -3, 1.57]]) { const b = new THREE.Group(); const seat = box(3.2, 0.25, 0.9, mat(0x2f62a6)); seat.position.y = 0.55; const back2 = box(3.2, 0.7, 0.18, mat(0x2a5594)); back2.position.set(0, 0.95, 0.4); b.add(seat, back2); for (const lx of [-1.4, 1.4]) { const leg = box(0.12, 0.55, 0.7, mat(0x333b46)); leg.position.set(lx, 0.27, 0); b.add(leg); } b.position.set(x, 0, z); b.rotation.y = r; s.add(b); this._solid(x, z, r ? 1.2 : 3.3, r ? 3.3 : 1.2); }
+    const palm = (x, z) => { const g = new THREE.Group(), pot = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.65, 0.7, 10), mat(0x2f62a6)); pot.position.y = 0.35; g.add(pot); const soil = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.72, 0.08, 10), mat(0x4a3a2a)); soil.position.y = 0.72; g.add(soil);
+      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.17, 3.2, 8), mat(0x6b4a32)); tr.position.y = 2.3; tr.rotation.z = 0.08; g.add(tr);
+      for (let i = 0; i < 8; i++) { const f = new THREE.Mesh(new THREE.ConeGeometry(0.34, 2.6, 4), mat(i % 2 ? 0x2f8f4a : 0x3fa856)); f.position.set(0.12, 3.8, 0); f.rotation.set(Math.cos(i * 0.785) * 1.15, i * 0.785, -Math.sin(i * 0.785) * 1.15); g.add(f); } g.position.set(x, 0, z); s.add(g); this._solid(x, z, 1.7, 1.7); };
+    palm(-16.2, -12); palm(-16.2, 12); palm(16, -12); palm(16, 6);
+    // hanging signs and boards
+    // Hanging signs: the top sign hangs from the ceiling; signs stacked under it hang from the sign above (short rods), so no rod crosses a sign.
+    const hang = (text, x, y, z, w = 4.4, ry = 0, from = h, o = {}) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4), basic(0xffffff, { map: signTexture(text, o), side: THREE.DoubleSide })); m.position.set(x, y, z); m.rotation.y = ry; s.add(m);
+      for (const dx of [-w * 0.4, w * 0.4]) { const len = from - (y + w / 8), r = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, len, 4), mat(0x333b46)); r.position.set(x + dx * Math.cos(ry), y + w / 8 + len / 2, z - dx * Math.sin(ry)); s.add(r); } };
+    hang('Gate 7 Departure →', 4, 6.6, -2, 5); hang('← SHOPS', 4, 5.42, -2, 3.6, 0, 6.6 - 5 / 8); hang('Gates 8-16 ↑', 4, 4.42, -2, 3.6, 0, 5.42 - 3.6 / 8);
+    const gateBoard = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 2.6), basic(0xffffff, { map: (() => { const [c, g] = canvas(180, 260); g.fillStyle = '#f7f1e0'; g.fillRect(0, 0, 180, 260); g.strokeStyle = '#3a342a'; g.lineWidth = 6; g.strokeRect(5, 5, 170, 250); g.fillStyle = '#3a342a'; g.font = "700 40px 'Fredoka Variable', sans-serif"; g.textAlign = 'center'; g.fillText('GATE', 90, 60); g.font = "700 150px 'Fredoka Variable', sans-serif"; g.fillText('7', 90, 200); return tex(c); })() })); gateBoard.position.set(10.5, 4.2, -13.55); s.add(gateBoard);
+    const dep = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 2.4), basic(0xffffff, { map: (() => { const [c, g] = canvas(420, 240); g.fillStyle = '#1d4fc4'; g.fillRect(0, 0, 420, 240); g.fillStyle = '#cfe0ff'; g.font = "700 26px 'Fredoka Variable', sans-serif"; g.fillText('DEPARTURES', 16, 36); const r = mulberry32(4); for (let i = 0; i < 6; i++) { g.fillStyle = i === 0 ? '#ffd84a' : '#9fc0ff'; g.fillRect(16, 56 + i * 28, 120 + r() * 160, 12); g.fillRect(330, 56 + i * 28, 70, 12); } return tex(c); })() })); dep.position.set(-17.7, 3.4, -6); dep.rotation.y = Math.PI / 2; s.add(dep);
+    // conveyor walkway (decor)
+    const belt = box(2, 0.25, 9, mat(0x2b2f36)); belt.position.set(5.5, 0.12, 4); s.add(belt); const rail = box(0.12, 1, 9, mat(0x8a8f99)); for (const dx of [-1.05, 1.05]) { const r2 = rail.clone(); r2.position.set(5.5 + dx, 0.6, 4); s.add(r2); } this._solid(5.5, 4, 2.4, 9);
+    this._kiosk(); this._gate();
+  }
+  _kiosk() {
+    const s = this.scene, g = new THREE.Group(); g.position.set(0, 0, -2);
+    const base = box(1.3, 1.55, 1.1, mat(0x3a4f9c)); base.position.y = 0.78; g.add(base);
+    const [bc, bg] = canvas(256, 256); bg.fillStyle = '#3f55b4'; bg.fillRect(0, 0, 256, 256); bg.strokeStyle = '#2d3f8c'; bg.lineWidth = 5; for (const [x, y] of [[64, 64], [192, 64], [64, 192], [192, 192]]) for (let r = 12; r < 54; r += 14) { bg.beginPath(); bg.arc(x, y, r, 0, 7); bg.stroke(); }
+    const patt = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.35), basic(0xffffff, { map: tex(bc) })); patt.position.set(0, 0.8, 0.56); g.add(patt);
+    const top = box(1.5, 0.12, 1.3, mat(0xf4efe0)); top.position.y = 1.58; g.add(top);
+    const pad = box(0.7, 0.04, 0.5, mat(0x5a6fd8)); pad.position.set(0, 1.66, 0.12); g.add(pad);
+    const stem = box(0.3, 0.3, 0.16, mat(0xf4efe0)); stem.position.set(0, 1.72, -0.18); g.add(stem); // behind the screen, not through it
+    const frame = box(1.42, 1.9, 0.14, mat(0xf4efe0)); frame.position.set(0, 2.75, 0); g.add(frame);
+    this.screen = document.createElement('canvas'); this.screen.width = 512; this.screen.height = 700; this.screenTex = new THREE.CanvasTexture(this.screen); this.screenTex.colorSpace = THREE.SRGBColorSpace;
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(1.26, 1.72), basic(0xffffff, { map: this.screenTex })); scr.position.set(0, 2.75, 0.08); g.add(scr);
+    const head = box(1.5, 0.5, 0.16, mat(0xf4efe0)); head.position.set(0, 4.0, 0); g.add(head);
+    const [hc, hg] = canvas(512, 180); hg.fillStyle = '#f7f2e6'; hg.fillRect(0, 0, 512, 180); hg.fillStyle = '#3f55b4'; hg.font = "700 52px 'Fredoka Variable', sans-serif"; hg.textAlign = 'center'; hg.textBaseline = 'middle'; hg.fillText('TRAILHEAD', 256, 66); hg.font = "600 30px 'Fredoka Variable', sans-serif"; hg.fillText('AIRLINES', 256, 120);
+    const hs = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.4), basic(0xffffff, { map: tex(hc) })); hs.position.set(0, 4.0, 0.09); g.add(hs);
+    // glowing orange outline around both panels
+    const glow = basic(0xffa63d); for (const [w2, h2, y] of [[1.58, 2.02, 2.75], [1.62, 0.62, 4.0]]) { const t = 0.045; for (const [bw, bh, bx, by] of [[w2, t, 0, y + h2 / 2], [w2, t, 0, y - h2 / 2], [t, h2, -w2 / 2, y], [t, h2, w2 / 2, y]]) { const e = box(bw, bh, 0.05, glow); e.position.set(bx, by, 0.11); g.add(e); } }
+    const light = new THREE.PointLight(0xffb868, 3, 8, 1.6); light.position.set(0, 2.8, 1.2); g.add(light);
+    s.add(g); this.kiosk = g; this._solid(0, -2, 1.7, 1.5); this.redraw();
+  }
+  _gate() {
+    const s = this.scene, g = new THREE.Group(); g.position.set(10.5, 0, -13.5);
+    for (const dx of [-1.5, 1.5]) { const p = box(0.4, 3.6, 0.5, mat(0x2f62a6)); p.position.set(dx, 1.8, 0.1); g.add(p); } const lintel = box(3.4, 0.45, 0.5, mat(0x2f62a6)); lintel.position.set(0, 3.8, 0.1); g.add(lintel);
+    const door = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 3.5), basic(0xfff1c8)); door.position.set(0, 1.78, 0.05); g.add(door); this.door = door;
+    const [c, gg] = canvas(512, 128); gg.fillStyle = '#18323f'; gg.fillRect(0, 0, 512, 128); gg.fillStyle = '#ffd84a'; gg.font = "700 62px 'Fredoka Variable', sans-serif"; gg.textAlign = 'center'; gg.textBaseline = 'middle'; gg.fillText('BOARDING NOW', 256, 68);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.8), basic(0xffffff, { map: tex(c) })); sign.position.set(0, 4.45, 0.4); g.add(sign);
+    const desk = box(2.8, 1.1, 0.9, mat(0xefe9d9)); desk.position.set(-3.2, 0.55, 3); g.add(desk); const dtop = box(3, 0.1, 1.1, mat(0x2f62a6)); dtop.position.set(-3.2, 1.15, 3); g.add(dtop);
+    s.add(g); this.gate = g; this._solid(7.3, -10.5, 2.9, 1.1);
+  }
+  // The kiosk screen: gate title, who is here, the code to share.
+  redraw() {
+    const c = this.screen, g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height); g.fillStyle = '#f7f2e6'; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = '#3f55b4'; g.beginPath(); g.roundRect(30, 28, 452, 350, 22); g.fill(); g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    g.font = "700 34px 'Fredoka Variable', sans-serif"; g.fillText('GATE 7', 54, 78); g.fillText('MEMBERS', 54, 116);
+    g.setLineDash([8, 6]); g.strokeStyle = '#cfd8ff'; g.lineWidth = 3; g.beginPath(); g.moveTo(54, 134); g.lineTo(458, 134); g.stroke(); g.setLineDash([]);
+    g.font = "600 26px 'Fredoka Variable', sans-serif"; const list = this.members.length ? this.members : [{ name: 'You' }]; list.slice(0, 4).forEach((m, i) => { g.fillStyle = ['#ffb04a', '#7fe0d8', '#ff8fb8', '#ffe46a'][i % 4]; g.beginPath(); g.arc(70, 168 + i * 40, 11, 0, 7); g.fill(); g.fillStyle = '#fff'; g.fillText(m.name + (m.host ? '  (host)' : ''), 94, 177 + i * 40); });
+    g.fillStyle = '#cfd8ff'; g.font = "600 22px 'Fredoka Variable', sans-serif"; g.fillText(this.offline ? 'Playing offline' : 'Flight code', 54, 352); if (!this.offline) { g.fillStyle = '#fff'; g.font = "700 40px 'Fredoka Variable', sans-serif"; g.fillText(this.code, 250, 354); }
+    g.strokeStyle = '#3f55b4'; g.lineWidth = 4; g.setLineDash([12, 8]); g.beginPath(); g.roundRect(34, 410, 444, 120, 16); g.stroke(); g.setLineDash([]); g.fillStyle = '#3f55b4'; g.font = "700 34px 'Fredoka Variable', sans-serif"; g.textAlign = 'center'; g.fillText(this.offline ? 'START ALONE' : 'ADD MEMBERS', 256, 483);
+    g.fillStyle = '#7a86c9'; g.font = "600 22px 'Fredoka Variable', sans-serif"; g.fillText('Share the code with up to 3 friends', 256, 600); this.screenTex.needsUpdate = true;
+  }
+  setRoom({ offline, code, isHost, members }) { this.offline = offline; this.code = code || ''; this.isHost = isHost; this.members = members || []; this.redraw(); }
+
+  // walking: flat floor, wall and box collision
+  update(dt, inp) {
+    this.t += dt; const P = this.player, sp = (inp.sprint ? 7.4 : 4.3);
+    P.yaw -= inp.lookX; P.pitch = Math.max(-1.45, Math.min(1.45, P.pitch - inp.lookY));
+    const f = new THREE.Vector3(-Math.sin(P.yaw), 0, -Math.cos(P.yaw)), r = new THREE.Vector3(Math.cos(P.yaw), 0, -Math.sin(P.yaw)), w = new THREE.Vector3().addScaledVector(f, inp.move.z).addScaledVector(r, inp.move.x);
+    if (w.lengthSq() > 1) w.normalize(); P.vel.x += (w.x * sp - P.vel.x) * Math.min(1, dt * 12); P.vel.z += (w.z * sp - P.vel.z) * Math.min(1, dt * 12);
+    P.flags.moving = w.lengthSq() > 0.01; P.flags.sprinting = inp.sprint && P.flags.moving;
+    const R = 0.4; let nx = P.pos.x + P.vel.x * dt, nz = P.pos.z + P.vel.z * dt;
+    nx = Math.max(HALL.x0 + R + 0.2, Math.min(HALL.x1 - R - 0.2, nx)); nz = Math.max(HALL.z0 + R + 0.2, Math.min(HALL.z1 - R - 0.2, nz));
+    for (const b of this.solids) { // push out of boxes along the axis of least overlap
+      if (nx > b.x0 - R && nx < b.x1 + R && nz > b.z0 - R && nz < b.z1 + R) { const dx = Math.min(nx - (b.x0 - R), b.x1 + R - nx), dz = Math.min(nz - (b.z0 - R), b.z1 + R - nz); if (dx < dz) nx = nx - b.x0 < b.x1 - nx ? b.x0 - R : b.x1 + R; else nz = nz - b.z0 < b.z1 - nz ? b.z0 - R : b.z1 + R; }
+    }
+    P.pos.x = nx; P.pos.z = nz; P.pos.y = 0;
+    if (P.flags.moving) { P.stepDist += Math.hypot(P.vel.x, P.vel.z) * dt; if (P.stepDist > (P.flags.sprinting ? 2.6 : 1.9)) { P.stepDist = 0; this.g.audio.step('stone', P.flags.sprinting); } }
+    this.door.material.color.setRGB(1, 0.93 + Math.sin(this.t * 2) * 0.03, 0.78);
+  }
+  target() { // what the player is looking at, if close enough
+    const P = this.player, look = new THREE.Vector3(-Math.sin(P.yaw) * Math.cos(P.pitch), Math.sin(P.pitch), -Math.cos(P.yaw) * Math.cos(P.pitch)), eye = new THREE.Vector3(P.pos.x, 1.6, P.pos.z), v = new THREE.Vector3();
+    const test = (type, x, y, z, max, text) => { v.set(x - eye.x, y - eye.y, z - eye.z); const d = v.length(); if (d > max) return null; if (v.dot(look) / d < 0.7 && d > 1.6) return null; return { type, text, d }; };
+    const k = test('kiosk', 0, 2.3, -2, 4.2, [this.offline ? 'see the flight' : 'invite friends', 'invite kiosk']), gt = test('gate', 10.5, 1.8, -13, 5.5, [this.isHost ? 'board the flight' : 'waiting for the host', 'boarding gate']);
+    return k && gt ? (k.d < gt.d ? k : gt) : k || gt;
+  }
+}

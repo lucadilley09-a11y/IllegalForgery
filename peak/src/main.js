@@ -15,6 +15,9 @@ import { Input } from './input.js';
 import { Badges } from './badges.js';
 import { Post } from './post.js';
 import { Menu } from './menu.js';
+import { Net } from './net.js';
+import { Lobby } from './lobby.js';
+import { Party } from './party.js';
 
 const params = new URLSearchParams(location.search);
 const seedName = params.get('seed') || dailySeedName();
@@ -86,6 +89,8 @@ class Game {
     $('ver').textContent = 'v' + __VERSION__ + '  ·  ' + seedName; $('note').textContent = `Today's mountain is ready. Climb it, rest at camps, and light the summit beacon.`;
     const tick = () => { const n = new Date(), next = Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate() + 1), s = Math.max(0, Math.floor((next - n) / 1000)); $('cd').textContent = `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m ${s % 60}s`; };
     tick(); this._cd = setInterval(tick, 1000);
+    try { const msg = sessionStorage.getItem('peak.msg'); if (msg) { sessionStorage.removeItem('peak.msg'); setTimeout(() => this.hud.toast(msg), 600); } } catch { /* storage blocked */ }
+    if (params.get('join')) this.enterLobby('join', params.get('join').toUpperCase());
   }
   menuTick(dt) {
     const t = (this.menuT = (this.menuT || 0) + dt), mc = this.menuCam, cam = this.camera;
@@ -93,31 +98,98 @@ class Game {
     this.world.update(dt, this); this.menu.update(dt, cam);
   }
   leaveMenu() { this.menu?.show(false); clearInterval(this._cd); document.body.classList.remove('menu', 'inmenu'); this.camera.fov = this.settings.fov; this.camera.updateProjectionMatrix(); }
-  enterLobby(kind, code) { this.beginRun(); }
-  beginRun() { this.leaveMenu(); this.mode = 'run'; this.canvas.requestPointerLock?.(); this.start(); }
+  _lock() { try { const p = this.canvas.requestPointerLock?.(); p?.catch?.(() => {}); } catch { /* needs a click first */ } }
+  // ---- lobby and co-op ------------------------------------------------------------------------------------------------
+  playerName() { let n = store.get('name', null); if (!n) { n = 'Scout ' + (10 + ((Math.random() * 90) | 0)); store.set('name', n); } return n; }
+  async enterLobby(kind, code) {
+    this.leaveMenu(); this.mode = 'lobby'; this.lobby ||= new Lobby(this); this.party ||= new Party(); this.party.setScene(this.lobby.scene);
+    this.camera.fov = this.settings.fov; this.camera.updateProjectionMatrix(); this._lock();
+    this.hands.arms.forEach((a) => { a.group.visible = true; });
+    this._proxy = { camera: this.camera, player: this.lobby.player, inv: this.inv, survival: this.survival, useProgress: 0, input: this.input, audio: this.audio, heldKind: () => '' };
+    const name = this.playerName(); this.audio.init();
+    if (kind === 'offline') { this.net = null; this.lobby.setRoom({ offline: true, code: '', isHost: true, members: [{ name, host: true }] }); this.hud.toast('Welcome to Gate 7'); return; }
+    const net = this.net = new Net();
+    net.on('roster', (r) => { this.party.sync(r, net.idx); this.world.idPrefix = 'p' + net.idx + '_'; this.lobby.setRoom({ offline: false, code: net.code, isHost: net.isHost, members: r.map((p) => ({ name: p.name, host: p.idx === 0 })) }); })
+      .on('msg', (m) => this.onNet(m)).on('left', () => this.hud.toast('A player left'))
+      .on('closed', () => { this.hud.toast('The host left the game'); try { sessionStorage.setItem('peak.msg', 'The host left the game'); } catch { /* storage blocked */ } setTimeout(() => { const u = new URL(location.href); u.searchParams.delete('join'); location.href = u.toString(); }, 1800); }).on('error', (e) => console.warn('net', e.type || e));
+    try {
+      if (kind === 'host') { const c = await net.host(name, seedName); this.party.sync(net.roster, 0); this.lobby.setRoom({ offline: false, code: c, isHost: true, members: [{ name, host: true }] }); this.hud.toast('Your flight code is ' + c); }
+      else {
+        const r = await net.join(code, name);
+        if (r.seed !== seedName) { location.search = '?join=' + code + '&seed=' + encodeURIComponent(r.seed) + (params.get('broker') ? '&broker=' + params.get('broker') : ''); return; } // join the same mountain as the host
+        this.hud.toast('Joined ' + (r.players[0]?.name || 'the host') + "'s flight");
+      }
+    } catch (e) { this.hud.toast(e.message || 'Could not connect'); this.net = null; try { sessionStorage.setItem('peak.msg', e.message || 'Could not connect'); } catch { /* storage blocked */ } setTimeout(() => { const u = new URL(location.href); u.searchParams.delete('join'); location.href = u.toString(); }, 2200); }
+  }
+  lobbyTick(dt, inp) {
+    const L = this.lobby, P = L.player, cam = this.camera, t = (this.lobbyT = (this.lobbyT || 0) + dt);
+    if (this.paused || this._invite) { this.input.frame(); return; }
+    L.update(dt, inp);
+    const bob = P.flags.moving ? Math.abs(Math.sin(t * (P.flags.sprinting ? 12 : 8.5))) * (P.flags.sprinting ? 0.04 : 0.022) : 0;
+    cam.position.set(P.pos.x, 1.6 + bob, P.pos.z); cam.rotation.set(P.pitch, P.yaw, 0, 'YXZ');
+    this.party.update(dt); this.hands.update(dt, this._proxy);
+    const tg = L.target(), pr = this.hud.el.prompt;
+    if (tg) { pr.innerHTML = `<div class="nm">${tg.text[1]}</div><div class="ac"><span class="key">E</span>${tg.text[0]}</div>`; pr.classList.add('on'); } else pr.classList.remove('on');
+    if (inp.interact && tg) { if (tg.type === 'kiosk') this.showInvite(true); else if (L.isHost) this.startFlight(); else this.hud.toast('Waiting for the host to board'); }
+    this.netTick(dt, { x: P.pos.x, y: 0, z: P.pos.z, yaw: P.yaw, mode: 'ground' });
+    this.audio.update(dt, { altitude: 0, wind: 0.04, rain: 0, snow: 0, fireDist: 99, lowStamina: 0, climbing: false, biome: 'shore' });
+    this.hud.update(this); this.hud.el.cross.classList.toggle('on', !!tg);
+  }
+  showInvite(on) {
+    this._invite = on; $('invitebox').classList.toggle('on', on);
+    if (on) { document.exitPointerLock?.(); const c = this.lobby.code, link = location.origin + location.pathname + '?join=' + c + (params.get('seed') ? '&seed=' + params.get('seed') : '') + (params.get('broker') ? '&broker=' + params.get('broker') : ''); $('invcode').textContent = c || '----'; $('invlink').textContent = c ? link : 'You are playing offline. Host a game from the menu to invite friends.'; this._link = link; $('invcopy').style.display = c ? '' : 'none'; }
+    else this._lock();
+  }
+  startFlight() { this.net?.send({ t: 'start' }); this.beginRun(); }
+  beginRun() {
+    this.leaveMenu(); this.mode = 'run'; this.party?.setScene(this.scene); this.respawn(true); this.player.pos.x += (this.net?.idx || 0) * 1.4;
+    this.world.resolveBody(this.player.pos, this.player.c); this._lock(); this.start();
+  }
+  netTick(dt, s) { // report where we are about twelve times a second, and move teammates
+    if (!this.net) return; this._nt = (this._nt || 0) + dt;
+    if (this._nt > 1 / 12) { this._nt = 0; const h = this.inv.held(); this.net.send({ t: 's', x: +s.x.toFixed(2), y: +s.y.toFixed(2), z: +s.z.toFixed(2), yaw: +s.yaw.toFixed(2), mode: s.mode, held: h ? h.id : '' }); }
+  }
+  onNet(m) {
+    if (m.t === 's') this.party?.state(m);
+    else if (m.t === 'start' && this.mode === 'lobby') { this.hud.toast('Boarding!'); this.beginRun(); }
+    else if (m.t === 'ev') this.applyEv(m);
+  }
+  // Something happened for a teammate: show it here too (never re-sent, so no echo).
+  applyEv(m) {
+    const W = this.world, P = this.player;
+    if (m.k === 'crate') { const c = W.crates[m.i]; if (c) { W.openCrate(c); this.audio.open(); } }
+    else if (m.k === 'pick') { const it = W.itemById(m.id); if (it) W.removeItemEntity(it); }
+    else if (m.k === 'drop') W.dropItem(m.item, m.x, m.z, false, { x: m.vx, y: m.vy, z: m.vz }, m.y, m.id);
+    else if (m.k === 'fire') { const c = W.camps[m.i]; if (c && !c.lit) { W.lightCamp(c); this.audio.ignite(); this.hud.toast('A teammate lit the fire'); } }
+    else if (m.k === 'rope') W.placeRope(m.x, m.y, m.z, m.len);
+    else if (m.k === 'piton') W.placePiton(m.x, m.y, m.z, new THREE.Vector3(m.nx, m.ny, m.nz));
+    else if (m.k === 'win') { const c = W.camps.find((c) => c.beacon); if (c) { c.beacon.lit = true; c.beacon.flame.visible = true; } this.won = true; this.winT = 0; this.badges.award('summit'); }
+    else if (m.k === 'revive' && m.to === this.net?.idx && P.mode === 'down') { P.wake(); const a = this.survival.aff; a.injury = Math.min(a.injury, 35); a.cold = a.hot = a.poison = 0; a.hunger = Math.min(a.hunger, 30); this.downT = 0; $('downscr').classList.remove('on'); this.hud.toast('A teammate revived you!'); this.audio.heal(); }
+  }
   showJoin(on) { $('joinbox').classList.toggle('on', on); if (on) { $('joinmsg').textContent = ''; $('joincode').value = ''; $('joincode').focus(); } }
   showBadges(on) {
     $('badgescr').classList.toggle('on', on); if (!on) return;
     $('bprog').textContent = `${this.badges.have.size} / ${this.badges.total}`;
     $('bstrip').innerHTML = this.badges.list().map((b) => `<div class="bdg ${b.have ? '' : 'lock'}" title="${b.desc}"><i style="background:hsl(${b.hue} 72% 56%)"><svg viewBox="0 0 24 24"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z" fill="#fff8e2" stroke="#18200f" stroke-width="1.6" stroke-linejoin="round"/></svg></i>${b.name}<small>${b.desc}</small></div>`).join('');
   }
-  openSettings() { $('pause').classList.add('on'); this._syncSettingsUI(); $('toCamp').style.display = this.mode === 'menu' ? 'none' : ''; $('resume').textContent = this.mode === 'menu' ? 'Back' : 'Resume'; }
+  openSettings() { $('pause').classList.add('on'); this._syncSettingsUI(); $('toCamp').style.display = this.mode === 'menu' ? 'none' : ''; $('toCamp').textContent = this.mode === 'lobby' ? 'Leave lobby' : 'Return to camp'; $('resume').textContent = this.mode === 'menu' ? 'Back' : 'Resume'; }
 
   _resize() { const w = innerWidth, h = innerHeight; this.renderer.setPixelRatio(this.pixelRatio); this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
   _bindUI() {
-    const lock = () => { if (DEBUG) { this.start(); return; } this.canvas.requestPointerLock?.(); };
+    const lock = () => { if (DEBUG) { this.start(); return; } this._lock(); };
     $('play').addEventListener('click', () => { this.audio.init(); lock(); this.start(); });
     $('resume').addEventListener('click', () => { if (this.mode === 'menu') { $('pause').classList.remove('on'); return; } lock(); });
+    $('invclose').addEventListener('click', () => this.showInvite(false)); $('invcopy').addEventListener('click', () => { navigator.clipboard?.writeText(this._link).then(() => this.hud.toast('Link copied'), () => this.hud.toast('Copy the link by hand')); });
     $('joinback').addEventListener('click', () => this.showJoin(false)); $('bback').addEventListener('click', () => this.showBadges(false));
     $('joingo').addEventListener('click', () => { const c = $('joincode').value.trim().toUpperCase(); if (c.length !== 4) { $('joinmsg').textContent = 'Codes have 4 letters.'; return; } this.showJoin(false); this.enterLobby('join', c); });
     $('joincode').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') $('joingo').click(); });
-    $('toCamp').addEventListener('click', () => { this.respawn(false); lock(); });
+    $('toCamp').addEventListener('click', () => { if (this.mode === 'lobby') { this.net?.close(); location.reload(); return; } this.respawn(false); lock(); });
     $('again').addEventListener('click', () => location.reload());
-    this.canvas.addEventListener('click', () => { if (this.running && !this.paused && !DEBUG && document.pointerLockElement !== this.canvas) this.canvas.requestPointerLock?.(); });
+    this.canvas.addEventListener('click', () => { if ((this.running || this.mode === 'lobby') && !this.paused && !this._invite && !DEBUG && document.pointerLockElement !== this.canvas) this._lock(); });
     document.addEventListener('pointerlockchange', () => {
       const on = document.pointerLockElement === this.canvas; this.input.locked = on;
       if (on) { this.running = true; this.paused = false; $('start').classList.remove('on'); $('pause').classList.remove('on'); }
-      else if (this.running && !this.won && !DEBUG) { this.paused = true; this.openSettings(); $('badges').innerHTML = this.badges.html(); $('badgecount').textContent = this.badges.have.size + ' / ' + this.badges.total; }
+      else if ((this.running || this.mode === 'lobby') && !this.won && !DEBUG && !this._invite) { this.paused = true; this.openSettings(); $('badges').innerHTML = this.badges.html(); $('badgecount').textContent = this.badges.have.size + ' / ' + this.badges.total; }
     });
   }
   start() { this.running = true; document.body.classList.remove('menu'); $('start').classList.remove('on'); this.audio.init(); this.hud.banner(this.world.env.biome?.name || 'Driftwood Shore', 'Reach the summit beacon'); this.hud.toast('Find the backpack by the fire. Open luggage with E.'); }
@@ -151,6 +223,7 @@ class Game {
     const consider = (type, obj, x, y, z, maxD, text) => { v.set(x - eye.x, y - eye.y, z - eye.z); const d = v.length(); if (d > maxD) return; const dot = d > 0.01 ? v.dot(L) / d : 1; if (dot < 0.8 && d > 1.4) return; const s = d - dot * 1.5; if (s < bs) { bs = s; best = { type, obj, text }; } };
     for (const it of W.items) consider('item', it, it.x, it.y + 0.15, it.z, 3.1, ['pick up', itemName(it.inst)]);
     for (const c of W.crates) if (!c.opened) consider('crate', c, c.x, c.y, c.z, 3.1, ['open', 'luggage']);
+    if (this.party) for (const [idx, a] of this.party.down()) consider('revive', { idx }, a.root.position.x, a.root.position.y + 0.4, a.root.position.z, 3.6, [held && ITEMS[held.id].kind === 'heal' ? 'revive' : 'needs a healing item', a.name]);
     for (const c of W.camps) {
       const d = Math.hypot(c.x - P.pos.x, c.z - P.pos.z); if (d > 5) continue;
       if (!c.lit) consider('fire', c, c.x, c.y + 0.4, c.z, 5, ['light', 'campfire']);
@@ -161,11 +234,12 @@ class Game {
   }
   interact(t) {
     const W = this.world, P = this.player; if (!t) return;
-    if (t.type === 'item') { const it = t.obj; if (this.inv.add(it.inst)) { W.removeItemEntity(it); this.audio.pickup(); this.stats.items++; this.hud.toast('Picked up ' + itemName(it.inst)); } else this.hud.toast('Your hands are full'); }
-    else if (t.type === 'crate') { W.openCrate(t.obj); this.audio.open(); this.badges.add('luggage', 1, 10, 'luggage10'); }
-    else if (t.type === 'fire') { W.lightCamp(t.obj); this.badges.award('fire'); this.audio.ignite(); this.hud.toast(t.obj.wall ? 'The fire catches. The fog ahead begins to lift.' : 'The fire catches.'); this.checkpointToast(t.obj); }
+    if (t.type === 'item') { const it = t.obj; if (this.inv.add(it.inst)) { this.net?.send({ t: 'ev', k: 'pick', id: it.id }); W.removeItemEntity(it); this.audio.pickup(); this.stats.items++; this.hud.toast('Picked up ' + itemName(it.inst)); } else this.hud.toast('Your hands are full'); }
+    else if (t.type === 'crate') { W.openCrate(t.obj); this.net?.send({ t: 'ev', k: 'crate', i: W.crates.indexOf(t.obj) }); this.audio.open(); this.badges.add('luggage', 1, 10, 'luggage10'); }
+    else if (t.type === 'fire') { W.lightCamp(t.obj); this.net?.send({ t: 'ev', k: 'fire', i: W.camps.indexOf(t.obj) }); this.badges.award('fire'); this.audio.ignite(); this.hud.toast(t.obj.wall ? 'The fire catches. The fog ahead begins to lift.' : 'The fire catches.'); this.checkpointToast(t.obj); }
     else if (t.type === 'cook') { const h = this.inv.held(); if (h.cooked < 3) { h.cooked++; this.badges.award('cook'); this.audio.eat(); this.hud.toast(h.cooked === 1 ? 'Cooked: twice as filling' : h.cooked === 2 ? 'Overdone' : 'Burnt to a crisp'); } }
-    else if (t.type === 'beacon') { const h = this.inv.held(); this.inv.removeHeld(); t.obj.beacon.lit = true; t.obj.beacon.flame.visible = true; this.won = true; this.badges.award('summit'); this.winT = 0; this.audio.ignite(); this.audio.win(); this.hud.toast('The beacon is lit!'); void h; }
+    else if (t.type === 'revive') { const h = this.inv.held(); if (h && ITEMS[h.id].kind === 'heal') { this.inv.removeHeld(); this.net?.send({ t: 'ev', k: 'revive', to: t.obj.idx }); this.audio.heal(); this.hud.toast('You helped them up'); } else this.hud.toast('Hold a bandage or first aid kit to revive'); }
+    else if (t.type === 'beacon') { const h = this.inv.held(); this.inv.removeHeld(); t.obj.beacon.lit = true; t.obj.beacon.flame.visible = true; this.won = true; this.net?.send({ t: 'ev', k: 'win' }); this.badges.award('summit'); this.winT = 0; this.audio.ignite(); this.audio.win(); this.hud.toast('The beacon is lit!'); void h; }
   }
   checkpointToast(c) { if (c.id !== 'base') this.hud.toast('Checkpoint saved'); }
 
@@ -177,8 +251,8 @@ class Game {
       if (!inp.usePressed) return;
       if (d.kind === 'flare') { h.lit = !h.lit; this.hud.toast(h.lit ? 'Flare lit' : 'Flare out'); this.audio.ignite(); return; }
       const hit = this.aim(d.kind === 'rope' ? 9 : 3.2); if (!hit) { this.hud.toast('Nothing to attach to'); return; }
-      if (d.kind === 'rope') { this.world.placeRope(hit.x + hit.nx * 0.2, hit.y, hit.z + hit.nz * 0.2, d.length); this.audio.rope(); this.badges.award('rope'); this.hud.toast('Rope fixed'); this.inv.removeHeld(); }
-      else { this.world.placePiton(hit.x, hit.y, hit.z, new THREE.Vector3(hit.nx, hit.ny, hit.nz)); this.audio.piton(); this.badges.award('piton'); h.uses--; this.hud.toast('Piton set. Hang from it to rest.'); if (h.uses <= 0) this.inv.removeHeld(); }
+      if (d.kind === 'rope') { this.world.placeRope(hit.x + hit.nx * 0.2, hit.y, hit.z + hit.nz * 0.2, d.length); this.net?.send({ t: 'ev', k: 'rope', x: hit.x + hit.nx * 0.2, y: hit.y, z: hit.z + hit.nz * 0.2, len: d.length }); this.audio.rope(); this.badges.award('rope'); this.hud.toast('Rope fixed'); this.inv.removeHeld(); }
+      else { this.world.placePiton(hit.x, hit.y, hit.z, new THREE.Vector3(hit.nx, hit.ny, hit.nz)); this.net?.send({ t: 'ev', k: 'piton', x: hit.x, y: hit.y, z: hit.z, nx: hit.nx, ny: hit.ny, nz: hit.nz }); this.audio.piton(); this.badges.award('piton'); h.uses--; this.hud.toast('Piton set. Hang from it to rest.'); if (h.uses <= 0) this.inv.removeHeld(); }
       return;
     }
     if (inp.use && d.useTime > 0) {
@@ -202,13 +276,16 @@ class Game {
   }
   dropHeld(throwIt = false) {
     const h = this.inv.held(), P = this.player; if (!h) return; this.inv.removeHeld(); const L = P.look(new THREE.Vector3()), s = throwIt ? 9 : 3;
-    this.world.dropItem(h, P.pos.x + L.x * 0.9, P.pos.z + L.z * 0.9, false, { x: L.x * s + P.vel.x * 0.3, y: throwIt ? 3.5 + L.y * 5 : 2.2, z: L.z * s + P.vel.z * 0.3 }, P.pos.y + P.eyeH - 0.3); this.audio.drop();
+    const v = { x: L.x * s + P.vel.x * 0.3, y: throwIt ? 3.5 + L.y * 5 : 2.2, z: L.z * s + P.vel.z * 0.3 }, x = P.pos.x + L.x * 0.9, z = P.pos.z + L.z * 0.9, y = P.pos.y + P.eyeH - 0.3;
+    const e = this.world.dropItem(h, x, z, false, v, y); this.audio.drop();
+    this.net?.send({ t: 'ev', k: 'drop', id: e.id, item: { id: h.id, cooked: h.cooked, uses: h.uses }, x, y, z, vx: v.x, vy: v.y, vz: v.z });
   }
 
   // ---- per-frame --------------------------------------------------------------------------------------------------------
   update(dt) {
     const W = this.world, P = this.player, sv = this.survival, inp = this.input.frame(), F = P.flags;
     if (this.mode === 'menu') { this.menuTick(dt); return inp; }
+    if (this.mode === 'lobby') { this.lobbyTick(dt, inp); return inp; }
     if (inp.debug) { this.hud.el.stats.style.display = this.hud.el.stats.style.display === 'block' ? 'none' : 'block'; }
     if (this.paused || !this.running) { W.update(dt * 0.0, this); return inp; }
     this.stats.time += dt;
@@ -257,6 +334,7 @@ class Game {
     this.hands.update(dt, this);
     const lowSt = sv.stamina < 25 || sv.exhausted ? 1 - sv.stamina / 25 : 0;
     this.audio.update(dt, { altitude: P.pos.y, wind: W.weather.wind, rain: W.weather.rain, snow: W.weather.snow, fireDist: near && near.camp.lit ? near.d : 99, lowStamina: clamp(lowSt, 0, 1), climbing: P.climbing, biome: id });
+    this.netTick(dt, { x: P.pos.x, y: P.pos.y, z: P.pos.z, yaw: P.yaw, mode: P.mode }); this.party?.update(dt);
     this.hud.update(this);
     this.hud.el.cross.classList.toggle('on', P.climbing || !!this.target);
     this.hud.progBar.style.width = (this.useProgress * 100) + '%'; this.hud.el.prog.style.opacity = this.useProgress > 0 ? 1 : 0;
@@ -289,8 +367,9 @@ class Game {
     const dt = Math.max(0, Math.min(0.033, (now - this.last) / 1000)); this.last = now; // never negative: the first frame can predate boot
     this.update(dt);
     const r = this.renderer; if (this.world.shadowDirty) { r.shadowMap.needsUpdate = true; this.world.shadowDirty = false; }
-    if (this.post.enabled) this.post.render(this.scene, this.handScene, this.camera, this.world.time);
-    else { r.setRenderTarget(null); r.clear(); r.render(this.scene, this.camera); r.clearDepth(); r.render(this.handScene, this.camera); }
+    const sc = this.mode === 'lobby' ? this.lobby.scene : this.scene;
+    if (this.post.enabled) this.post.render(sc, this.handScene, this.camera, this.world.time);
+    else { r.setRenderTarget(null); r.clear(); r.render(sc, this.camera); r.clearDepth(); r.render(this.handScene, this.camera); }
     // Keep the frame rate smooth. If frames run long, step down a quality ladder (resolution, then shadows, then view distance);
     // when there is plenty of room again, step back up. Two slow windows to go down, three fast ones to go up, so it never flaps.
     const f = this.fps; f.frames++; f.t += dt; if (f.t > 1.2) {

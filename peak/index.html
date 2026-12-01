@@ -111,6 +111,8 @@
     #newtag b { display:block; font-size:calc(var(--u)*44); letter-spacing:.02em; }
     #note { position:absolute; right:calc(var(--u)*48); bottom:calc(var(--u)*140); width:calc(var(--u)*455); padding:calc(var(--u)*24) calc(var(--u)*28); background:#f3dc5a; color:#4a3a14; font-weight:600; font-size:calc(var(--u)*29); line-height:1.3; text-align:center; border-radius:calc(var(--u)*6); filter:url(#rough); box-shadow:0 calc(var(--u)*5) 0 #0003; }
     #note::after { content:''; position:absolute; right:calc(var(--u)*70); bottom:calc(var(--u)*-26); border:calc(var(--u)*18) solid transparent; border-top-color:#f3dc5a; border-bottom:0; }
+    #invitebox { position:fixed; inset:0; display:none; place-items:center; background:#0d120ad9; z-index:7; font-family:var(--hand); text-align:center; } #invitebox.on { display:grid; } #invitebox .card { max-width:none; }
+    #invcode { font-size:calc(var(--u)*170); font-weight:700; letter-spacing:.18em; color:#f1eadb; margin:calc(var(--u)*10) 0; padding-left:.18em; } #invitebox p { font-size:calc(var(--u)*26); color:#cfd6c4; margin:0 0 calc(var(--u)*18); word-break:break-all; max-width:90vw; }
     #joinbox, #badgescr { position:fixed; inset:0; display:none; place-items:center; background:#0d120ad9; z-index:7; font-family:var(--hand); text-align:center; }
     #joinbox.on, #badgescr.on { display:grid; }
     #joinbox .card { max-width:none; }
@@ -151,6 +153,7 @@
   <svg width="0" height="0" style="position:absolute"><filter id="rough"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="9"/></filter></svg>
   <div id="menuui"><div id="ver"></div><div id="title">PEAK</div><div id="newtag">NEW MOUNTAIN IN<b id="cd">--</b></div><div id="note"></div></div>
   <div id="joinbox"><div class="card"><h2>Join a game</h2><p>Type the 4-letter code from your friend's kiosk.</p><input id="joincode" maxlength="4" autocomplete="off" spellcheck="false"><p id="joinmsg"></p><button class="btn" id="joingo">Join</button><button class="btn alt" id="joinback">Back</button></div></div>
+  <div id="invitebox"><div class="card"><h2>Invite friends</h2><p>Give them this code, or send the link. Up to 4 players.</p><div id="invcode"></div><p id="invlink"></p><button class="btn" id="invcopy">Copy link</button><button class="btn alt" id="invclose">Close</button></div></div>
   <div id="badgescr"><div><h2>ACCOLADES</h2><div class="prog" id="bprog"></div><div id="bstrip"></div><button class="btn" id="bback">Back</button></div></div>
   <div class="screen" id="start"><div class="card">
     <h1 class="shadowtext">PEAK</h1>

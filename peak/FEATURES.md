@@ -29,8 +29,19 @@ Legend: **done and tested in the running game** / *built, not play-tested* / not
 - Audit: zero prop overlaps (3,100 colliders, 3 seeds), crates/items/lava never spawn inside trees or rocks, HUD overlap-free at 9 window sizes,
   6.5 minute random-input fuzz with no NaN, no falling through the ground, no exceptions.
 
+## Added in the co-op pass
+- Multiplayer over PeerJS (browser to browser): host makes a 4-letter room code, up to 4 players, join by code or shared link (?join=CODE),
+  full-room rejection, leave detection and heartbeat. Tested with 4 real browser pages and a local PeerJS server (18 checks).
+- Shared world: crate contents are decided by seed + crate number so everyone sees the same loot; pickups, drops, fires, ropes, pitons, the summit win
+  and revive are relayed to everyone.
+- Teammate avatars (own design: round head, big ringed eyes, thick limbs) with smoothed movement and procedural poses; revive a passed-out
+  teammate by holding a bandage or first aid kit and pressing E.
+- Airport lobby: terminal hall, patterned carpet, hanging gate signs, departure board, invite kiosk (shows the code and the members, copy-link
+  panel) and a boarding gate; the host boards everyone.
+
 ## Not started (be honest about these)
-- **Multiplayer / co-op** (lobbies, sync, helping teammates, voice) and the airport lobby with the invite kiosk. Largest missing piece; the Host / Join signs currently start a solo run.
+- Voice chat, pulling a teammate up a ledge, carrying, ghosts / spectating, and host migration (if the host leaves, the game ends).
+- The lobby and the mountain still need a closer art match to the reference photos (see UI_REPORT.md).
 - Third-person character (redo in progress queue), customisation / passport, emotes, other animations (reach, wave, point, celebrate).
 - Wildlife / enemies (bees, snakes...), geysers, falling rocks, random environmental events.
 - Keybind remapping UI, graphics presets beyond shadows, gamepad, touch.

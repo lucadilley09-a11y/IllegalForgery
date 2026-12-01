@@ -23,7 +23,7 @@ export class World {
   constructor(scene, seed) {
     this.scene = scene; this.seed = seed;
     this.terrain = new Terrain(seed); this.props = new Props(this.terrain, seed);
-    this.items = []; this.crates = []; this.ropes = []; this.pitons = []; this.lava = []; this.camps = this.terrain.camps;
+    this.items = []; this.crates = []; this.idPrefix = 'g'; this._iid = 0; this.ropes = []; this.pitons = []; this.lava = []; this.camps = this.terrain.camps;
     this.env = {}; this.time = 0; this.weather = { rain: 0, snow: 0, gust: 0, wind: 0.3, heat: 0 };
     this.checkpoint = null; this.shadowsOn = true; this.viewScale = 1;
   }
@@ -171,18 +171,20 @@ export class World {
     }
     this._lootRnd = rnd;
   }
-  dropItem(inst, x, z, onGround, vel, y) {
+  dropItem(inst, x, z, onGround, vel, y, id) {
     const m = buildItemModel(inst.id, inst.cooked); const sc = ['rope', 'backpack', 'medkit'].includes(inst.id) ? 1.25 : 1.6; m.scale.setScalar(sc);
-    const e = { inst, mesh: m, x, z, y: y ?? this.terrain.heightAt(x, z) + 0.05, vx: vel?.x || 0, vy: vel?.y || 0, vz: vel?.z || 0, rest: !!onGround, spin: Math.random() * 6, age: 0 };
+    const e = { id: id ?? this.idPrefix + (this._iid++), inst, mesh: m, x, z, y: y ?? this.terrain.heightAt(x, z) + 0.05, vx: vel?.x || 0, vy: vel?.y || 0, vz: vel?.z || 0, rest: !!onGround, spin: Math.random() * 6, age: 0 };
     if (onGround) e.y = this.terrain.heightAt(x, z) + 0.04; this.scene.add(m); this.items.push(e); return e;
   }
   removeItemEntity(e) { this.scene.remove(e.mesh); this.items.splice(this.items.indexOf(e), 1); }
+  // What is inside a crate is decided by the seed and the crate's number, so every player sees (and can pick up) the same things.
   openCrate(c) {
     if (c.opened) return; c.opened = true;
-    const rnd = this._lootRnd, tbl = LOOT[c.biome] || LOOT.shore, n = 1 + ((rnd() * 2.4) | 0);
+    const idx = this.crates.indexOf(c), rnd = mulberry32(this.seed ^ (idx * 7919 + 13)), tbl = LOOT[c.biome] || LOOT.shore, n = 1 + ((rnd() * 2.4) | 0);
     const ids = []; if (c.forced) ids.push(c.forced); while (ids.length < n) ids.push(pick(rnd, tbl));
-    ids.forEach((id, i) => { const a = c.yaw + (i - (ids.length - 1) / 2) * 0.9 + rnd() * 0.3; this.dropItem(makeItem(id), c.x, c.z, false, { x: Math.sin(a) * 1.8, y: 4.2 + rnd(), z: Math.cos(a) * 1.8 }, c.y + 0.5); });
+    ids.forEach((id, i) => { const a = c.yaw + (i - (ids.length - 1) / 2) * 0.9 + rnd() * 0.3; this.dropItem(makeItem(id), c.x, c.z, false, { x: Math.sin(a) * 1.8, y: 4.2 + rnd(), z: Math.cos(a) * 1.8 }, c.y + 0.5, 'c' + idx + '_' + i); });
   }
+  itemById(id) { return this.items.find((i) => i.id === id); }
 
   // ---- ropes and pitons -----------------------------------------------------------------------------------------
   placeRope(x, y, z, length) {
