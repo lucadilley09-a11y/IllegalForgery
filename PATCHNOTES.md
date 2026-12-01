@@ -69,3 +69,6 @@
 
 **Tools**
 - `?safe=1` and `?copy=1` display fallbacks; version number on the menu and in the report.
+
+## Hub (unversioned)
+- Site root is now a plain game hub; Art Forger moved to /artforger/. PEAK AI starter (baseplate, tower, first-person walk/jump) at /peak/.
