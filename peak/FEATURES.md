@@ -16,7 +16,10 @@ Legend: **done and tested in the running game** / *built, not play-tested* / not
 - First-person arms with two-bone IK, hands pinned to real wall points and taking turns.
 - HUD, start/pause/passed-out/win screens, settings (sensitivity, FOV, volumes, shadows, invert), 16 persistent badges.
 - Procedural audio: surface footsteps, grab/lunge/handhold, wind, rain, fire crackle, breathing, a sparse score.
-- Performance work: terrain LOD with skirts, distance culling, merged props, dynamic resolution. ~150-220 draw calls, 110-370k tris.
+- Core feel (this pass): climb speed eases in/out, diagonal not faster, grip slip (slide ~1 s when stamina hits zero, then fall), directional lunge,
+  injury raises all stamina costs 1.24x at 60 % injury, no stamina recovery while falling, landing recovery + camera dip, jump buffer, tired-arm shake.
+- Performance: terrain LOD with skirts, distance culling, merged props, shadow map reused between refreshes, static matrices frozen,
+  adaptive quality ladder (resolution, shadows, view distance). Normal frame ~130-200 draw calls, 170-210k tris, 0.17 ms of game logic.
 
 ## Not started (be honest about these)
 - **Multiplayer / co-op** (lobbies, sync, helping teammates, voice). Largest missing piece.

@@ -56,8 +56,8 @@ export class Hands {
     const held = !!game.inv.held() && !climbing && !roping;
     this.useP += ((game.useProgress > 0 ? 1 : 0) - this.useP) * Math.min(1, dt * 10);
     for (let i = 0; i < 2; i++) {
-      const arm = this.arms[i], side = arm.side, S = this.local(cam, side * 0.27, -0.52, 0.02, new THREE.Vector3());
-      const H = new THREE.Vector3(), pole = new THREE.Vector3(side * 0.6, -1, 0.1).transformDirection(cam.matrixWorld);
+      const arm = this.arms[i], side = arm.side, S = this.local(cam, side * 0.27, -0.52, 0.02, _S);
+      const H = _H.set(0, 0, 0), pole = _P.set(side * 0.6, -1, 0.1).transformDirection(cam.matrixWorld);
       if (climbing || roping) {
         const up = P.climbUp, rt = P.climbRight, ch = P.chest;
         if (roping) { const r = P.rope; if (r) { const y = ch.y; if (!arm.has || arm.flight >= 1 && ((arm.anchor.y - S.y) < 0.05 || (arm.anchor.y - S.y) > 0.95)) this._reach(arm, new THREE.Vector3(r.x + 0.02 * side, Math.min(r.top - 0.1, y + 0.55 + i * 0.35 + 0.25), r.z)); } }
@@ -77,6 +77,8 @@ export class Hands {
         if (held && i === 1 && this.useP > 0.01) { const u = this.useP, prog = game.useProgress; const food = game.inv.held() && ['food', 'drink'].includes(game.heldKind()); x = lerp(x, 0.08, u * (food ? 1 : 0.4)); y = lerp(y, food ? -0.05 : -0.2, u); z = lerp(z, food ? -0.32 : -0.55, u); y += Math.sin(prog * 28) * 0.012 * u; }
         this.local(cam, x, y, z, H);
       }
+      const tr = clamp(1 - game.survival.stamina / 28, 0, 1) * (climbing || roping ? 1 : 0.3); // trembling hands when tired
+      if (tr > 0) H.add(d.set(Math.sin(this.t * 37 + i * 2.1), Math.sin(this.t * 43 + i), Math.sin(this.t * 31 + i * 3)).multiplyScalar(0.007 * tr));
       arm.solve(S, H, pole); arm.hand.position.copy(H);
       if (i === 1 && held) { this.heldGroup.visible = true; this.heldGroup.position.copy(H).add(d.set(0, -0.09, 0).transformDirection(cam.matrixWorld).multiplyScalar(0.0)); this.heldGroup.quaternion.copy(cam.quaternion); this.heldGroup.rotateX(0.25); this.heldGroup.rotateY(-0.5); this.heldGroup.translateY(-0.05); this.heldGroup.translateZ(0.0); }
     }
@@ -98,3 +100,4 @@ export class Hands {
   }
 }
 const lerp = (a, b, t) => a + (b - a) * t;
+const _S = new THREE.Vector3(), _H = new THREE.Vector3(), _P = new THREE.Vector3();

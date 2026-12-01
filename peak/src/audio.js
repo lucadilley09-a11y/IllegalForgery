@@ -45,6 +45,7 @@ export class AudioSys {
   release() { this._burst(1200, 0.6, 0.18, 0.1, 'bandpass', 0.5); }
   lunge() { this._burst(700, 0.5, 0.25, 0.22, 'bandpass', 2.2); this._tone(200, 0.18, 0.06, 'triangle', 1.8); }
   gripLost() { this._tone(330, 0.4, 0.14, 'triangle', 0.5); }
+  scrape() { this._burst(1600, 0.8, 0.12, 0.2, 'bandpass', 0.5); this._burst(280, 0.8, 0.1, 0.12, 'lowpass'); }
   mantle() { this._burst(500, 0.6, 0.3, 0.25, 'lowpass', 1.4); this._burst(1800, 1, 0.1, 0.12); }
   eat() { for (let i = 0; i < 4; i++) setTimeout(() => this._burst(1400 + Math.random() * 800, 1.5, 0.05, 0.22, 'bandpass'), i * 120); }
   drink() { for (let i = 0; i < 3; i++) setTimeout(() => this._tone(220 + i * 40, 0.12, 0.08, 'sine', 1.5), i * 150); }

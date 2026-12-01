@@ -25,7 +25,7 @@ export class World {
     this.terrain = new Terrain(seed); this.props = new Props(this.terrain, seed);
     this.items = []; this.crates = []; this.ropes = []; this.pitons = []; this.lava = []; this.camps = this.terrain.camps;
     this.env = {}; this.time = 0; this.weather = { rain: 0, snow: 0, gust: 0, wind: 0.3, heat: 0 };
-    this.checkpoint = null; this.shadowsOn = true;
+    this.checkpoint = null; this.shadowsOn = true; this.viewScale = 1;
   }
 
   async init(onProgress) {
@@ -78,7 +78,7 @@ export class World {
       const cloth = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.7), new THREE.MeshLambertMaterial({ color: [0xd9622b, 0x3aa6a0, 0xe0b53a, 0xc43a4c, 0x7a5ac2, 0xf0f0e8][this.camps.indexOf(c)], side: THREE.DoubleSide })); cloth.position.set(2.75, 2.85, 1.0); g.add(cloth); c.cloth = cloth;
       // a tent
       const tent = new THREE.Mesh(new THREE.ConeGeometry(1.6, 1.8, 4), new THREE.MeshLambertMaterial({ color: 0xc9a066, flatShading: true })); tent.position.set(-3.4, 0.9, -1.2); tent.rotation.y = 0.8; stat.add(tent);
-      sc.add(g);
+      sc.add(g); g.updateMatrixWorld(true); g.traverse((o) => { o.matrixAutoUpdate = false; });
       if (c.wallZ !== null) {
         const wall = new THREE.Mesh(new THREE.PlaneGeometry(250, 170), new THREE.MeshBasicMaterial({ map: fogTex, transparent: true, opacity: 0.96, depthWrite: false, fog: false, side: THREE.DoubleSide, color: 0xffffff }));
         const wy = T.heightAt(0, c.wallZ); wall.position.set(0, wy + 55, c.wallZ); wall.renderOrder = 5; sc.add(wall); c.wall = wall; c.wallOpen = 0;
@@ -133,7 +133,7 @@ export class World {
       const body = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.45, 0.6), new THREE.MeshLambertMaterial({ color: c, flatShading: true })); body.position.y = 0.23; g.add(body);
       const lid = new THREE.Group(); lid.position.set(0, 0.46, -0.3); const lm = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 0.6), new THREE.MeshLambertMaterial({ color: new THREE.Color(c).multiplyScalar(0.85), flatShading: true })); lm.position.set(0, 0.06, 0.3); lid.add(lm); g.add(lid);
       const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.04), new THREE.MeshLambertMaterial({ color: 0xd9c27a })); clasp.position.set(0, 0.45, 0.31); g.add(clasp);
-      this.scene.add(g);
+      this.scene.add(g); g.updateMatrixWorld(true); g.traverse((o) => { if (o !== lid) o.matrixAutoUpdate = false; });
       this.crates.push({ x, y: y + 0.3, z, group: g, lid, opened: false, openT: 0, biome: biomeId, forced: forced || null, yaw: g.rotation.y });
     };
     const near = (x, z, cs) => cs.some((c) => Math.hypot(c.x - x, c.z - z) < 12);
@@ -262,10 +262,10 @@ export class World {
     const w = this.weather, k = Math.min(1, dt * 0.6);
     w.rain += (rain - w.rain) * k; w.snow += (snow - w.snow) * k; w.heat += (heat - w.heat) * k; w.gust += (gust - w.gust) * k; w.wind = e.wind * (0.6 + 0.4 * Math.sin(this.time * 0.5)) + w.gust;
     this.props.update(this.time, 0.4 + w.wind * 1.2);
-    const far = this.scene.fog.far * 1.05; this.terrain.updateLOD(cam.position, far); this.props.updateLOD(cam.position, far);
+    const far = this.scene.fog.far * 1.05 * this.viewScale; this.terrain.updateLOD(cam.position, far); this.props.updateLOD(cam.position, far);
     // light & fog follow the environment
     const wetDim = 1 - w.rain * 0.18 - w.snow * 0.25;
-    this.scene.fog.color.setRGB(...e.fogF).convertSRGBToLinear(); this.scene.fog.near = e.fogNear * (1 - w.snow * 0.5 - w.rain * 0.2); this.scene.fog.far = e.fogFar * (1 - w.snow * 0.55 - w.rain * 0.3);
+    this.scene.fog.color.setRGB(...e.fogF).convertSRGBToLinear(); this.scene.fog.near = e.fogNear * (1 - w.snow * 0.5 - w.rain * 0.2); this.scene.fog.far = e.fogFar * (1 - w.snow * 0.55 - w.rain * 0.3) * this.viewScale;
     this.scene.background.copy(this.scene.fog.color);
     this.sky.material.uniforms.hor.value.copy(this.scene.fog.color); this.sky.material.uniforms.top.value.setRGB(...e.skyF).convertSRGBToLinear();
     this.hemi.color.setRGB(...e.hemiSkyF).convertSRGBToLinear(); this.hemi.groundColor.setRGB(...e.hemiGroundF).convertSRGBToLinear(); this.hemi.intensity = e.hemiI * wetDim;
@@ -273,6 +273,8 @@ export class World {
     this.sky.position.copy(cam.position);
     // shadow follows the player, snapped so it does not shimmer
     const sx = Math.round(p.x / 4) * 4, sy = Math.round(p.y / 4) * 4, sz = Math.round(p.z / 4) * 4;
+    if (sx !== this._sx || sy !== this._sy || sz !== this._sz) { this._sx = sx; this._sy = sy; this._sz = sz; this.shadowDirty = true; }
+    this._shT = (this._shT || 0) + dt; if (this._shT > 0.6) { this._shT = 0; this.shadowDirty = true; } // props sway, items fall: refresh a few times a second
     this.sun.target.position.set(sx, sy, sz); this.sun.position.set(sx - 40, sy + 70, sz + 30); this.sun.target.updateMatrixWorld();
     // precipitation
     const recenter = (obj, geo, speed, drift, n, stride, line) => {

@@ -19,12 +19,22 @@ const DEBUG = params.has('debug');
 const $ = (id) => document.getElementById(id);
 const store = { get(k, d) { try { const v = localStorage.getItem('peak.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem('peak.' + k, JSON.stringify(v)); } catch { /* storage may be blocked */ } } };
 
+const QUALITY = [ // [pixel ratio cap, shadows, view distance scale]
+  [1.25, true, 1], [1, true, 1], [0.85, true, 0.9], [0.85, false, 0.8], [0.7, false, 0.65], [0.55, false, 0.5],
+];
+
 class Game {
+  _applyQuality() {
+    const [pr, sh, view] = QUALITY[this.qLevel], dpr = devicePixelRatio || 1;
+    this.pixelRatio = Math.min(dpr, pr); this._resize();
+    this.world.setShadows(sh && this.settings.shadows); this.world.viewScale = view;
+  }
+
   async boot() {
     const canvas = this.canvas = $('c');
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.pixelRatio = Math.min(devicePixelRatio || 1, 1.25); r.setPixelRatio(this.pixelRatio); r.autoClear = false;
-    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
+    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false; // re-rendered only when the sun's view moves (see World.update)
     this.scene = new THREE.Scene(); this.handScene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(75, 1, 0.08, 420); this.camera.position.set(0, 3, 30);
     this.settings = Object.assign({ sens: 1, fov: 75, vol: 0.8, mus: 0.5, shadows: true, invert: false }, store.get('settings', {}));
@@ -41,7 +51,7 @@ class Game {
     this.player = new Player(this.world, this.survival, this.inv); this.hands = new Hands(this.handScene, this.world);
     this.player.world = this.world;
     this.useProgress = 0; this.useTarget = null; this.shake = 0; this.stats = { falls: 0, time: 0, deaths: 0, items: 0 };
-    this.running = false; this.paused = false; this.won = false; this.winT = 0; this.downT = 0; this.target = null; this.fps = { frames: 0, t: 0, ms: 16 };
+    this.qLevel = 0; this.running = false; this.paused = false; this.won = false; this.winT = 0; this.downT = 0; this.target = null; this.fps = { frames: 0, t: 0, ms: 16 };
     this.respawn(true); this.world.update(0.001, this); this._bindUI(); this._settings();
     $('seedline').textContent = `Today's mountain: ${seedName}. Climb it. Rest at camps. Light the summit beacon.`;
     $('load').classList.remove('on'); $('start').classList.add('on'); this._resize(); addEventListener('resize', () => this._resize());
@@ -69,7 +79,7 @@ class Game {
   _settings() {
     const S = this.settings, $r = (id) => $(id);
     this._syncSettingsUI = () => { $r('sSens').value = S.sens; $r('sFov').value = S.fov; $r('sVol').value = S.vol; $r('sMus').value = S.mus; $r('sShadow').checked = S.shadows; $r('sInvert').checked = S.invert; };
-    const apply = () => { this.input.sens = S.sens; this.input.invert = S.invert; this.audio.setVolume(S.vol); this.audio.setMusic(S.mus); this.world.setShadows(S.shadows); store.set('settings', S); };
+    const apply = () => { this.input.sens = S.sens; this.input.invert = S.invert; this.audio.setVolume(S.vol); this.audio.setMusic(S.mus); this.world.setShadows(S.shadows && QUALITY[this.qLevel][1]); store.set('settings', S); };
     for (const [id, key, num] of [['sSens', 'sens', 1], ['sFov', 'fov', 1], ['sVol', 'vol', 1], ['sMus', 'mus', 1]]) $r(id).addEventListener('input', (e) => { S[key] = +e.target.value; apply(); });
     $r('sShadow').addEventListener('change', (e) => { S.shadows = e.target.checked; apply(); }); $r('sInvert').addEventListener('change', (e) => { S.invert = e.target.checked; apply(); });
     this._syncSettingsUI(); apply();
@@ -174,7 +184,7 @@ class Game {
     if (id === 'frost') coldRate = CFG.cold.base + W.weather.snow * CFG.cold.blizzard * (W.weather.snow > 0.5 ? 1 : 0.1); else if (id === 'crown') coldRate = CFG.cold.base * 2 + W.weather.gust * 0.9;
     if (id === 'ember') { hotRate = W.weather.heat * CFG.hot.base; for (const l of W.lava) { const d = Math.hypot(l.x - P.pos.x, l.z - P.pos.z) - l.r; if (d < 7) hotRate += CFG.hot.lava * (1 - Math.max(0, d) / 7); } }
     const regenMul = F.rest ? 0.6 : 1; // hanging from a piton is a rest, but a slower one than sitting on the ground
-    sv.update(dt, { exerting: F.exert, regenMul, nearFire: nf, coldRate: nf ? 0 : coldRate, hotRate, weight: this.inv.weight() });
+    sv.update(dt, { exerting: F.exert || P.mode === 'air' || P.mode === 'tumble' || P.mode === 'mantle', regenMul, nearFire: nf, coldRate: nf ? 0 : coldRate, hotRate, weight: this.inv.weight() });
     if (near && near.camp.lit && near.d < 8 && W.checkpoint !== near.camp && near.camp.id !== 'base') { W.checkpoint = near.camp; this.hud.toast('Checkpoint saved'); }
     if (sv.passedOut && P.mode !== 'down' && !this.won) { P.goDown(); this.downT = CFG.downSeconds; $('downscr').classList.add('on'); }
     if (P.mode === 'down') { this.downT -= dt; $('downtimer').textContent = Math.max(0, Math.ceil(this.downT)); if (this.downT <= 0 || (CFG.downSeconds - this.downT > 4 && inp.respawn)) this.respawn(false); }
@@ -188,7 +198,7 @@ class Game {
       else if (e.type === 'jump') a.jump(); else if (e.type === 'land') a.land(e.fall);
       else if (e.type === 'hardLanding') { a.hard(e.fall); this.hud.flash('vigRed', 0.9, 700); this.shake = Math.min(1, 0.4 + e.fall * 0.05); this.stats.falls++; this.badges.award('fall'); this.hud.toast('Ouch: injury'); }
       else if (e.type === 'grab') a.grab(e.kind); else if (e.type === 'release') a.release(); else if (e.type === 'handhold') a.handhold();
-      else if (e.type === 'lunge') { a.lunge(); this.badges.award('lunge'); } else if (e.type === 'gripLost') { a.gripLost(); this.hud.toast('Out of stamina!'); } else if (e.type === 'mantle') a.mantle();
+      else if (e.type === 'lunge') { a.lunge(); this.badges.award('lunge'); } else if (e.type === 'gripLost') { a.gripLost(); this.hud.toast('Your grip is going!'); } else if (e.type === 'scrape') a.scrape(); else if (e.type === 'mantle') a.mantle();
       else if (e.type === 'hurt') { a.hurt(e.kind); this.hud.flash(e.kind === 'lava' ? 'vigHot' : 'vigRed', 0.8, 600); this.shake = 0.5; this.hud.toast(e.kind === 'lava' ? 'Burned by lava!' : 'Thorns!'); }
       else if (e.type === 'passedOut') { a.passOut(); this.badges.award('faint'); }
     }
@@ -210,11 +220,17 @@ class Game {
     const bobAmt = P.mode === 'ground' && F.moving ? (F.sprinting ? 0.045 : 0.025) : 0; P.bob += dt * (F.sprinting ? 12 : 8.5) * (bobAmt ? 1 : 0);
     const by = Math.abs(Math.sin(P.bob)) * bobAmt, bx = Math.sin(P.bob * 0.5) * bobAmt * 0.6;
     this.shake = Math.max(0, this.shake - dt * 1.6); const sh = this.shake * this.shake;
-    let y = P.eyeH + by; if (P.mode === 'tumble') y -= 0.5 * Math.sin(Math.min(1, P.roll / 6)) * 0.5;
+    let y = P.eyeH + by - P.dip * 0.22; if (P.mode === 'tumble') y -= 0.5 * Math.sin(Math.min(1, P.roll / 6)) * 0.5;
     const t = this.world.time;
     cam.position.set(P.pos.x + bx * Math.cos(P.yaw), P.pos.y + y, P.pos.z - bx * Math.sin(P.yaw));
     let roll = Math.sin(P.roll) * 0.6 + sh * Math.sin(t * 60) * 0.03, pitch = P.pitch + sh * Math.sin(t * 71) * 0.03 + (P.mode === 'tumble' ? Math.cos(P.roll) * 0.35 : 0);
-    if (P.mode === 'climb') { cam.position.addScaledVector(P.climbRight, Math.sin(t * 1.3) * 0.006); roll += Math.sin(t * 0.9) * 0.004; }
+    P.lean += (((P.mode === 'climb' ? inp.move.x : 0) * 0.045) - P.lean) * Math.min(1, dt * 6); roll -= P.lean;   // lean into a sideways reach
+    if (P.mode === 'climb') {
+      const tired = clamp(1 - this.survival.stamina / 28, 0, 1);                                              // arms start to shake as stamina runs low
+      cam.position.addScaledVector(P.climbRight, Math.sin(t * 1.3) * 0.006 + Math.sin(t * 41) * 0.004 * tired);
+      roll += Math.sin(t * 0.9) * 0.004 + Math.sin(t * 37) * 0.006 * tired; pitch += Math.sin(t * 29) * 0.004 * tired;
+      if (P.slipping) { pitch += Math.sin(t * 55) * 0.012; roll += Math.sin(t * 47) * 0.01; }
+    }
     if (P.mode === 'down') { roll += 0.9; pitch = -0.3; }
     cam.rotation.set(pitch, P.yaw, roll, 'YXZ');
     const speedFov = clamp((Math.hypot(P.vel.x, P.vel.z) - 5) * 0.9, 0, 5) + (P.mode === 'air' ? clamp(-P.vel.y - 8, 0, 14) * 0.5 : 0) + (P.mode === 'climb' || P.mode === 'rope' ? CFG.camera.climbFov : 0);
@@ -224,12 +240,18 @@ class Game {
   frame(now) {
     const dt = Math.max(0, Math.min(0.033, (now - this.last) / 1000)); this.last = now; // never negative: the first frame can predate boot
     this.update(dt);
-    const r = this.renderer; r.clear(); r.render(this.scene, this.camera); r.clearDepth(); r.render(this.handScene, this.camera);
-    // keep the frame rate smooth: trade sharpness for speed when the machine struggles, win it back when there is room
-    const f = this.fps; f.frames++; f.t += dt; if (f.t > 1.5) {
+    const r = this.renderer; if (this.world.shadowDirty) { r.shadowMap.needsUpdate = true; this.world.shadowDirty = false; }
+    r.clear(); r.render(this.scene, this.camera); r.clearDepth(); r.render(this.handScene, this.camera);
+    // Keep the frame rate smooth. If frames run long, step down a quality ladder (resolution, then shadows, then view distance);
+    // when there is plenty of room again, step back up. Two slow windows to go down, three fast ones to go up, so it never flaps.
+    const f = this.fps; f.frames++; f.t += dt; if (f.t > 1.2) {
       f.ms = f.t / f.frames * 1000; f.frames = 0; f.t = 0;
-      if (!params.has('scale')) { const target = Math.min(devicePixelRatio || 1, 1.25); if (f.ms > 21 && this.pixelRatio > 0.55) { this.pixelRatio = Math.max(0.55, this.pixelRatio - 0.15); this._resize(); } else if (f.ms < 13 && this.pixelRatio < target) { this.pixelRatio = Math.min(target, this.pixelRatio + 0.1); this._resize(); } }
-      if (this.hud.el.stats.style.display === 'block') { const i = r.info.render; this.hud.el.stats.textContent = `${(1000 / f.ms).toFixed(0)} fps  ${f.ms.toFixed(1)} ms\ncalls ${i.calls}  tris ${(i.triangles / 1000).toFixed(0)}k\nscale ${this.pixelRatio.toFixed(2)}  mode ${this.player.mode}\npos ${this.player.pos.x.toFixed(0)} ${this.player.pos.y.toFixed(0)} ${this.player.pos.z.toFixed(0)}`; }
+      if (!params.has('scale') && this.running && !this.paused) {
+        f.slow = f.ms > 20.5 ? (f.slow || 0) + 1 : 0; f.fast = f.ms < 12.5 ? (f.fast || 0) + 1 : 0;
+        if (f.slow >= 2 && this.qLevel < QUALITY.length - 1) { this.qLevel++; f.slow = 0; this._applyQuality(); }
+        else if (f.fast >= 3 && this.qLevel > 0) { this.qLevel--; f.fast = 0; this._applyQuality(); }
+      }
+      if (this.hud.el.stats.style.display === 'block') { const i = r.info.render; this.hud.el.stats.textContent = `${(1000 / f.ms).toFixed(0)} fps  ${f.ms.toFixed(1)} ms\ncalls ${i.calls}  tris ${(i.triangles / 1000).toFixed(0)}k\nquality ${this.qLevel}  scale ${this.pixelRatio.toFixed(2)}  mode ${this.player.mode}\npos ${this.player.pos.x.toFixed(0)} ${this.player.pos.y.toFixed(0)} ${this.player.pos.z.toFixed(0)}`; }
     }
     requestAnimationFrame((t) => this.frame(t));
   }

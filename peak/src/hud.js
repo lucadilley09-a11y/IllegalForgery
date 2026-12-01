@@ -36,9 +36,13 @@ export class Hud {
     e.fill.classList.toggle('low', st < 20 || sv.exhausted);
     let right = 0;
     for (const k in AFFLICTIONS) {
-      const v = sv.aff[k], seg = this.segs[k], chip = this.chips[k];
-      seg.style.width = v + '%'; seg.style.left = (100 - right - v) + '%'; seg.style.display = v > 0.2 ? 'block' : 'none';
-      chip.style.display = v > 0.6 ? 'grid' : 'none'; chip.style.left = (100 - right - v / 2) + '%'; right += v;
+      const v = sv.aff[k], key = Math.round(v * 4) + ':' + Math.round(right * 4);
+      if (this.last['a' + k] !== key) { // only touch the page when this bite of the bar actually changed
+        this.last['a' + k] = key; const seg = this.segs[k], chip = this.chips[k];
+        seg.style.width = v + '%'; seg.style.left = (100 - right - v) + '%'; seg.style.display = v > 0.2 ? 'block' : 'none';
+        chip.style.display = v > 0.6 ? 'grid' : 'none'; chip.style.left = (100 - right - v / 2) + '%';
+      }
+      right += v;
     }
     e.extra.classList.toggle('on', sv.reserve > 0.5); this.extraBar.style.width = sv.reserve + '%';
     // slots

@@ -17,7 +17,7 @@ export class Player {
     this.climbUp = new THREE.Vector3(0, 1, 0); this.climbRight = new THREE.Vector3(1, 0, 0);
     this.flags = {}; this.c = contact; this.fallStartY = 0; this.coyote = 0; this.regrabCd = 0; this.lungeT = 0;
     this.tumbleT = 0; this.downT = 0; this.mantle = null; this.rope = null; this.eyeH = CFG.player.eye; this.bob = 0; this.roll = 0;
-    this.stepDist = 0; this.events = []; this.crouching = false; this.hitCd = 0; this.lastGround = 0; this.airTime = 0; this.slipping = false;
+    this.stepDist = 0; this.events = []; this.crouching = false; this.cv = new THREE.Vector3(); this.slipT = 0; this.slipping = false; this.recover = 0; this.dip = 0; this.jumpBuf = 0; this.lean = 0; this.hitCd = 0; this.lastGround = 0; this.airTime = 0; this.slipping = false;
   }
   emit(type, data) { this.events.push({ type, ...data }); }
   spawn(x, y, z, yaw = 0) { this.pos.set(x, y, z); this.vel.set(0, 0, 0); this.yaw = yaw; this.pitch = 0; this.mode = 'air'; this.fallStartY = y; this.tumbleT = 0; this.downT = 0; this.rope = null; this.mantle = null; }
@@ -29,7 +29,8 @@ export class Player {
   update(dt, inp, g) {
     const P = CFG.player, S = CFG.stamina, sv = this.sv, F = this.flags;
     F.sprinting = F.climbMoving = F.hanging = F.exert = F.atPiton = F.moving = false; F.rest = false;
-    this.regrabCd -= dt; this.hitCd -= dt; this.lungeT -= dt;
+    this.regrabCd -= dt; this.hitCd -= dt; this.lungeT -= dt; this.recover = Math.max(0, this.recover - dt); this.dip = Math.max(0, this.dip - dt * 3.2);
+    this.jumpBuf = inp.jumpPressed ? 0.13 : Math.max(0, this.jumpBuf - dt); // a jump pressed just before landing still counts
     this.yaw -= inp.lookX; this.pitch = clamp(this.pitch - inp.lookY, -1.5, 1.5);
     this.crouching = inp.crouch && this.mode === 'ground';
     this.eyeH += ((this.crouching ? P.eyeCrouch : P.eye) - this.eyeH) * Math.min(1, dt * 12);
@@ -70,7 +71,7 @@ export class Player {
     const wl = this._wish(inp, v2), has = wl > 0.05; F.moving = has;
     const canSprint = inp.sprint && has && sv.canExert && !this.crouching;
     F.sprinting = canSprint;
-    const speed = (this.crouching ? P.crouch : canSprint ? P.sprint : P.walk) * this._speedMod();
+    const speed = (this.crouching ? P.crouch : canSprint ? P.sprint : P.walk) * this._speedMod() * (this.recover > 0 ? 0.5 + 0.5 * (1 - this.recover / 0.5) : 1);
     v2.multiplyScalar(speed);
     // follow the slope so you walk up and down hills at a steady pace
     const gn = v1.set(contact.gnx, contact.gny, contact.gnz); v2.addScaledVector(gn, -v2.dot(gn));
@@ -81,8 +82,8 @@ export class Player {
     this.vel.y -= 1.0; // gentle press into the ground keeps contact on slopes
     if (F.sprinting) { sv.drain(S.sprint, dt); F.exert = true; }
     this.coyote = 0.12;
-    if (inp.jumpPressed && sv.canExert) {
-      this.vel.y = P.jump; sv.spend(S.jump + (F.sprinting ? 4 : 0)); this.mode = 'air'; this.fallStartY = this.pos.y; this.emit('jump', {}); this.coyote = 0; F.exert = true;
+    if (this.jumpBuf > 0 && sv.canExert && this.recover < 0.28) {
+      this.jumpBuf = 0; this.vel.y = P.jump; sv.spend(S.jump + (F.sprinting ? 4 : 0)); this.mode = 'air'; this.fallStartY = this.pos.y; this.emit('jump', {}); this.coyote = 0; F.exert = true;
     }
     const was = this.pos.y; this._integrate(dt);
     if (!contact.ground && this.mode === 'ground') { this.mode = 'air'; this.fallStartY = Math.max(this.pos.y, was); this.airTime = 0; }
@@ -101,7 +102,7 @@ export class Player {
     const glide = this.lungeGlide > 0 ? 0.3 : 1; this.lungeGlide = Math.max(0, (this.lungeGlide || 0) - dt);
     this.vel.y = Math.max(-55, this.vel.y - P.gravity * glide * dt);
     const gust = this.world.weather.gust; if (gust > 0.01) { this.vel.x += Math.sin(this.world.time * 0.5) * gust * 2 * dt; }
-    if (inp.jumpPressed && this.coyote > 0 && sv.canExert) { this.vel.y = P.jump; sv.spend(CFG.stamina.jump); this.coyote = 0; this.emit('jump', {}); }
+    if (this.jumpBuf > 0 && this.coyote > 0 && sv.canExert) { this.jumpBuf = 0; this.vel.y = P.jump; sv.spend(CFG.stamina.jump); this.coyote = 0; this.emit('jump', {}); }
     this.coyote = Math.max(0, this.coyote - dt);
     const preVy = this.vel.y; this._integrate(dt);
     if (contact.ground && preVy <= 0.5) { this._land(preVy, g); return; }
@@ -115,6 +116,8 @@ export class Player {
       const inj = (fall - F.safe) * F.perMetre + 2; sv.add('injury', inj);
       this.emit('hardLanding', { fall, injury: inj }); if (fall > F.tumble) this._startTumble(0.9 + Math.min(2, (fall - F.tumble) * 0.12), this.vel);
     } else if (fall > 1.2) this.emit('land', { fall });
+    if (!wet && fall > 2.2) { this.recover = Math.min(0.5, 0.12 + fall * 0.035); this.dip = Math.min(1, 0.25 + fall * 0.06); }
+    // a jump pressed in the last moments of the fall goes straight off the ground (the buffer is consumed on the next ground tick)
   }
   _startTumble(t, v) { this.mode = 'tumble'; this.tumbleT = t; this.tumbleMax = t; this.roll = 0; this.emit('tumble', { t }); }
   _tumble(dt, g) {
@@ -139,7 +142,9 @@ export class Player {
     this.look(v2); const facing = -(v2.x * near.nx + v2.y * near.ny + v2.z * near.nz);
     if (facing < 0.12) return false;
     if (near.ny > 0.86 && this.mode === 'ground') return false; // not worth grabbing: it is just the floor
-    this.mode = 'climb'; this.vel.set(0, 0, 0); this.cn.set(near.nx, near.ny, near.nz); this.slipping = false;
+    const carry = this.vel.clone(); this.mode = 'climb'; this.cn.set(near.nx, near.ny, near.nz); this.slipping = false; this.slipT = 0;
+    // keep a little of the speed you arrived with: catching a wall mid-lunge carries you on for a moment instead of stopping dead
+    this.cv.copy(carry).addScaledVector(this.cn, -carry.dot(this.cn)).clampLength(0, 3.2); this.vel.set(0, 0, 0);
     this.emit('grab', { kind: near.kind, x: near.x, y: near.y, z: near.z }); return true;
   }
   _release(vx = 0, vy = 0, vz = 0) { this.mode = 'air'; this.vel.set(vx, vy, vz); this.fallStartY = Math.max(this.fallStartY, this.pos.y); this.coyote = 0.08; this.regrabCd = 0.25; this.emit('release', {}); }
@@ -147,7 +152,6 @@ export class Player {
   _climb(dt, inp, g) {
     const P = CFG.player, S = CFG.stamina, sv = this.sv, w = this.world, F = this.flags;
     if (!inp.grab) return this._release(this.vel.x * 0.5, 0, this.vel.z * 0.5);
-    if (!sv.canExert) { this.slipping = true; this.emit('gripLost', {}); return this._release(0, -1, 0); }
     const ch = this.chest;
     if (!w.nearest(ch.x, ch.y, ch.z, P.reach * 1.7, near)) return this._release();
     this.cn.lerp(v1.set(near.nx, near.ny, near.nz), Math.min(1, dt * 14)).normalize();
@@ -156,39 +160,63 @@ export class Player {
     const right = this.climbRight.crossVectors(up, n).normalize();
     const iy = inp.move.z, ix = inp.move.x, mod = this._speedMod();
     const wetter = 1 + this.world.weather.rain * 0.4 + this.world.weather.gust * 0.25;
+    const strain = 1 + this.sv.aff.injury * 0.004;           // being hurt makes everything cost more
     const piton = w.pitonNear(this.pos, ch.y); F.atPiton = !!piton;
-    const moving = Math.abs(iy) > 0.05 || Math.abs(ix) > 0.05; F.climbMoving = moving; F.hanging = true;
-    const speedY = (iy > 0 ? P.climbUp : P.climbDown) * mod, speedX = P.climbSide * mod;
-    v2.set(0, 0, 0).addScaledVector(up, iy * speedY).addScaledVector(right, ix * speedX);
-    // drain: moving costs more than hanging; a piton makes hanging free and lets stamina come back
-    if (piton) { F.rest = true; F.exert = moving; if (moving) sv.drain(S.climbMove * 0.7 * wetter, dt); }
-    else { sv.drain((moving ? S.climbMove : S.climbHold) * wetter * (iy < 0 ? 0.6 : 1), dt); F.exert = true; }
+    const wantMove = Math.abs(iy) > 0.05 || Math.abs(ix) > 0.05;
+    F.hanging = true;
+
+    // Out of stamina: the grip goes. You slide down the wall, faster and faster, for about a second before you let go.
+    // (Hold on and lunge just before it hits zero and you can still re-grab: the "double grab".)
+    let slip = false;
+    if (!sv.canExert) {
+      if (!this.slipping) { this.slipping = true; this.slipT = 0; this.emit('gripLost', {}); }
+      this.slipT += dt; slip = true; F.exert = true;
+      if (this.slipT > 1.05) { this.slipping = false; return this._release(this.cv.x, this.cv.y, this.cv.z); }
+    }
+    let target;
+    if (slip) target = v2.copy(up).multiplyScalar(-(0.5 + this.slipT * 3.6));
+    else {
+      const speedY = (iy > 0 ? P.climbUp : P.climbDown) * mod, speedX = P.climbSide * mod;
+      // diagonal input should not be faster than straight climbing
+      const m = Math.hypot(iy, ix) > 1 ? 1 / Math.hypot(iy, ix) : 1;
+      target = v2.set(0, 0, 0).addScaledVector(up, iy * speedY * m).addScaledVector(right, ix * speedX * m);
+      // drain: moving costs more than hanging; a piton makes hanging free and lets stamina come back
+      if (piton) { F.rest = true; F.exert = wantMove; if (wantMove) sv.drain(S.climbMove * 0.7 * wetter * strain, dt); }
+      else { sv.drain((wantMove ? S.climbMove : S.climbHold) * wetter * strain * (iy < 0 ? 0.6 : 1), dt); F.exert = true; }
+    }
+    // Speed eases in and out (arms take a moment to get going and to stop), never a hard start or stop.
+    const k = 1 - Math.exp(-dt * (wantMove || slip ? 11 : 15));
+    this.cv.lerp(target, k);
+    const moving = this.cv.lengthSq() > 0.0009;
+    F.climbMoving = wantMove && !slip;
+
     // ledge: reach the top and pull over
-    if (iy > 0.05 && this._startMantle(n)) return;
-    // lunge
-    if (inp.jumpPressed && this.lungeT <= 0 && sv.stamina > S.lunge * 0.6) {
-      sv.spend(S.lunge); this.lungeT = P.lungeCooldown; this.vel.copy(up).multiplyScalar(P.lunge).addScaledVector(right, ix * 2).addScaledVector(n, 0.5); this.mode = 'air'; this.regrabCd = 0.3; this.lungeGlide = 0.34; this.fallStartY = this.pos.y; this.emit('lunge', {}); return;
+    if (iy > 0.05 && !slip && this._startMantle(n)) return;
+    // lunge: a quick leap along the wall, aimed by what you are pressing. Costs stamina; hold grab and you catch the wall again.
+    if (inp.jumpPressed && this.lungeT <= 0 && sv.stamina > S.lunge * 0.5 && !slip) {
+      sv.spend(S.lunge * strain); this.lungeT = P.lungeCooldown;
+      const sideOnly = Math.abs(ix) > 0.05 && iy <= 0.05, vy = sideOnly ? 0.4 : 1;
+      this.vel.set(0, 0, 0).addScaledVector(up, P.lunge * vy * (iy < -0.05 ? -0.5 : 1)).addScaledVector(right, ix * P.lunge * (sideOnly ? 0.75 : 0.35)).addScaledVector(n, 0.5);
+      this.mode = 'air'; this.regrabCd = 0.3; this.lungeGlide = 0.34; this.fallStartY = this.pos.y; this.emit('lunge', {}); return;
     }
     // Hanging still means exactly still. Only when moving do we advance along the wall and re-seat against it.
     this.fallStartY = this.pos.y;
-    if (!moving) { this.vel.set(0, 0, 0); this.climbMoveAmt = 0; return; }
-    const nc = v3.copy(ch).addScaledVector(v2, dt);
+    if (!moving) { this.vel.set(0, 0, 0); this.cv.set(0, 0, 0); this.climbMoveAmt = 0; return; }
+    const nc = v3.copy(ch).addScaledVector(this.cv, dt);
     // keep the chest a fixed distance off the surface. Only the distance is corrected (along the real direction to the nearest
-    // point), so the sideways and upward motion along the wall is kept, and corners and bumps are rounded rather than snapped to.
-    for (let k = 0; k < 2; k++) {
+    // point), so sideways and upward motion along the wall is kept and corners and bumps are rounded rather than snapped to.
+    for (let kk = 0; kk < 2; kk++) {
       if (!w.nearest(nc.x, nc.y, nc.z, 1.6, near2)) break;
       const dd = near2.dist;
       if (dd > 0.03) v1.set(nc.x - near2.x, nc.y - near2.y, nc.z - near2.z).divideScalar(dd); else v1.set(near2.nx, near2.ny, near2.nz);
-      // one-sided with a little slack, so the body's own collision and this pull never fight each other
       if (dd < P.hold) nc.addScaledVector(v1, Math.min(0.5, P.hold - dd));
-      else if (dd > P.hold + 0.3) nc.addScaledVector(n, -Math.min(0.5, dd - P.hold - 0.3)); // pull in along the wall normal, never down a slope
+      else if (dd > P.hold + 0.3) nc.addScaledVector(n, -Math.min(0.5, dd - P.hold - 0.3));
     }
     const px = this.pos.x, py = this.pos.y, pz = this.pos.z;
     this.pos.set(nc.x, nc.y - 1.05, nc.z); w.resolveBody(this.pos, contact);
     this.vel.set((this.pos.x - px) / dt, (this.pos.y - py) / dt, (this.pos.z - pz) / dt).clampLength(0, 6);
-    // face the wall a little (so the body and hands read right), without taking over the mouse
     this.climbMoveAmt = 1;
-    { this.stepDist += v2.length() * dt; if (this.stepDist > 0.8) { this.stepDist = 0; this.emit('handhold', {}); } }
+    this.stepDist += this.cv.length() * dt; if (this.stepDist > 0.8) { this.stepDist = 0; this.emit(slip ? 'scrape' : 'handhold', {}); }
   }
 
   // Can we pull ourselves over a lip within reach? If so, start the mantle.
