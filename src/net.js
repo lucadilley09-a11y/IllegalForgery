@@ -36,6 +36,7 @@ export class Net {
     this.started = false;
     this.match = null; // host only: { n, of, guardsOf }
     this.round = null; // the round in play: { n, of, guards, forgers, secs }
+    this.bank = new Map(); // host only: player id -> painting slots loaded into their van
     this.walls = new Map(); // host only: painting slot -> { state, img } for every painting that is not on its wall as the original
     this.looks = new Map(); // host only: id -> look
     this.settings = { ...DEFAULT_SETTINGS };
@@ -181,6 +182,9 @@ export class Net {
       this.names.set(conn.peer, name);
       this._broadcast({ t: 'name', id: conn.peer, name }, conn.peer);
       this.h.onPlayerRenamed?.(conn.peer, name);
+    } else if (d.t === 'bank') {
+      if (!this.names.has(conn.peer)) return;
+      this.claimBank(conn.peer, d.slots);
     } else if (d.t === 'act') {
       if (!this.names.has(conn.peer)) return;
       this.claimWall(d.slot, d.state, d.img, conn.peer);
@@ -307,6 +311,8 @@ export class Net {
       this.h.onReady?.(d.id, !!d.ready);
     } else if (d.t === 'name') {
       this.h.onPlayerRenamed?.(d.id, cleanName(d.name));
+    } else if (d.t === 'banked') {
+      this.h.onBanked?.(d.id, d.slots);
     } else if (d.t === 'wall') {
       this.h.onWall?.(d.slot, d.state, d.img, d.by);
     } else if (d.t === 'round') {
@@ -367,6 +373,7 @@ export class Net {
     m.n++;
     const forgers = [...this.names.keys()].filter((id) => !guards.includes(id));
     this.walls.clear(); // a fresh museum every round
+    this.bank.clear();
     this.round = { n: m.n, of: m.of, guards, forgers, secs: this.settings.minutes * 60 };
     this._broadcast({ t: 'round', ...this.round });
     this.h.onRound?.(this.round);
@@ -384,6 +391,20 @@ export class Net {
     this._broadcast({ t: 'wall', slot, state, img, by });
     this.h.onWall?.(slot, state, img, by);
     return true;
+  }
+
+  // Host keeps count of what each forger has loaded into their van.
+  claimBank(id, slots) {
+    if (this.role !== 'host' || !Array.isArray(slots)) return false;
+    const clean = [...new Set(slots.map((s) => Math.floor(Number(s))).filter((s) => s >= 0 && s < 200))].slice(0, 60);
+    this.bank.set(id, clean);
+    this._broadcast({ t: 'banked', id, slots: clean });
+    this.h.onBanked?.(id, clean);
+    return true;
+  }
+
+  actBank(slots) {
+    if (this.role === 'client' && this.connected && this.hostConn && this.hostConn.open) this.hostConn.send({ t: 'bank', slots });
   }
 
   // A guest asks the host for a painting.

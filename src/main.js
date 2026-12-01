@@ -333,6 +333,7 @@ function startRound(r) {
   if (padOpen) pad.close();
   resetWalls();
   applyRoles();
+  colorVans();
   spawnMe();
   phase = 'reveal';
   roundEndsAt = performance.now() + REVEAL_MS + r.secs * 1000;
@@ -438,6 +439,8 @@ const carried = [];      // { slot, concealed }
 let lookDist = 99;
 let holdT = 0;
 let needRelease = false;
+let vanHint = false;
+const HOLD_LOAD = 1.2;
 const HOLD_TAKE = 2.5, HOLD_SWAP = 4, ACT_RANGE = 3.2;
 let emptyTex = null;
 
@@ -481,6 +484,7 @@ function setWall(i, state, img) {
 function resetWalls() {
   paintingSlots.forEach((_, i) => setWall(i, 'original'));
   carried.length = 0;
+  banked.length = 0;
   updateCarryChip();
 }
 
@@ -512,6 +516,39 @@ function toggleConceal() {
 
 function copyFor(slot) { return copies.find((c) => c.key === slot && c.fake && !c.used); }
 
+// ---- Vans ----
+
+function myVanIndex() {
+  if (round) { const i = round.forgers.indexOf(net.myId); if (i >= 0) return Math.min(5, i); }
+  return cleanLook(myLook).c;
+}
+
+function colorVans() {
+  vans.forEach((v, i) => v.body.color.set(PLAYER_COLORS[i]));
+  if (round) {
+    round.forgers.slice(0, 6).forEach((id, i) => {
+      const look = id === net.myId ? myLook : (players.get(id) || {}).look;
+      if (look) vans[i].body.color.set(PLAYER_COLORS[cleanLook(look).c]);
+    });
+  }
+}
+
+function nearMyVan() {
+  const v = vans[myVanIndex()];
+  return !!v && roleOf(net.myId) !== 'guard' && Math.hypot(me.x - v.x, me.z - v.restZ) < 2.6;
+}
+
+function depositAll() {
+  const slots = carried.map((c) => c.slot);
+  if (!slots.length) return;
+  carried.length = 0;
+  for (const s of slots) if (!banked.includes(s)) banked.push(s);
+  if (net.role === 'host') net.claimBank(net.myId, banked.slice());
+  else if (net.role === 'client') net.actBank(banked.slice());
+  updateCarryChip();
+  toast(`Loaded ${slots.length} into your van. Banked: ${banked.length}.`);
+}
+
 function actionTarget() {
   if (lookCandidate < 0 || lookDist > ACT_RANGE) return -1;
   if (paintingSlots[lookCandidate].state !== 'original') return -1;
@@ -522,6 +559,16 @@ function stepAction(dt) {
   const target = (mode === 'play' && !padOpen && phase !== 'reveal' && phase !== 'over' && roleOf(net.myId) !== 'guard') ? actionTarget() : -1;
   const bar = $('holdbar');
   if (!keys.has('KeyE')) needRelease = false;
+  const canLoad = mode === 'play' && !padOpen && phase !== 'reveal' && phase !== 'over' && carried.length > 0 && nearMyVan();
+  if (canLoad) {
+    if (!keys.has('KeyE') || needRelease) { holdT = 0; bar.hidden = true; vanHint = true; return; }
+    holdT += dt;
+    bar.hidden = false;
+    $('holdfill').style.width = Math.min(100, (holdT / HOLD_LOAD) * 100) + '%';
+    if (holdT >= HOLD_LOAD) { holdT = 0; needRelease = true; bar.hidden = true; depositAll(); }
+    return;
+  }
+  vanHint = false;
   if (target < 0 || !keys.has('KeyE') || needRelease) {
     holdT = 0;
     bar.hidden = true;
@@ -564,6 +611,7 @@ function stepStudy(dt, now) {
   else if (best >= 0) lookDwell += dt;
   if (best >= 0 && lookDwell >= 0.8) studied = best;
   if (now < toastUntil) return;
+  if (carried.length && nearMyVan()) { chip.textContent = 'Your van \u00b7 hold E to load what you are carrying'; chip.hidden = false; return; }
   if (best >= 0) {
     const can = actionTarget() === best;
     chip.textContent = `\u201c${paintingTitle(seedFor(best))}\u201d` + (paintingSlots[best].state !== 'original' ? ' \u00b7 gone from the wall' : (studied === best ? ' \u00b7 Q to sketch' : '') + (can ? (copyFor(best) ? ' \u00b7 hold E to swap in your copy' : ' \u00b7 hold E to take it down') : ''));
@@ -604,6 +652,7 @@ const net = new Net({
   onStart: () => { setStatus('The host started the game.', 'ok'); setMode('play'); renderPlayers(); },
   onState: (id, p, r, f, c) => applyState(id, p, r, f, c),
   onWall: (slot, state, img, by) => onWall(slot, state, img, by),
+  onBanked: () => {},
   onPing: (ms) => { pingMs = ms; updateHud(); },
   onReset: () => {
     for (const id of [...players.keys()]) removePlayer(id, true);
@@ -751,6 +800,11 @@ let moonLight = null;
 const warmLights = [];
 const ROOM = 15; // half the size of the square hall
 const WALL_H = 4.4;
+const YARD_W = 22;                 // half the width of the yard behind the front door
+const VAN_Z = ROOM + 12;
+const VAN_X = (i) => -12.5 + i * 5;
+const vans = [];                   // { body, x, restX, restZ }
+const banked = [];                 // painting slots this player has loaded into their van
 
 const lambertCache = new Map();
 function lambert(color) {
@@ -1082,7 +1136,7 @@ function buildRoom() {
   wall('x', -O, -5, 5, CENTRAL);
   wall('x', -O, 5, 15.6, EAST);
   wall('x', O, -15.6, -6, BACK, [], false);
-  wall('x', O, -6, 6, LOBBY);
+  wall('x', O, -6, 6, LOBBY, [[0, 2.2]]);
   wall('x', O, 6, 15.6, BACK, [], false);
   wall('z', -O, -15, -3, WEST);
   wall('z', -O, -3, 3, HALL);
@@ -1194,7 +1248,8 @@ function buildRoom() {
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.38), new THREE.MeshBasicMaterial({ map: exitTexture() }));
   sign.position.set(0, 3.8, ROOM - 0.08);
   sign.rotation.y = Math.PI;
-  scene.add(lintel, doorLeaf, sign);
+  scene.add(lintel, sign); // the door stands open: the way out to the vans
+  void doorLeaf;
 
   // ---- Roped-off sculpture in the central gallery ----
   const sx = 0, sz = -9;
@@ -1363,6 +1418,74 @@ function buildRoom() {
   [7, 12].forEach((z) => pool('warm', 0, z, 4.4, 4.2));
   [[-10.5, 6], [-12.5, 6], [9.5, 6], [12.5, 6], [-10.5, 12]].forEach(([x, z]) => pool('cold', x, z, 3.6, 3.2));
   pool('cold', 12.4, 12, 3.6, 3.4);
+
+
+  // ---- Outside: the yard, the fence and one van per forger ----
+  const yardGround = new THREE.Mesh(new THREE.PlaneGeometry(120, 70), lambert(0x3a3944));
+  yardGround.rotation.x = -Math.PI / 2;
+  yardGround.position.set(0, -0.01, ROOM + 0.4 + 35);
+  scene.add(yardGround);
+  const path = bx(at(0, 0), 3.2, 0.03, 9, 0x3b3943, 0, 0.01, ROOM + 0.4 + 4.5);
+  void path;
+  for (let i = 0; i < 6; i++) {
+    const vx = VAN_X(i);
+    const g = at(vx, VAN_Z);
+    for (const s of [-1.35, 1.35]) bx(g, 0.1, 0.02, 5.6, 0x8b8794, s, 0.02, 0);
+    const body = new THREE.MeshLambertMaterial({ color: PLAYER_COLORS[i], flatShading: true });
+    const shell = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.75, 3.6), body); shell.position.set(0, 1.45, -0.7);
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.15, 1.5), body); cab.position.set(0, 1.07, 1.85);
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.5, 0.7), body); hood.position.set(0, 0.8, 2.85);
+    g.add(shell, cab, hood);
+    bx(g, 2.34, 0.14, 5.0, 0x15161b, 0, 0.5, 0.35);              // bumper line
+    bx(g, 2.0, 0.55, 0.06, 0x1d2630, 0, 1.45, 2.61);              // windscreen
+    bx(g, 2.32, 0.5, 0.05, 0x1d2630, 0, 1.5, 1.7).scale.x = 1;
+    bx(g, 0.05, 1.6, 0.06, 0x15161b, 0, 1.45, -2.52);             // seam between the rear doors
+    for (const s of [-0.12, 0.12]) bx(g, 0.07, 0.3, 0.08, 0xc9c2b0, s, 1.4, -2.55);   // handles
+    bx(g, 2.34, 0.06, 0.06, 0x15161b, 0, 2.28, -2.52);
+    bx(g, 2.34, 0.06, 0.06, 0x15161b, 0, 0.7, -2.52);
+    bx(g, 0.5, 0.18, 0.06, 0xc9c2b0, -0.8, 0.55, -2.55);          // plate
+    for (const [wx, wz] of [[-1.15, 1.9], [1.15, 1.9], [-1.15, -1.4], [1.15, -1.4]]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.3, 8), lambert(0x101114));
+      w.rotation.z = Math.PI / 2; w.position.set(wx, 0.42, wz); g.add(w);
+    }
+    for (const s of [-0.8, 0.8]) bx(g, 0.3, 0.2, 0.06, 0xffe2a8, s, 0.85, 3.22);   // headlamps
+    for (const s of [-0.95, 0.95]) bx(g, 0.2, 0.3, 0.06, 0xb8262e, s, 1.0, -2.53);  // tail lamps
+    block(vx, VAN_Z + 0.2, 1.25, 2.95);
+    vans.push({ body, x: vx, restX: vx, restZ: VAN_Z - 2.9 });
+  }
+  // fence, with posts
+  const fenceMat = lambert(0x4a4752);
+  const YZ = VAN_Z + 9.5;
+  for (const [fx, fz, w, d] of [[0, YZ, YARD_W * 2, 0.08], [-YARD_W, (YZ + ROOM) / 2, 0.08, YZ - ROOM], [YARD_W, (YZ + ROOM) / 2, 0.08, YZ - ROOM]]) {
+    bx(at(fx, fz), w, 0.06, d, 0x4a4752, 0, 1.25, 0);
+    bx(at(fx, fz), w, 0.06, d, 0x4a4752, 0, 0.55, 0);
+  }
+  void fenceMat;
+  for (let x = -YARD_W; x <= YARD_W; x += 4) bx(at(x, YZ), 0.14, 1.5, 0.14, 0x3a3842, 0, 0.75, 0);
+  for (let z = ROOM + 3; z < YZ; z += 4) for (const s of [-1, 1]) bx(at(s * YARD_W, z), 0.14, 1.5, 0.14, 0x3a3842, 0, 0.75, 0);
+  // street lights
+  for (const [lx, lz] of [[-10, ROOM + 6], [10, ROOM + 6], [0, VAN_Z + 6]]) {
+    bx(at(lx, lz), 0.14, 4.6, 0.14, 0x2a2a32, 0, 2.3, 0);
+    bx(at(lx, lz), 0.9, 0.12, 0.3, 0x2a2a32, 0, 4.6, 0);
+    bx(at(lx, lz), 0.5, 0.1, 0.22, 0x000000, 0, 4.52, 0);
+    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.22), glow(0xffe1a6));
+    bulb.position.set(lx, 4.5, lz); scene.add(bulb);
+    pool('warm', lx, lz, 12, 12);
+    round(lx, lz, 0.2);
+  }
+  const yardLight = new THREE.PointLight(0xffd9a8, 26, 26, 2);
+  yardLight.position.set(0, 4.5, ROOM + 12);
+  scene.add(yardLight);
+  for (let i = 0; i < 6; i++) pool('warm', VAN_X(i), VAN_Z - 4, 5, 5);
+  warmLights.push(yardLight);
+  // low-poly trees past the fence
+  const r2 = seededRandom(77);
+  for (let i = 0; i < 16; i++) {
+    const tx = -30 + (i % 8) * 8.5 + r2() * 3, tz = YZ + 4 + Math.floor(i / 8) * 6 + r2() * 3, s = 0.8 + r2() * 0.7;
+    bx(at(tx, tz), 0.4 * s, 1.6 * s, 0.4 * s, 0x3b2a22, 0, 0.8 * s, 0);
+    const crown = new THREE.Mesh(new THREE.ConeGeometry(1.5 * s, 3.8 * s, 6), lambert(0x1d3a2c));
+    crown.position.set(tx, 3.2 * s, tz); scene.add(crown);
+  }
 
   mergeStatic();
 }
@@ -1540,8 +1663,12 @@ window.addEventListener('mousemove', (e) => {
 function resolveCollisions(pos) {
   const R = 0.35;
   const lim = ROOM - R - 0.1;
-  pos.x = Math.max(-lim, Math.min(lim, pos.x));
-  pos.z = Math.max(-lim, Math.min(lim, pos.z));
+  const yardZ = ROOM + 12 + 9.5 - R - 0.2;
+  const outside = pos.z > ROOM;
+  const guard = roleOf(net.myId) === 'guard' && pos === me;
+  const xl = outside ? YARD_W - R - 0.1 : lim;
+  pos.x = Math.max(-xl, Math.min(xl, pos.x));
+  pos.z = Math.max(-lim, Math.min(guard ? lim : yardZ, pos.z));
   for (const c of colliders) {
     if (c.circle) {
       const dx = pos.x - c.x, dz = pos.z - c.z;
@@ -1793,6 +1920,9 @@ window.__af = {
     pad.ctx.drawImage(t, 0, 0, pad.canvas.width, pad.canvas.height);
   },
   copies: () => copies,
+  banked: () => banked.slice(),
+  vans: () => vans.map((v) => ({ x: v.x, z: v.restZ })),
+  vanNear: () => nearMyVan(),
   carried: () => carried.map((c) => ({ ...c })),
   wallState: (i) => paintingSlots[i] && paintingSlots[i].state,
   hold: (on) => { on ? keys.add('KeyE') : keys.delete('KeyE'); },
