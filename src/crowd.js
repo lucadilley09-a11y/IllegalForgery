@@ -4,7 +4,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { buildCharacter } from './character.js';
+import { buildCharacter, blobShadow } from './character.js';
 import { PLAYER_COLORS, HAT_NAMES, FACE_NAMES, SKIN_TONES, seededRandom } from './config.js';
 
 // A completely random outfit, from the same pool the players choose from.
@@ -55,6 +55,7 @@ export function bakeCharacter(look, outlineMat) {
   parts.forEach((p) => p.dispose());
   root.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
   const mesh = new THREE.Mesh(geo, crowdMat);
+  mesh.add(blobShadow());
   if (outlineMat) mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 35), outlineMat));
   return mesh;
 }
@@ -82,9 +83,9 @@ export function makeRoutes(count, seed, zones = ZONES) {
       x0, x1, z0, z1, perim, fl: zone.fl | 0,
       dir: rand() < 0.5 ? 1 : -1,
       phase: rand() * perim,
-      v: 0.9 + rand() * 0.5,
-      wob: 0.6 + rand() * 0.5,       // how much the pace changes
-      w: 0.25 + rand() * 0.2,        // how quickly
+      pace: 0.9 + rand() * 0.25,      // this person's natural walking speed, as a factor
+      rng: seededRandom((seed ^ (i * 2654435761)) >>> 0),
+      segs: [], end: 0, endD: 0, cur: 0,
       ph: rand() * 6.28,
       look: randomLook(rand),
     });
@@ -104,11 +105,50 @@ function onLoop(r, s) {
   return [r.x0, r.z1 - s];
 }
 
-// Position and heading at t seconds. The pace swells and slows, so visitors seem to stop and look.
+// A visitor's day is a string of short stretches: walk, stop and look at a painting, stroll, now and then a jog.
+// They are made in order from the route's own seeded generator, so everyone sees the same thing at the same time.
+// Speeds match what a player can do (walk 3.8, run 6.2), so a forger moving normally looks like any visitor.
+function extend(r, t) {
+  while (r.end < t + 2) {
+    const k = r.rng();
+    let kind, dur, v;
+    const last = r.segs.length ? r.segs[r.segs.length - 1].kind : '';
+    if (last !== 'pause' && k < 0.3) { kind = 'pause'; dur = 2 + r.rng() * 5; v = 0; }
+    else if (k < 0.4) { kind = 'jog'; dur = 1.5 + r.rng() * 2.5; v = (4.3 + r.rng() * 1.5); }
+    else if (k < 0.55) { kind = 'stroll'; dur = 3 + r.rng() * 5; v = (1.3 + r.rng() * 0.6); }
+    else { kind = 'walk'; dur = 4 + r.rng() * 7; v = (2.6 + r.rng() * 1.1) * r.pace; }
+    if (kind !== 'pause' && r.rng() < 0.25) v = -v; // now and then turn round and go back the way they came
+    r.segs.push({ kind, t0: r.end, t1: r.end + dur, d0: r.endD, v });
+    r.end += dur; r.endD += v * dur;
+  }
+}
+
+function segAt(r, t) {
+  extend(r, t);
+  let i = r.cur;
+  if (i >= r.segs.length || r.segs[i].t0 > t) i = 0;
+  while (r.segs[i].t1 <= t) i++;
+  r.cur = i;
+  return r.segs[i];
+}
+
+const along = (r, t) => { const g = segAt(r, t); return r.dir * (g.d0 + g.v * (t - g.t0)) + r.phase; };
+
+// Position and heading at t seconds. Stopped visitors turn to face the nearest wall, as if reading a label.
 export function routePose(r, t) {
-  const along = (tt) => r.dir * (r.v * tt + r.wob * Math.sin(r.w * tt + r.ph) * (r.v / r.w) * 0.6) + r.phase;
-  const [x, z] = onLoop(r, along(t));
-  const [x2, z2] = onLoop(r, along(t + 0.15));
-  const moving = Math.hypot(x2 - x, z2 - z) > 0.012;
-  return { x, z, yaw: Math.atan2(-(x2 - x), -(z2 - z)), moving };
+  const g = segAt(r, t);
+  const [x, z] = onLoop(r, along(r, t));
+  const moving = g.v !== 0;
+  const ahead = onLoop(r, along(r, t + 0.2) + (moving ? 0 : r.dir * 0.2));
+  const walkYaw = Math.atan2(-(ahead[0] - x), -(ahead[1] - z));
+  let yaw = walkYaw;
+  if (!moving) {
+    const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2;
+    const wx = Math.abs(x - cx) / ((r.x1 - r.x0) / 2 || 1), wz = Math.abs(z - cz) / ((r.z1 - r.z0) / 2 || 1);
+    const outward = wx > wz ? Math.atan2(-(x - cx), 0) : Math.atan2(0, -(z - cz));
+    const k = Math.min(1, (t - g.t0) / 0.5);
+    const dy = Math.atan2(Math.sin(outward - walkYaw), Math.cos(outward - walkYaw));
+    yaw = walkYaw + dy * k;
+  }
+  return { x, z, yaw, moving, fast: g.kind === 'jog' };
 }

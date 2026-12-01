@@ -45,9 +45,9 @@ function route(NODES, ADJ, from, to) {
 }
 
 const LEVELS = {
-  easy: { react: 0.9, chase: 3.9, patrol: 2.0, search: 0.25, memory: 3 },
-  normal: { react: 0.55, chase: 4.6, patrol: 2.4, search: 0.5, memory: 5 },
-  hard: { react: 0.3, chase: 5.4, patrol: 2.8, search: 0.8, memory: 8 },
+  easy: { react: 0.9, chase: 4.4, patrol: 2.6, search: 0.25, memory: 3 },
+  normal: { react: 0.55, chase: 5.2, patrol: 3.1, search: 0.5, memory: 5 },
+  hard: { react: 0.3, chase: 5.9, patrol: 3.5, search: 0.8, memory: 8 },
 };
 
 export class AiGuard {
@@ -71,6 +71,7 @@ export class AiGuard {
   setGraph(nodes, edges) { this.nodes = nodes; this.adj = makeAdj(nodes, edges); }
 
   hear(x, z, fl = 0) { if (this.mode === 'patrol' && (fl | 0) === this.fl) this.noise = { x, z, fl: fl | 0 }; }
+  // A noise while on patrol: drop everything and hurry over (runs, instead of the usual walk).
 
   reset(spawn = [8, 10.5]) {
     this.x = spawn[0]; this.z = spawn[1]; this.yaw = Math.PI / 2; this.fl = 0;
@@ -184,7 +185,7 @@ export class AiGuard {
     if (this.noise) {
       const n = this.noise; this.noise = null;
       this.goTo(this.nearestNodeTo(n.x, n.z, ctx, n.fl), ctx, [n.x, n.z]);
-      this.faceSlot = null; this.dwell = 0; this.listening = 2.5;
+      this.faceSlot = null; this.dwell = 0; this.listening = 2.5; this.hurry = true;
     }
     if (this.dwell > 0) {
       this.dwell -= dt;
@@ -202,10 +203,11 @@ export class AiGuard {
         this.dwell = 1.5 + Math.random() * 1.5;
         return;
       }
+      this.hurry = false;
       this.pickPatrolGoal(ctx);
       return;
     }
-    this.follow(L.patrol, dt, ctx);
+    this.follow(this.hurry ? L.chase * 0.95 : L.patrol, dt, ctx);
   }
 
   nearestNodeTo(x, z, ctx, fl = this.fl) {

@@ -120,6 +120,23 @@ function addHat(head, h, cap) {
   head.add(hat);
 }
 
+// A soft dark disc on the floor under a character, so people look planted instead of floating. One shared texture.
+let shadowMat = null;
+export function blobShadow() {
+  if (!shadowMat) {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d');
+    const grd = g.createRadialGradient(32, 32, 2, 32, 32, 30);
+    grd.addColorStop(0, 'rgba(0,0,0,0.5)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
+    shadowMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    shadowMat.map.userData.shared = true;
+  }
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1), shadowMat);
+  m.rotation.x = -Math.PI / 2; m.position.y = 0.025; m.renderOrder = -1; m.userData.shadow = true;
+  return m;
+}
+
 export function buildCharacter(lookIn, role) {
   const look = cleanLook(lookIn);
   const guard = role === 'guard';
@@ -198,6 +215,7 @@ export function buildCharacter(lookIn, role) {
   root.userData.rig = { armL, armR, legL, legR, torso, head, pad };
   root.userData.tagY = !guard && (look.h === 2 || look.h === 5) ? 2.55 : 2.25; // clear of the hat
   root.userData.look = look;
+  root.add(blobShadow());
   return root;
 }
 

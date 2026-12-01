@@ -242,7 +242,7 @@ function renderRules() {
     r.append(elt('span', 'rule-name', label));
     return r;
   };
-  const stepper = (key, label, lo, hi, unit) => {
+  const stepper = (key, label, lo, hi, unit, by = 1) => {
     const r = row(label);
     const ctl = elt('div', 'rule-ctl');
     const minus = elt('button', 'step', '\u2212');
@@ -252,8 +252,8 @@ function renderRules() {
     plus.setAttribute('aria-label', `More ${label.toLowerCase()}`);
     minus.disabled = !editable || s[key] <= lo;
     plus.disabled = !editable || s[key] >= hi;
-    minus.addEventListener('click', () => net.setSettings({ [key]: s[key] - 1 }));
-    plus.addEventListener('click', () => net.setSettings({ [key]: s[key] + 1 }));
+    minus.addEventListener('click', () => net.setSettings({ [key]: Math.max(lo, s[key] - by) }));
+    plus.addEventListener('click', () => net.setSettings({ [key]: Math.min(hi, s[key] + by) }));
     ctl.append(minus, elt('span', 'rule-val', unit ? `${s[key]} ${unit}` : String(s[key])), plus);
     r.append(ctl);
     return r;
@@ -273,7 +273,7 @@ function renderRules() {
   box.append(g, stepper('forgers', 'Forgers', 1, 6));
   if (s.guard === 'player') box.append(stepper('guards', 'Guards', 1, 3));
   box.append(stepper('minutes', 'Round length', 3, 10, 'min'));
-  box.append(stepper('crowd', 'Visitors', 0, 20));
+  box.append(stepper('crowd', 'Visitors', 0, 60, '', 2));
   if (s.guard === 'ai') {
     const d = row('AI difficulty');
     const dseg = elt('div', 'seg seg-sm');
@@ -939,6 +939,7 @@ function stepAi(dt, now) {
     const slots = paintingSlots.map((s, i) => ({ x: s.x, z: s.z, nx: s.nx, nz: s.nz, fl: s.fl | 0, state: s.state, i }));
     ai.brain.step(dt, { forgers, slots, los: lineOfSight, level: (net.settings || DEFAULT_SETTINGS).ai }, now);
     resolveCollisions(ai.brain);
+    ai.brain.z = Math.min(ai.brain.z, ROOM - 1.0); ai.brain.x = Math.max(-ROOM + 0.8, Math.min(ROOM - 0.8, ai.brain.x)); // the guard never steps out through the front door
     settle(stairsNow, FH, ai.brain);
     ai.fl = ai.brain.fl;
     ai.tx = ai.x = ai.brain.x; ai.tz = ai.z = ai.brain.z; ai.tyaw = ai.yaw = ai.brain.yaw; ai.moving = ai.brain.moving;
@@ -985,7 +986,11 @@ function stepCrowd(now) {
   for (const it of crowd.items) {
     const p = routePose(it.route, t);
     it.x = p.x; it.z = p.z;
-    it.mesh.position.set(p.x, it.route.fl * FH + (p.moving ? Math.abs(Math.sin(t * 9 + it.route.ph)) * 0.035 : 0), p.z);
+    // far-away visitors are not drawn at all, so a big crowd costs only what is near you
+    const cdx = p.x - me.x, cdz = p.z - me.z;
+    it.mesh.visible = cdx * cdx + cdz * cdz < 24 * 24 && (it.route.fl === (me.fl | 0) || cdx * cdx + cdz * cdz < 12 * 12);
+    if (!it.mesh.visible) continue;
+    it.mesh.position.set(p.x, it.route.fl * FH + (p.moving ? Math.abs(Math.sin(t * (p.fast ? 13 : 9) + it.route.ph)) * (p.fast ? 0.06 : 0.035) : 0), p.z);
     it.mesh.rotation.y = p.yaw;
   }
 }
@@ -1636,9 +1641,9 @@ function makeApi() {
     const art = new THREE.Mesh(new THREE.PlaneGeometry(w, h), artMat);
     art.position.z = 0.2; // the frame's face is at 0.18; stay clear of it
     const label = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.29), labelMats[n % 4]);
-    label.position.set(w / 2 + 0.62, -h / 2 + 0.3, 0.06);
+    label.position.set(0, -h / 2 - 0.4, 0.06); // under the frame, so it always has wall behind it
     const bar = new THREE.Mesh(new THREE.BoxGeometry(w * 0.5, 0.05, 0.08), brass);
-    bar.position.set(0, h / 2 + 0.34, 0.2);
+    bar.position.set(0, h / 2 + 0.2, 0.12); // rests on top of the frame
     g.add(wash, frame, art, label, bar);
     g.position.set(x, y, z);
     g.rotation.y = rotY;
@@ -1648,9 +1653,12 @@ function makeApi() {
 
     // A track-light head on the ceiling, aimed at the painting.
     const head = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.34), headMat);
-    head.position.set(x + Math.sin(rotY) * 1.4, fl * FH + WALL_H - 0.2, z + Math.cos(rotY) * 1.4);
+    head.position.set(x + Math.sin(rotY) * 1.4, fl * FH + WALL_H - 0.3, z + Math.cos(rotY) * 1.4);
     head.lookAt(x, y, z);
     world.add(head);
+    const stem = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.3, 0.05), headMat); // holds the light to the ceiling
+    stem.position.set(head.position.x, fl * FH + WALL_H - 0.15, head.position.z);
+    world.add(stem);
   };
   const F = Math.PI / 2, NORTHFACE = 0, SOUTHFACE = Math.PI, EASTFACE = F, WESTFACE = -F;
   return { THREE, world, FH, WALL_H, ROOM, T, DOOR_H, lambert, glow, pool, part, at, bx, block, round, wall, hang, floorPatch, ceilingAt, skirting, cornice, jamb, brass, F, NORTHFACE, SOUTHFACE, EASTFACE, WESTFACE, tex: { marble: marbleTexture, concrete: concreteTexture, wood: woodFloorTexture }, exitTexture, labelTexture, poolTexture, washTexture };
@@ -2066,6 +2074,7 @@ function buildRoom(mapId = 'museum') {
   const api = makeApi();
   if (m.id === 'museum') buildMuseum(api); else m.build(api, buildBooths);
   buildYard(api);
+  if (params.has('floatcheck')) window.__floaters = findFloaters();
   mergeStatic();
   outlineWorld();
   world.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; });
@@ -2073,6 +2082,22 @@ function buildRoom(mapId = 'museum') {
 
 const outlineMat = makeOutlineMaterial();
 const mergeStatic = () => mergeScene(world);
+
+// Debug (?floatcheck=1): meshes that touch nothing at all (no floor, wall, ceiling or neighbour within a hand's width).
+function findFloaters() {
+  world.updateMatrixWorld(true);
+  const boxes = [];
+  world.traverse((o) => { if (o.isMesh && o.geometry && !(o.material && o.material.transparent)) { const b = new THREE.Box3().setFromObject(o); if (isFinite(b.min.y)) boxes.push(b); } });
+  const out = [];
+  for (const b of boxes) {
+    const e = b.clone().expandByScalar(0.1);
+    if (b.min.y < 0.1) continue; // sits on the ground floor
+    let held = false;
+    for (const q of boxes) { if (q !== b && q.intersectsBox(e)) { held = true; break; } }
+    if (!held) { const size = b.getSize(new THREE.Vector3()); out.push({ x: +((b.min.x + b.max.x) / 2).toFixed(2), y: +b.min.y.toFixed(2), z: +((b.min.z + b.max.z) / 2).toFixed(2), w: +size.x.toFixed(2), h: +size.y.toFixed(2), d: +size.z.toFixed(2) }); }
+  }
+  return out;
+}
 const outlineWorld = () => outlineScene(world, outlineMat);
 const outlineCharacter = (root) => outlineChar(root, outlineMat);
 
@@ -2541,6 +2566,20 @@ setExtraReport(() => [
 
 // Handy for automated checks. Not used by the game.
 window.__af = {
+  floaters: () => window.__floaters || null,
+  // Walk-grid audit for the current map: which spots a player can stand on, and which of those connect to the spawn.
+  walkAudit: (fl) => {
+    const step = 0.25, R = 15, n = Math.round((2 * R) / step), free = new Uint8Array(n * n);
+    const idx = (i, j) => j * n + i;
+    const saveFl = me.fl;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const p = { x: -R + (i + 0.5) * step, z: -R + (j + 0.5) * step, fl };
+      const x0 = p.x, z0 = p.z; resolveCollisions(p);
+      free[idx(i, j)] = Math.abs(p.x - x0) < 1e-4 && Math.abs(p.z - z0) < 1e-4 ? 1 : 0;
+    }
+    me.fl = saveFl;
+    return { n, step, R, free: Array.from(free).join('') };
+  },
   net,
   players,
   me,
