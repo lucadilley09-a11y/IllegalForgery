@@ -39,12 +39,22 @@ Legend: **done and tested in the running game** / *built, not play-tested* / not
 - Airport lobby: terminal hall, patterned carpet, hanging gate signs, departure board, invite kiosk (shows the code and the members, copy-link
   panel) and a boarding gate; the host boards everyone.
 
+## Added in the look / UI / physics pass
+- Look: stacked boulder towers (climbable, moss or snow on top), tall dry grass, broad-leaf jungle plants, more haze; airport with a glass roof on
+  white steel trusses, bigger tiles, bushier palms.
+- UI behaviour: progress ring around the crosshair while using an item, stamina bar shakes when you try to act while exhausted, affliction icons pop
+  when you take a hit, pressing a slot number again puts the item away.
+- Physics: loose items bounce, slide and roll downhill, knock off trees and rocks, tumble as they roll and settle on gentle ground (with thud sounds);
+  ropes are simulated chains that drape over rock, sway, take your weight, swing when you pump A / D, and keep your swing speed when you let go.
+  Tested: 11 checks (bounce, rest height, slope slide, rope grab, 2.9 m swing, release momentum, ring, put-away, shake, pop).
+
 ## Not started (be honest about these)
 - Voice chat, pulling a teammate up a ledge, carrying, ghosts / spectating, and host migration (if the host leaves, the game ends).
 - The lobby and the mountain still need a closer art match to the reference photos (see UI_REPORT.md).
 - Third-person character (redo in progress queue), customisation / passport, emotes, other animations (reach, wave, point, celebrate).
 - Wildlife / enemies (bees, snakes...), geysers, falling rocks, random environmental events.
 - Keybind remapping UI, graphics presets beyond shadows, gamepad, touch.
-- Ragdoll bodies; the player is not visible to themselves except the arms.
+- Full ragdoll bodies (downed teammates fall over with a pose, not a simulated ragdoll); the player sees only their own arms.
+- PEAK's exact physics numbers: not verified against footage (needs video clips; see chat).
 - Cosmetic unlocks, daily challenges, collectibles beyond badges.
 - Measured GPU frame times on real hardware.

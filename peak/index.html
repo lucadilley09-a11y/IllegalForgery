@@ -24,6 +24,12 @@
     #vigDark { background:radial-gradient(ellipse at center, transparent 30%, #000000dd 100%); }
     #fade { position:fixed; inset:0; background:#000; opacity:0; pointer-events:none; transition:opacity 700ms; }
 
+    /* use ring: fills around the crosshair while you eat, drink or heal */
+    #ring { position:fixed; left:50%; top:50%; width:calc(var(--u)*92); height:calc(var(--u)*92); margin:calc(var(--u)*-46) 0 0 calc(var(--u)*-46); transform:rotate(-90deg); opacity:0; transition:opacity 90ms; pointer-events:none; }
+    #ring.on { opacity:1; } #ring circle { fill:none; stroke-width:13; } #ring .tr { stroke:#18200f; stroke-width:19; opacity:.85; } #ring .pr { stroke:#f2a32e; stroke-linecap:round; stroke-dasharray:239; stroke-dashoffset:239; }
+    #bar.shake, #xrow.shake { animation:shake 380ms ease-out; } #bar.shake { border-color:#ff6a4a; }
+    @keyframes shake { 0%,100% { transform:none; } 20% { transform:translateX(calc(var(--u)*-9)); } 40% { transform:translateX(calc(var(--u)*8)); } 60% { transform:translateX(calc(var(--u)*-5)); } 80% { transform:translateX(calc(var(--u)*3)); } }
+    .chip.pop { animation:pop 420ms ease-out; } @keyframes pop { 0% { transform:scale(1); } 35% { transform:scale(1.9); } 100% { transform:scale(1); } }
     /* bottom left: stamina (green, with hatched bites for each affliction) and the lime reserve bar with a bolt */
     #hud { position:fixed; left:calc(var(--u)*65); bottom:calc(var(--u)*66); width:calc(var(--u)*610); pointer-events:none; font-family:var(--hand); }
     #chips { position:relative; height:calc(var(--u)*34); }
@@ -134,6 +140,7 @@
   <canvas id="c"></canvas>
   <div class="vig" id="vigRed"></div><div class="vig" id="vigCold"></div><div class="vig" id="vigHot"></div><div class="vig" id="vigPoison"></div><div class="vig" id="vigDark"></div>
   <div id="cross"></div>
+  <svg id="ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="38" class="tr"/><circle cx="50" cy="50" r="38" class="pr" id="ringp"/></svg>
   <div id="hud">
     <div id="chips"></div>
     <div id="bar"><div id="track"><div id="fill"></div><div id="segs"></div></div></div>

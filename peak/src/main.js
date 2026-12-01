@@ -292,7 +292,7 @@ class Game {
     if (this.won) { this.winT += dt; if (this.winT > 4 && !$('winscr').classList.contains('on')) { $('winmsg').textContent = `You reached the summit in ${Math.floor(this.stats.time / 60)} min ${Math.floor(this.stats.time % 60)} s, with ${this.stats.falls} hard falls and ${this.stats.deaths} blackouts. Mountain: ${this.seedName}.`; $('winscr').classList.add('on'); document.exitPointerLock?.(); } }
     // inventory controls
     if (inp.select >= 0) this.inv.select(inp.select);
-    if (inp.wheel) this.inv.select((this.inv.sel + (inp.wheel > 0 ? 1 : 2)) % 3);
+    if (inp.wheel) this.inv.sel = ((this.inv.sel < 0 ? 0 : this.inv.sel) + (inp.wheel > 0 ? 1 : 2)) % 3;
     if (inp.pack >= 0 && this.inv.backpack) { this.inv.swapWithPack(inp.pack); this.audio.pickup(); }
     if (this.input.keys.KeyQ) { this.qT = (this.qT || 0) + dt; if (this.qT > 0.45 && !this.qDone && this.inv.held()) { this.dropHeld(true); this.qDone = true; } }
     else { if (this.qT > 0 && this.qT <= 0.45 && !this.qDone) this.dropHeld(false); this.qT = 0; this.qDone = false; }
@@ -330,6 +330,8 @@ class Game {
     P.events.length = 0;
     // world, camera, hands, hud, audio
     W.update(dt, this);
+    for (const e of W.events) if (e.type === 'thud') { const d = Math.hypot(e.x - P.pos.x, e.z - P.pos.z); if (d < 25) this.audio._burst?.(260 + Math.random() * 200, 0.8, 0.09, Math.min(0.3, e.v * 0.05) * (1 - d / 25), 'lowpass'); }
+    W.events.length = 0;
     this.updateCamera(dt, inp);
     this.hands.update(dt, this);
     const lowSt = sv.stamina < 25 || sv.exhausted ? 1 - sv.stamina / 25 : 0;
@@ -337,7 +339,6 @@ class Game {
     this.netTick(dt, { x: P.pos.x, y: P.pos.y, z: P.pos.z, yaw: P.yaw, mode: P.mode }); this.party?.update(dt);
     this.hud.update(this);
     this.hud.el.cross.classList.toggle('on', P.climbing || !!this.target);
-    this.hud.progBar.style.width = (this.useProgress * 100) + '%'; this.hud.el.prog.style.opacity = this.useProgress > 0 ? 1 : 0;
     return inp;
   }
 

@@ -136,8 +136,8 @@ export class Player {
   _tryGrab(inp, g) {
     const P = CFG.player, sv = this.sv, w = this.world; if (!sv.canExert) return false;
     const ch = this.chest, c0 = this.pos.y;
-    const rope = w.ropeNear(this.pos, ch.y, 0.8);
-    if (rope) { this.rope = rope; this.mode = 'rope'; this.vel.set(0, 0, 0); this.emit('grab', { kind: 'rope' }); return true; }
+    const rr = w.ropeNear(this.pos, ch.y, 0.85);
+    if (rr) { this.rope = rr.rope; this.ropeI = rr.i; this.mode = 'rope'; this.rope.hold = rr.i; this.emit('grab', { kind: 'rope' }); return true; }
     if (!w.nearest(ch.x, ch.y, ch.z, P.reach, near)) return false;
     this.look(v2); const facing = -(v2.x * near.nx + v2.y * near.ny + v2.z * near.nz);
     if (facing < 0.12) return false;
@@ -239,16 +239,23 @@ export class Player {
   }
 
   // ---- ropes --------------------------------------------------------------------------------------------------------------
+  // On a rope you hang from a point of the simulated rope. W / S climb along it, A / D pump the swing,
+  // Space jumps off with the swing's speed, letting go drops you with it.
   _rope(dt, inp, g) {
-    const P = CFG.player, S = CFG.stamina, sv = this.sv, F = this.flags, r = this.rope;
-    if (!inp.grab || !r) { this.rope = null; return this._release(); }
-    if (!sv.canExert) { this.rope = null; return this._release(); }
-    F.hanging = true; const iy = inp.move.z; F.climbMoving = Math.abs(iy) > 0.05;
-    sv.drain(F.climbMoving ? S.rope : S.ropeHold, dt); F.exert = true;
-    this.pos.y = clamp(this.pos.y + iy * P.ropeSpeed * dt * this._speedMod(), r.bottom - 1.0, r.top - 1.6);
-    v1.set(r.x - this.pos.x, 0, r.z - this.pos.z); const d = v1.length(); if (d > 0.01) { v1.divideScalar(d); const want = d - 0.42; this.pos.x += v1.x * want * Math.min(1, dt * 10); this.pos.z += v1.z * want * Math.min(1, dt * 10); }
-    this.vel.set(0, 0, 0); this.fallStartY = this.pos.y; this.world.resolveBody(this.pos, contact);
-    if (inp.jumpPressed) { this._basis(); const l = this.look(v2); this.rope = null; sv.spend(S.lunge * 0.6); this._release(l.x * 3, 5.5, l.z * 3); }
+    const P = CFG.player, S = CFG.stamina, sv = this.sv, F = this.flags, r = this.rope, w = this.world;
+    const letGo = (vx, vy, vz) => { r.hold = -1; r.push.set(0, 0, 0); this.rope = null; this._release(vx, vy, vz); };
+    if (!r) return this._release();
+    if (!inp.grab || !sv.canExert) return letGo(this.vel.x, this.vel.y, this.vel.z);
+    F.hanging = true; const iy = inp.move.z, ix = inp.move.x; F.climbMoving = Math.abs(iy) > 0.05;
+    sv.drain((F.climbMoving ? S.rope : S.ropeHold) * (1 + sv.aff.injury * 0.004), dt); F.exert = true;
+    this.ropeI = Math.max(1, Math.min(r.n - 0.05, this.ropeI - iy * P.ropeSpeed * this._speedMod() * dt / r.seg));
+    if (iy > 0.05 && this.ropeI <= 1.05) { this._basis(); if (this._startMantle(m1.copy(fwd).negate())) { r.hold = -1; this.rope = null; return; } }
+    r.hold = this.ropeI; this._basis(); r.push.copy(rgt).multiplyScalar(ix * 30).addScaledVector(fwd, (inp.sprint ? 1 : 0) * 22);
+    const pt = w.ropePoint(r, this.ropeI, v3), px = this.pos.x, py = this.pos.y, pz = this.pos.z;
+    this.pos.set(pt.x - fwd.x * 0.32, pt.y - 1.05, pt.z - fwd.z * 0.32); w.resolveBody(this.pos, contact);
+    this.vel.set((this.pos.x - px) / dt, (this.pos.y - py) / dt, (this.pos.z - pz) / dt).clampLength(0, 14);
+    this.fallStartY = this.pos.y;
+    if (inp.jumpPressed) { sv.spend(S.lunge * 0.6); const l = this.look(v2); this.emit('lunge', {}); return letGo(this.vel.x + l.x * 3, Math.max(this.vel.y, 0) + 5.5, this.vel.z + l.z * 3); }
     if (F.climbMoving) { this.stepDist += Math.abs(iy) * P.ropeSpeed * dt; if (this.stepDist > 0.7) { this.stepDist = 0; this.emit('handhold', {}); } }
   }
 }

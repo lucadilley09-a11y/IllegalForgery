@@ -9,7 +9,7 @@ import { ITEMS, makeItem, buildItemModel } from './items.js';
 import { mulberry32, lerp, clamp, smoothstep } from './rng.js';
 import { makeDetailTexture, addGrain } from './detail.js';
 
-const _tc = {}, _pc = {}, _n = new THREE.Vector3();
+const _tc = {}, _pc = {}, _n = new THREE.Vector3(), _ax = new THREE.Vector3(), _q = new THREE.Vector3(), _m4 = new THREE.Matrix4(), _qt = new THREE.Quaternion(), _sc = new THREE.Vector3(), _Y = new THREE.Vector3(0, 1, 0);
 const LOOT = {
   shore: [['trailberry', 5], ['sunfruit', 4], ['marshmallow', 3], ['bandage', 3], ['sparkdrink', 1], ['rope', 1]],
   canopy: [['trailberry', 4], ['sourberry', 3], ['sunfruit', 3], ['glowcap', 3], ['bandage', 3], ['rope', 2], ['piton', 2], ['antidote', 1]],
@@ -24,7 +24,7 @@ export class World {
     this.scene = scene; this.seed = seed;
     this.terrain = new Terrain(seed); this.props = new Props(this.terrain, seed);
     this.items = []; this.crates = []; this.idPrefix = 'g'; this._iid = 0; this.ropes = []; this.pitons = []; this.lava = []; this.camps = this.terrain.camps;
-    this.env = {}; this.time = 0; this.weather = { rain: 0, snow: 0, gust: 0, wind: 0.3, heat: 0 };
+    this.env = {}; this.time = 0; this.events = []; this.weather = { rain: 0, snow: 0, gust: 0, wind: 0.3, heat: 0 };
     this.checkpoint = null; this.shadowsOn = true; this.viewScale = 1;
   }
 
@@ -174,7 +174,28 @@ export class World {
   dropItem(inst, x, z, onGround, vel, y, id) {
     const m = buildItemModel(inst.id, inst.cooked); const sc = ['rope', 'backpack', 'medkit'].includes(inst.id) ? 1.25 : 1.6; m.scale.setScalar(sc);
     const e = { id: id ?? this.idPrefix + (this._iid++), inst, mesh: m, x, z, y: y ?? this.terrain.heightAt(x, z) + 0.05, vx: vel?.x || 0, vy: vel?.y || 0, vz: vel?.z || 0, rest: !!onGround, spin: Math.random() * 6, age: 0 };
-    if (onGround) e.y = this.terrain.heightAt(x, z) + 0.04; this.scene.add(m); this.items.push(e); return e;
+    if (onGround) e.y = this.terrain.heightAt(x, z) + 0.08; m.rotation.y = Math.random() * 6.283; this.scene.add(m); this.items.push(e); return e;
+  }
+  // Loose items are little physical bodies: they fall, bounce, slide and roll down slopes, knock off trees and rocks,
+  // tumble as they roll, and come to rest on gentle ground. Resting items cost nothing until something moves them.
+  _itemPhysics(it, dt) {
+    if (it.rest) return; const T = this.terrain, R = 0.13, steps = Math.max(1, Math.ceil(Math.hypot(it.vx, it.vy, it.vz) * dt / 0.15));
+    const h = dt / steps;
+    for (let s = 0; s < steps; s++) {
+      it.vy -= 18 * h; it.x += it.vx * h; it.y += it.vy * h; it.z += it.vz * h;
+      const g = T.heightAt(it.x, it.z) + R * 0.6;
+      if (it.y < g) {
+        T.normalAt(it.x, it.z, _n); it.y = g; const vn = it.vx * _n.x + it.vy * _n.y + it.vz * _n.z;
+        if (vn < 0) { const e = vn < -3 ? 0.35 : 0; it.vx -= (1 + e) * vn * _n.x; it.vy -= (1 + e) * vn * _n.y; it.vz -= (1 + e) * vn * _n.z; if (vn < -3) this.events.push({ type: 'thud', x: it.x, z: it.z, v: -vn }); }
+        it.vx += 18 * _n.y * _n.x * h; it.vy += (-18 + 18 * _n.y * _n.y) * h; it.vz += 18 * _n.y * _n.z * h; // gravity along the slope
+        const fr = Math.max(0, 1 - h * (_n.y > 0.8 ? 4.5 : 1.2)); it.vx *= fr; it.vz *= fr;
+        if (_n.y > 0.8 && Math.hypot(it.vx, it.vy, it.vz) < 0.35) { it.rest = true; it.vx = it.vy = it.vz = 0; break; }
+      }
+      if (collideProps(this.props, it.x, it.y, it.z, R, _pc)) { it.x += _pc.nx * _pc.pen; it.y += _pc.ny * _pc.pen; it.z += _pc.nz * _pc.pen; const vn = it.vx * _pc.nx + it.vy * _pc.ny + it.vz * _pc.nz; if (vn < 0) { it.vx -= 1.4 * vn * _pc.nx; it.vy -= 1.4 * vn * _pc.ny; it.vz -= 1.4 * vn * _pc.nz; } }
+      if (it.y < CFG.seaLevel - 0.3 && it.z > 5) { it.vx *= 0.9; it.vz *= 0.9; it.vy = Math.max(it.vy, -0.5); }
+    }
+    const sp = Math.hypot(it.vx, it.vz); if (sp > 0.05) { _ax.set(it.vz, 0, -it.vx).normalize(); it.mesh.rotateOnWorldAxis(_ax, sp * dt / R * 0.6); }
+    if (it.y < -40) { it.rest = true; }
   }
   removeItemEntity(e) { this.scene.remove(e.mesh); this.items.splice(this.items.indexOf(e), 1); }
   // What is inside a crate is decided by the seed and the crate's number, so every player sees (and can pick up) the same things.
@@ -187,13 +208,41 @@ export class World {
   itemById(id) { return this.items.find((i) => i.id === id); }
 
   // ---- ropes and pitons -----------------------------------------------------------------------------------------
+  // A rope is a chain of points under gravity (verlet), pinned at the top. It drapes over the rock, sways, and carries the
+  // weight of whoever is hanging on it: pushing sideways makes it swing, and letting go keeps that swing.
   placeRope(x, y, z, length) {
-    const bottom = Math.max(this.terrain.heightAt(x, z) + 0.2, y - length), len = y - bottom;
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, len, 6), new THREE.MeshLambertMaterial({ color: 0xc9a066 })); m.position.set(x, y - len / 2, z);
+    const n = Math.max(4, Math.round(length / 0.45)), seg = length / n, pts = [];
+    for (let i = 0; i <= n; i++) { const py = y - i * seg; pts.push({ x, y: py, z, px: x, py, pz: z }); }
+    const mesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 6).translate(0, 0.5, 0), new THREE.MeshLambertMaterial({ color: 0xc9a066 }), n); mesh.frustumCulled = false;
     const knot = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 5), new THREE.MeshLambertMaterial({ color: 0x8a6a40 })); knot.position.set(x, y, z);
-    this.scene.add(m, knot); const r = { x, z, top: y, bottom, mesh: m }; this.ropes.push(r); return r;
+    this.scene.add(mesh, knot);
+    const r = { x, z, top: y, bottom: y - length, seg, n, pts, mesh, knot, hold: -1, push: new THREE.Vector3(), sleep: 0 };
+    this.ropes.push(r); for (let k = 0; k < 90; k++) this._ropeStep(r, 1 / 60); r.bottom = Math.min(...pts.map((p) => p.y)); return r;
   }
-  ropeNear(p, y, maxD = 0.75) { for (const r of this.ropes) { if (y > r.top - 0.1 || y < r.bottom - 0.4) continue; const d = Math.hypot(p.x - r.x, p.z - r.z); if (d < maxD) return r; } return null; }
+  _ropeStep(r, dt) {
+    const pts = r.pts, T = this.terrain, g = -18 * dt * dt, hold = r.hold, damp = 0.992;
+    for (let i = 1; i < pts.length; i++) { const p = pts[i], vx = (p.x - p.px) * damp, vy = (p.y - p.py) * damp, vz = (p.z - p.pz) * damp; p.px = p.x; p.py = p.y; p.pz = p.z; p.x += vx; p.y += vy + g; p.z += vz;
+      if (hold >= 0) { const k = Math.max(0, 1 - Math.abs(i - hold) / 2.5); if (k > 0) { p.x += r.push.x * dt * dt * k; p.y += r.push.y * dt * dt * k - 18 * dt * dt * 1.5 * k; p.z += r.push.z * dt * dt * k; } } }
+    for (let it = 0; it < 12; it++) {
+      pts[0].x = r.x; pts[0].y = r.top; pts[0].z = r.z;
+      for (let i = 0; i < pts.length - 1; i++) { const a = pts[i], b = pts[i + 1], dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, d = Math.hypot(dx, dy, dz) || 1e-6, diff = (d - r.seg) / d;
+        // the held point is heavy: the rope moves around the climber more than the climber moves with the rope
+        const wa = i === 0 ? 0 : Math.abs(i - hold) < 1 ? 0.12 : 1, wb = Math.abs(i + 1 - hold) < 1 ? 0.12 : 1, s = wa + wb || 1;
+        a.x += dx * diff * wa / s; a.y += dy * diff * wa / s; a.z += dz * diff * wa / s; b.x -= dx * diff * wb / s; b.y -= dy * diff * wb / s; b.z -= dz * diff * wb / s; }
+    }
+    for (let i = 1; i < pts.length; i++) { const p = pts[i]; if (T.closest(p.x, p.y, p.z, 0.12, _tc) && _tc.dist < 0.06) { const k = 0.06 - _tc.dist; p.x += _tc.nx * k; p.y += _tc.ny * k; p.z += _tc.nz * k; p.px += (p.x - p.px) * 0.6; p.pz += (p.z - p.pz) * 0.6; } }
+  }
+  _ropeDraw(r) {
+    for (let i = 0; i < r.n; i++) { const a = r.pts[i], b = r.pts[i + 1]; _q.set(b.x - a.x, b.y - a.y, b.z - a.z); const len = _q.length() || 1e-4; _qt.setFromUnitVectors(_Y, _q.divideScalar(len)); _m4.compose(_ax.set(a.x, a.y, a.z), _qt, _sc.set(1, len, 1)); r.mesh.setMatrixAt(i, _m4); }
+    r.mesh.instanceMatrix.needsUpdate = true;
+  }
+  // Point on the rope at a (fractional) index.
+  ropePoint(r, f, out) { const i = Math.max(0, Math.min(r.n - 1, Math.floor(f))), t = Math.min(1, f - i), a = r.pts[i], b = r.pts[i + 1]; return out.set(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t); }
+  ropeNear(p, y, maxD = 0.8) {
+    let best = null, bd = maxD;
+    for (const r of this.ropes) for (let i = 1; i <= r.n; i++) { const q = r.pts[i], d = Math.hypot(q.x - p.x, q.y - y, q.z - p.z); if (d < bd) { bd = d; best = { rope: r, i }; } }
+    return best;
+  }
   placePiton(x, y, z, n) {
     const g = new THREE.Group(); g.position.set(x, y, z);
     const spike = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.25, 5), new THREE.MeshLambertMaterial({ color: 0xaeb6bd })); spike.rotation.x = Math.PI / 2; spike.position.z = 0.06; g.add(spike);
@@ -318,14 +367,14 @@ export class World {
     for (const c of this.camps) { const d = Math.hypot(p.x - c.x, p.z - c.z); c.stat.visible = d < 150; c.flame.visible = c.lit && d < 300; if (c.beacon) c.beacon.group.visible = d < 300; }
     for (const cr of this.crates) cr.group.visible = !cr.hidden && Math.hypot(p.x - cr.x, p.z - cr.z) < 110;
     for (const l of this.lava) l.mesh.visible = Math.hypot(p.x - l.x, p.z - l.z) < 260;
+    for (const r of this.ropes) { const moving = r.hold >= 0 || r.pts.some((q) => Math.abs(q.x - q.px) + Math.abs(q.y - q.py) + Math.abs(q.z - q.pz) > 1e-4); if (moving || (r.sleep += dt) < 1) { if (moving) r.sleep = 0; this._ropeStep(r, Math.min(dt, 1 / 30)); this._ropeDraw(r); } }
     // lava shimmer
     for (const l of this.lava) l.mesh.material.color.setRGB(1, 0.35 + 0.12 * Math.sin(this.time * 2), 0.08);
     // loose items: fall, bob, spin
+    for (const it of this.items) { it.age += dt; this._itemPhysics(it, dt); }
     for (const it of this.items) {
-      it.age += dt; it.spin += dt * 1.2;
-      if (!it.rest) { it.vy -= 18 * dt; it.x += it.vx * dt; it.z += it.vz * dt; it.y += it.vy * dt; const g = this.terrain.heightAt(it.x, it.z) + 0.06; if (it.y <= g) { it.y = g; it.rest = true; it.vx = it.vz = it.vy = 0; } }
       it.mesh.visible = !it.hidden && Math.hypot(p.x - it.x, p.z - it.z) < 90;
-      it.mesh.position.set(it.x, it.y + (it.rest ? 0.04 + Math.sin(this.time * 2 + it.spin) * 0.015 : 0), it.z); it.mesh.rotation.y = it.spin;
+      it.mesh.position.set(it.x, it.y, it.z);
     }
     for (const c of this.crates) if (c.opened && c.openT < 1) { c.openT = Math.min(1, c.openT + dt * 3); c.lid.rotation.x = -c.openT * 1.9; }
     // sea

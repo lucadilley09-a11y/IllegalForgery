@@ -31,7 +31,7 @@ export class Hud {
       const s = document.createElement('div'); s.className = 'seg'; s.style.backgroundColor = AFFLICTIONS[k].color; s.style.width = '0'; this.el.segs.appendChild(s); this.segs[k] = s;
       const c = document.createElement('div'); c.className = 'chip'; c.innerHTML = ICON[k](AFFLICTIONS[k].color); c.style.display = 'none'; this.el.chips.appendChild(c); this.chips[k] = c;
     }
-    this.last = {}; this.biomeShown = '';
+    this.last = {}; this.biomeShown = ''; this.prevAff = {}; this.shakeT = 0; this.ringP = $('ringp'); this.ring = $('ring');
   }
   _slot(parent, label) { const s = document.createElement('div'); s.className = 'slot'; s.innerHTML = '<b>' + label + '</b>'; parent.appendChild(s); return s; }
   progress(f, msg) { this.el.load.querySelector('.lb i').style.width = (f * 100) + '%'; if (msg) this.el.loadmsg.textContent = msg; }
@@ -54,8 +54,14 @@ export class Hud {
         chip.style.display = v > 0.6 ? 'grid' : 'none'; chip.style.left = (100 - right - v / 2) + '%';
       }
       right += v;
+      if (v - (this.prevAff[k] ?? v) > 2.5) { const ch = this.chips[k]; ch.classList.remove('pop'); void ch.offsetWidth; ch.classList.add('pop'); } // a fresh hit makes its icon jump
+      this.prevAff[k] = v;
     }
     this.extraBar.style.width = sv.reserve + '%';
+    // trying to sprint, jump or grab with nothing left shakes the bar, so you know why nothing happened
+    this.shakeT -= 1 / 60; const inp = g.input, k2 = inp.keys;
+    if (sv.exhausted && this.shakeT <= 0 && (k2.ShiftLeft && (k2.KeyW || k2.KeyA || k2.KeyS || k2.KeyD) || k2.Space || inp.buttons[0])) { this.shakeT = 0.9; for (const el of [$('bar'), $('xrow')]) { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); } }
+    const up = g.useProgress || 0; this.ring.classList.toggle('on', up > 0.01); if (up > 0.01) this.ringP.style.strokeDashoffset = 239 * (1 - Math.min(1, up));
     // slots
     for (let i = 0; i < 3; i++) this._setSlot(this.slotEls[i], inv.slots[i], i === inv.sel);
     this.bagEl.classList.toggle('off', !inv.backpack); const bc = inv.pack.filter(Boolean).length; if (this.last.bc !== bc + ':' + inv.backpack) { this.last.bc = bc + ':' + inv.backpack; this.bagCount.textContent = bc; this.bagEl.querySelector('.dia').style.display = inv.backpack ? 'grid' : 'none'; }

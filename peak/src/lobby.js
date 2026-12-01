@@ -11,7 +11,7 @@ const tex = (cv, rx = 1, ry = 1) => { const t = new THREE.CanvasTexture(cv); t.c
 const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; };
 const HALL = { x0: -18, x1: 18, z0: -14, z1: 14, h: 9 };
 
-function checkerTexture() { const [c, g] = canvas(256, 256); for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { g.fillStyle = (i + j) % 2 ? '#f6f1e3' : '#e4dcc8'; g.fillRect(i * 64, j * 64, 64, 64); } g.strokeStyle = '#c9bfa6'; g.lineWidth = 2; g.strokeRect(0, 0, 256, 256); return tex(c, 9, 7); }
+function checkerTexture() { const [c, g] = canvas(256, 256); for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { g.fillStyle = (i + j) % 2 ? '#f6f1e3' : '#e4dcc8'; g.fillRect(i * 64, j * 64, 64, 64); } g.strokeStyle = '#c9bfa6'; g.lineWidth = 2; g.strokeRect(0, 0, 256, 256); return tex(c, 5, 4); }
 function carpetTexture() { const [c, g] = canvas(256, 256); g.fillStyle = '#2d68ad'; g.fillRect(0, 0, 256, 256); g.strokeStyle = '#1f4f8c'; g.lineWidth = 6; for (const [x, y] of [[64, 64], [192, 64], [64, 192], [192, 192], [128, 128]]) for (let r = 14; r < 62; r += 14) { g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke(); } return tex(c, 2, 8); }
 function signTexture(text, { w = 512, h = 128, bg = '#2a2118', fg = '#f2e8c8', size = 54 } = {}) { const [c, g] = canvas(w, h); g.fillStyle = bg; g.beginPath(); g.roundRect(4, 4, w - 8, h - 8, 18); g.fill(); g.strokeStyle = '#b9a173'; g.lineWidth = 6; g.stroke(); g.fillStyle = fg; g.font = `700 ${size}px 'Fredoka Variable', sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, w / 2, h / 2 + 3); return tex(c); }
 
@@ -29,11 +29,16 @@ export class Lobby {
   _solid(x, z, w, d) { this.solids.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 }); }
   _build() {
     const s = this.scene, { x0, x1, z0, z1, h } = HALL, W = x1 - x0, D = z1 - z0;
-    s.add(new THREE.HemisphereLight(0xeaf4ff, 0xb9c4cf, 1.55)); const sun = new THREE.DirectionalLight(0xfff3dc, 1.6); sun.position.set(-12, 22, 8); s.add(sun);
+    s.add(new THREE.HemisphereLight(0xf2f8ff, 0xd8dde4, 1.9)); const sun = new THREE.DirectionalLight(0xfff3dc, 1.6); sun.position.set(-12, 22, 8); s.add(sun);
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), mat(0xffffff, { map: checkerTexture() })); floor.rotation.x = -Math.PI / 2; s.add(floor);
     const carpet = new THREE.Mesh(new THREE.PlaneGeometry(13, D - 2), mat(0xffffff, { map: carpetTexture() })); carpet.rotation.x = -Math.PI / 2; carpet.position.set(-10, 0.012, 0); s.add(carpet);
     const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D), mat(0xf4f1ea)); ceil.rotation.x = Math.PI / 2; ceil.position.y = h; s.add(ceil);
-    for (let i = 0; i < 5; i++) { const sky = new THREE.Mesh(new THREE.PlaneGeometry(4.4, D - 3), basic(0xcdeaf6)); sky.rotation.x = Math.PI / 2; sky.position.set(x0 + 4 + i * 7.2, h - 0.02, 0); s.add(sky); const beam = box(0.5, 0.5, D, mat(0xf0ece0)); beam.position.set(x0 + 1.4 + i * 7.2, h - 0.3, 0); s.add(beam); }
+    // glass roof held up by white steel trusses (main beams across the hall, diagonal braces between them)
+    const glassRoof = new THREE.Mesh(new THREE.PlaneGeometry(W - 2, D - 2), basic(0xcfeaf6)); glassRoof.rotation.x = Math.PI / 2; glassRoof.position.y = h - 0.03; s.add(glassRoof);
+    const steel = basic(0xf7f6f2), steelShade = mat(0xe9e7e0);
+    for (let i = 0; i <= 6; i++) { const x = x0 + 1 + i * (W - 2) / 6; const beam = box(0.35, 0.55, D, steelShade); beam.position.set(x, h - 0.35, 0); s.add(beam);
+      if (i < 6) for (let k = 0; k < 6; k++) { const z = z0 + 2 + k * (D - 4) / 6, dx = (W - 2) / 6, len = Math.hypot(dx, (D - 4) / 6); const br = box(0.16, 0.16, len, steel); br.position.set(x + dx / 2, h - 0.5, z + (D - 4) / 12); br.rotation.y = Math.atan2(dx, (D - 4) / 6) * (k % 2 ? 1 : -1); s.add(br); } }
+    for (let k = 0; k <= 4; k++) { const z = z0 + 1 + k * (D - 2) / 4; const purlin = box(W, 0.3, 0.3, steelShade); purlin.position.set(0, h - 0.45, z); s.add(purlin); }
     // walls: cream above a blue band; the left wall is mostly window
     const wallM = mat(0xefe9d9), bandM = mat(0x2f62a6);
     const back = box(W, h, 0.4, wallM); back.position.set(0, h / 2, z0); s.add(back); const bandB = box(W, 1.1, 0.5, bandM); bandB.position.set(0, 0.55, z0 + 0.05); s.add(bandB);
@@ -47,7 +52,7 @@ export class Lobby {
     for (const [x, z, r] of [[-12, -12, 0], [-8, 12, 0], [13, 12, 0], [13, -3, 1.57]]) { const b = new THREE.Group(); const seat = box(3.2, 0.25, 0.9, mat(0x2f62a6)); seat.position.y = 0.55; const back2 = box(3.2, 0.7, 0.18, mat(0x2a5594)); back2.position.set(0, 0.95, 0.4); b.add(seat, back2); for (const lx of [-1.4, 1.4]) { const leg = box(0.12, 0.55, 0.7, mat(0x333b46)); leg.position.set(lx, 0.27, 0); b.add(leg); } b.position.set(x, 0, z); b.rotation.y = r; s.add(b); this._solid(x, z, r ? 1.2 : 3.3, r ? 3.3 : 1.2); }
     const palm = (x, z) => { const g = new THREE.Group(), pot = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.65, 0.7, 10), mat(0x2f62a6)); pot.position.y = 0.35; g.add(pot); const soil = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.72, 0.08, 10), mat(0x4a3a2a)); soil.position.y = 0.72; g.add(soil);
       const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.17, 3.2, 8), mat(0x6b4a32)); tr.position.y = 2.3; tr.rotation.z = 0.08; g.add(tr);
-      for (let i = 0; i < 8; i++) { const f = new THREE.Mesh(new THREE.ConeGeometry(0.34, 2.6, 4), mat(i % 2 ? 0x2f8f4a : 0x3fa856)); f.position.set(0.12, 3.8, 0); f.rotation.set(Math.cos(i * 0.785) * 1.15, i * 0.785, -Math.sin(i * 0.785) * 1.15); g.add(f); } g.position.set(x, 0, z); s.add(g); this._solid(x, z, 1.7, 1.7); };
+      for (let i = 0; i < 13; i++) { const a = i * 0.483, up = i % 3 === 0 ? 0.7 : 1.2; const f = new THREE.Mesh(new THREE.SphereGeometry(0.5, 8, 5), mat(i % 2 ? 0x2a8a4a : 0x3aa858)); f.scale.set(0.42, 0.08, 1.6); f.position.set(0.12 + Math.cos(a) * 0.9, 3.75 - (up - 0.7) * 0.4, Math.sin(a) * 0.9); f.rotation.set(0, -a + Math.PI / 2, 0); f.rotateX(-up * 0.45); g.add(f); } g.position.set(x, 0, z); s.add(g); this._solid(x, z, 1.7, 1.7); };
     palm(-16.2, -12); palm(-16.2, 12); palm(16, -12); palm(16, 6);
     // hanging signs and boards
     // Hanging signs: the top sign hangs from the ceiling; signs stacked under it hang from the sign above (short rods), so no rod crosses a sign.

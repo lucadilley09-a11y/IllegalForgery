@@ -60,7 +60,7 @@ export class Hands {
       const H = _H.set(0, 0, 0), pole = _P.set(side * 0.6, -1, 0.1).transformDirection(cam.matrixWorld);
       if (climbing || roping) {
         const up = P.climbUp, rt = P.climbRight, ch = P.chest;
-        if (roping) { const r = P.rope; if (r) { const y = ch.y; if (!arm.has || arm.flight >= 1 && ((arm.anchor.y - S.y) < 0.05 || (arm.anchor.y - S.y) > 0.95)) this._reach(arm, new THREE.Vector3(r.x + 0.02 * side, Math.min(r.top - 0.1, y + 0.55 + i * 0.35 + 0.25), r.z)); } }
+        if (roping) { const r = P.rope; if (r) { const f = Math.max(0.2, P.ropeI - (0.55 + i * 0.4) / r.seg), tgt = W.ropePoint(r, f, new THREE.Vector3()); if (!arm.has || arm.flight >= 1 && arm.anchor.distanceTo(tgt) > 0.35) this._reach(arm, tgt); else if (arm.flight >= 1) arm.anchor.lerp(tgt, 0.5); } }
         else this._climbHands(arm, i, S, P, W, ch, up, rt, F, game);
         arm.flight = Math.min(1, arm.flight + dt / 0.17);
         const k = arm.flight, ease = k * k * (3 - 2 * k);

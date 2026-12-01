@@ -13,7 +13,7 @@ const col = (hex) => new THREE.Color().setRGB(((hex >> 16) & 255) / 255, ((hex >
 // ---- template building ---------------------------------------------------------------------------------------------
 class Tpl {
   constructor() { this.pos = []; this.col = []; this.sway = []; this.nrm = []; }
-  add(geo, color, { x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1, sway = 0, jitter = 0, seed = 1, shade = 0.18 } = {}) {
+  add(geo, color, { x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1, sway = 0, jitter = 0, seed = 1, shade = 0.18, moss = 0, mossColor = null } = {}) {
     let g = geo.index ? geo.toNonIndexed() : geo.clone(); if (!g.attributes.normal) g.computeVertexNormals();
     E.set(rx, ry, rz); Q.setFromEuler(E); M4.compose(V.set(x, y, z), Q, S.set(sx, sy, sz)); g.applyMatrix4(M4);
     const p = g.attributes.position, nm = g.attributes.normal, rnd = mulberry32(seed * 7919 + 3); jitter *= 0.45;
@@ -24,7 +24,8 @@ class Tpl {
       for (let k = 0; k < 3; k++) {
         const idx = i + k, y = p.getY(idx), f = (y - minY) / Math.max(0.001, maxY - minY);
         const v = s * (1 - shade + shade * 2 * f * 0.5 + shade * 0.5);
-        this.pos.push(p.getX(idx), y, p.getZ(idx)); this.col.push(c.r * v, c.g * v, c.b * v); this.sway.push(sway * (0.4 + 0.6 * f)); this.nrm.push(nm.getX(idx), nm.getY(idx), nm.getZ(idx));
+        const mk = moss ? Math.min(1, Math.max(0, (nm.getY(idx) - 0.45) / 0.3)) * moss : 0, mc = mossColor || c; // moss (or snow) settles on the tops
+        this.pos.push(p.getX(idx), y, p.getZ(idx)); this.col.push(c.r * v * (1 - mk) + mc.r * mk * (0.9 + 0.1 * v), c.g * v * (1 - mk) + mc.g * mk * (0.9 + 0.1 * v), c.b * v * (1 - mk) + mc.b * mk * (0.9 + 0.1 * v)); this.sway.push(sway * (0.4 + 0.6 * f)); this.nrm.push(nm.getX(idx), nm.getY(idx), nm.getZ(idx));
       }
     }
     return this;
@@ -85,6 +86,21 @@ function build() {
     t.add(lump(cyl(0.9, 0.3, H * 0.6, 5), 0.3, v + 8), C.clone().multiplyScalar(0.85), { x: 1.3, z: 0.4, jitter: 0.25, seed: v + 2, shade: 0.25 });
     T['spire_' + id + v] = { tpl: t.done(), coll: { type: 'cyl', r: 1.0 + v * 0.25, h: H } };
   }
+  // boulder stacks: big rounded stones piled into climbable towers, moss or snow on top (the shapes in the reference shots)
+  const STACK = { shore: [0x707b74, 0x5b6660, 0x6a9a42, 0.42], canopy: [0x5e6f66, 0x48584f, 0x4a9a4a, 0.62], frost: [0x6a7a8c, 0x52627a, 0xeef4fa, 0.9], ember: [0x5a3d34, 0x33251f, 0x3a2a26, 0], crown: [0x857f94, 0x635d75, 0xdcd6e6, 0.35] };
+  for (const [id, [a, b, mc, ma]] of Object.entries(STACK)) for (let v = 0; v < 3; v++) {
+    const t = new Tpl(), rnd = mulberry32(v * 97 + id.length * 13), parts = [], C1 = col(a), C2 = col(b), M = col(mc);
+    const put = (r, x, y, z, sy) => { parts.push({ r, x, y, z }); t.add(lump(ico(r, 1), 0.32, (rnd() * 1e5) | 0), rnd() < 0.5 ? C1 : C2, { x, y, z, sy, ry: rnd() * 6, jitter: 0.2, seed: parts.length + v, shade: 0.3, moss: ma, mossColor: M }); };
+    put(3.0 + rnd() * 0.6, 0, 1.5, 0, 0.78);
+    const n = 3 + ((rnd() * 2) | 0); for (let i = 0; i < n; i++) { const a2 = i / n * 6.283 + rnd(), d = 2.3 + rnd() * 0.9; put(1.6 + rnd() * 1.0, Math.cos(a2) * d, 0.9 + rnd() * 0.8, Math.sin(a2) * d, 0.85); }
+    for (let i = 0; i < 2; i++) put(1.6 + rnd() * 0.7, (rnd() - 0.5) * 2.2, 3.6 + i * 1.4, (rnd() - 0.5) * 2.2, 0.85);
+    put(1.2 + rnd() * 0.4, (rnd() - 0.5) * 1.2, 5.9, (rnd() - 0.5) * 1.2, 0.8);
+    T['stack_' + id + v] = { tpl: t.done(), colls: parts.map((q) => ({ r: q.r * 0.86, x: q.x, y: q.y, z: q.z })), rad: 4.2 };
+  }
+  // tall grass: dry gold on the shore, green in the forest
+  for (const [nm, c1, c2] of [['tuftDry', 0xcaa35a, 0xa9853f], ['tuftGreen', 0x6aa846, 0x4f8a36]]) { const t = new Tpl(); for (let i = 0; i < 11; i++) { const a = i * 0.57; t.add(cone(0.045, 0.9 + (i % 4) * 0.22, 3), col(i % 2 ? c1 : c2), { x: Math.cos(a) * 0.12, z: Math.sin(a) * 0.12, rx: Math.sin(a) * 0.3, rz: -Math.cos(a) * 0.3, sway: 1.3, seed: i }); } T[nm] = { tpl: t.done() }; }
+  // broad-leaf jungle plant
+  { const t = new Tpl(); for (let i = 0; i < 6; i++) { const a = i * 1.047 + 0.3; t.add(new THREE.SphereGeometry(0.5, 10, 6), col(i % 2 ? 0x3f9a4a : 0x2f7f3c), { x: Math.cos(a) * 0.55, y: 0.45 + (i % 2) * 0.15, z: Math.sin(a) * 0.55, sx: 1.5, sy: 0.07, sz: 0.55, ry: -a, rz: 0.35, sway: 1, seed: i, shade: 0.3 }); } t.add(cyl(0.05, 0.04, 0.5, 5), col(0x3a6a2e), {}); T.bigleaf = { tpl: t.done() }; }
   // small plants
   { const t = new Tpl(); for (let i = 0; i < 4; i++) t.add(cone(0.12, 0.8, 3), i % 2 ? LEAF : PALM, { x: (i - 1.5) * 0.12, rx: (i - 1.5) * 0.25, rz: (i % 2 - 0.5) * 0.5, sway: 1, seed: i }); T.grass = { tpl: t.done() }; }
   { const t = new Tpl(); for (let i = 0; i < 6; i++) { const a = i * 1.05; t.add(cone(0.22, 1.7, 3), i % 2 ? LEAF2 : LEAF, { rx: Math.cos(a) * 1.0, rz: -Math.sin(a) * 1.0, ry: a, sway: 1, seed: i }); } T.fern = { tpl: t.done() }; }
@@ -98,14 +114,14 @@ function build() {
 build();
 
 const TABLES = {
-  shore: [['palm0', 3], ['palm1', 3], ['palm2', 2], ['rock_shore0', 3], ['rock_shore1', 2], ['rock_shore2', 1], ['driftwood', 2], ['grass', 5], ['bush', 2]],
-  canopy: [['jungle0', 6], ['jungle1', 5], ['jungle2', 3], ['fern', 8], ['bush', 4], ['grass', 3], ['thorn', 3], ['rock_canopy0', 2], ['rock_canopy1', 2], ['rock_canopy2', 1]],
-  frost: [['pine0', 6], ['pine1', 5], ['pine2', 3], ['rock_frost0', 4], ['rock_frost1', 3], ['rock_frost2', 2], ['ice', 3]],
-  ember: [['dead0', 4], ['dead1', 3], ['rock_ember0', 5], ['rock_ember1', 4], ['rock_ember2', 3], ['spire_ember0', 3], ['spire_ember1', 2]],
-  crown: [['rock_crown0', 4], ['rock_crown1', 3], ['rock_crown2', 2], ['spire_crown0', 3], ['spire_crown1', 2]],
+  shore: [['palm0', 3], ['palm1', 3], ['palm2', 2], ['stack_shore0', 2], ['stack_shore1', 2], ['stack_shore2', 1], ['rock_shore0', 2], ['rock_shore1', 2], ['driftwood', 2], ['tuftDry', 12], ['grass', 3], ['bush', 2]],
+  canopy: [['jungle0', 6], ['jungle1', 5], ['jungle2', 3], ['bigleaf', 7], ['fern', 6], ['bush', 3], ['tuftGreen', 6], ['thorn', 3], ['stack_canopy0', 2], ['stack_canopy1', 1], ['rock_canopy1', 2]],
+  frost: [['pine0', 6], ['pine1', 5], ['pine2', 3], ['stack_frost0', 2], ['stack_frost1', 2], ['rock_frost0', 3], ['rock_frost1', 2], ['ice', 3]],
+  ember: [['dead0', 4], ['dead1', 3], ['stack_ember0', 3], ['stack_ember1', 2], ['stack_ember2', 2], ['rock_ember0', 4], ['rock_ember1', 3], ['spire_ember0', 2]],
+  crown: [['stack_crown0', 3], ['stack_crown1', 2], ['stack_crown2', 2], ['rock_crown0', 3], ['rock_crown1', 2], ['spire_crown0', 2], ['tuftDry', 3]],
 };
-const SMALL = new Set(['grass', 'fern', 'bush', 'thorn', 'driftwood', 'ice']);
-const DENSITY = { shore: 22, canopy: 70, frost: 44, ember: 30, crown: 16 };
+const SMALL = new Set(['grass', 'fern', 'bush', 'thorn', 'driftwood', 'ice', 'tuftDry', 'tuftGreen', 'bigleaf']);
+const DENSITY = { shore: 40, canopy: 80, frost: 44, ember: 32, crown: 22 };
 const MATERIAL_TINT = { frost: 1 };
 
 let _detail = null;
@@ -152,7 +168,8 @@ export class Props {
         const t = tOfZ(z0 + CHUNK / 2), bi = biomeIndex(t), id = BIOMES[bi].id, table = TABLES[id];
         const tot = table.reduce((s, e) => s + e[1], 0), placed = [];
         const dens = DENSITY[id] * (0.6 + 0.8 * rnd());
-        const reg = (name, x, y, z, sc) => { // collider record for a prop, registered immediately
+        const reg = (name, x, y, z, sc, rot = 0) => { // collider record for a prop, registered immediately
+          if (T[name].colls) { const cs = Math.cos(rot), sn = Math.sin(rot); for (const k of T[name].colls) this.addCollider({ type: 'sph', x: x + (k.x * cs + k.z * sn) * sc, y: y + k.y * sc, z: z + (-k.x * sn + k.z * cs) * sc, r: k.r * sc, group: name + x }); return true; }
           const c = T[name].coll; if (!c) return null;
           const rec = c.type === 'cyl' ? { type: 'cyl', x, z, y0: y - 0.2, y1: y + c.h * sc, r: c.r * sc } : { type: 'sph', x, y: y + c.yo * sc, z, r: c.r * sc };
           if (T[name].hazard) { rec.hazard = T[name].hazard; this.hazards.push(rec); } this.addCollider(rec); return rec;
@@ -166,13 +183,13 @@ export class Props {
           const y = tr.heightAt(x, z); if (y < 0.7 && id === 'shore') continue;
           tr.normalAt(x, z, nrm);
           let r = rnd() * tot, name = table[0][0]; for (const [n, w] of table) { if ((r -= w) <= 0) { name = n; break; } }
-          const isRock = name.startsWith('rock') || name.startsWith('spire');
+          const isRock = name.startsWith('rock') || name.startsWith('spire') || name.startsWith('stack');
           if (nrm.y < (isRock ? 0.5 : 0.82)) continue;
           if (Math.abs(x) > 98 && !isRock) continue;
-          const sc = 0.8 + rnd() * 0.55, co = T[name].coll, rr = co ? co.r * sc : 0.4 * sc;
+          const sc = 0.8 + rnd() * 0.55, co = T[name].coll, rr = T[name].rad ? T[name].rad * sc : co ? co.r * sc : 0.4 * sc;
           if (!clear(x, z, rr)) continue;          // never grow into another tree or rock
           const q = { name, x, y: y - (isRock ? 0.15 : 0.05), z, rot: rnd() * 6.283, sc, tint: 0.88 + rnd() * 0.22 };
-          placed.push(q); reg(name, q.x, q.y, q.z, q.sc); q.reg = true;
+          placed.push(q); reg(name, q.x, q.y, q.z, q.sc, q.rot); q.reg = true;
         }
         // rock outcrops studding the steep faces: they break up the cliff silhouette and give the hands something to hold
         const rid = 'rock_' + id, outs = id === 'shore' ? 3 : 14 + ((rnd() * 8) | 0);

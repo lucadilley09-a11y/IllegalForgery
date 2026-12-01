@@ -73,15 +73,15 @@ export function renderIcons(size = 96) {
 
 export class Inventory {
   constructor() { this.slots = [null, null, null]; this.pack = [null, null, null, null]; this.backpack = false; this.sel = 0; }
-  held() { return this.slots[this.sel] || null; }
-  select(i) { this.sel = i; }
+  held() { return this.sel >= 0 ? this.slots[this.sel] || null : null; }
+  select(i) { this.sel = this.sel === i ? -1 : i; } // press the same number again to put the item away
   add(inst) {
     for (let i = 0; i < 3; i++) if (!this.slots[i]) { this.slots[i] = inst; if (this.sel < 0 || !this.slots[this.sel]) this.sel = i; return true; }
     if (this.backpack) for (let i = 0; i < 4; i++) if (!this.pack[i]) { this.pack[i] = inst; return true; }
     return false;
   }
-  removeHeld() { const h = this.slots[this.sel]; this.slots[this.sel] = null; return h; }
-  swapWithPack(i) { if (!this.backpack) return; const t = this.slots[this.sel]; this.slots[this.sel] = this.pack[i]; this.pack[i] = t; }
+  removeHeld() { if (this.sel < 0) return null; const h = this.slots[this.sel]; this.slots[this.sel] = null; return h; }
+  swapWithPack(i) { if (!this.backpack || this.sel < 0) return; const t = this.slots[this.sel]; this.slots[this.sel] = this.pack[i]; this.pack[i] = t; }
   swapSlots(a, b) { const t = this.slots[a]; this.slots[a] = this.slots[b]; this.slots[b] = t; }
   weight() { let w = this.backpack ? 1 : 0; for (const s of [...this.slots, ...this.pack]) if (s) w += ITEMS[s.id].weight * (s.id === 'warmstone' ? 1 : 1); return w; }
 }
