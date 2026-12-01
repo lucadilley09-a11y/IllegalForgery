@@ -1,6 +1,7 @@
 // PEAK AI, step 0: a baseplate, a tower to climb later, and a first-person body to walk and jump with.
 import '@fontsource-variable/nunito';
 import * as THREE from 'three';
+import { buildScout, makeLimb, poseScout } from './scout.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const canvas = document.getElementById('c');
@@ -12,6 +13,20 @@ scene.fog = new THREE.Fog(0xa9c4d4, 50, 170);
 const cam = new THREE.PerspectiveCamera(75, 1, 0.1, 300);
 scene.add(new THREE.HemisphereLight(0xdfe8ee, 0x6d6a66, 1.15));
 const sun = new THREE.DirectionalLight(0xffe6c0, 1.9); sun.position.set(-26, 50, 34); scene.add(sun);
+
+// First-person hands live in their own scene, drawn over the world so they never sink into the wall.
+const handScene = new THREE.Scene();
+handScene.add(new THREE.HemisphereLight(0xe8eef2, 0x77705a, 1.4));
+const handKey = new THREE.DirectionalLight(0xffe6c0, 1.6); handKey.position.set(-1, 2, 1); handScene.add(handKey);
+const handCam = new THREE.PerspectiveCamera(52, 1, 0.05, 10);
+const SCOUT = 0xe3b23c;
+const hands = [makeLimb(SCOUT, 0.05, 0.085), makeLimb(SCOUT, 0.05, 0.085)];
+hands.forEach((h) => handScene.add(h.group));
+renderer.autoClear = false;
+
+// A second scout beside you copies what you do, so the full body and its animations can be judged.
+const buddy = buildScout(0xd9674a);
+scene.add(buddy);
 
 const lam = (c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
 const solids = []; // axis-aligned boxes the player collides with: { min, max }
@@ -81,7 +96,15 @@ const me = { p: new THREE.Vector3(0, 0, 6), v: new THREE.Vector3(), yaw: 0, pitc
 const keys = {};
 let grab = false;
 const st = { cur: 100, max: 100, fallFrom: 0 };
-const fill = document.getElementById('fill'), lost = document.getElementById('lost'), num = document.getElementById('num');
+const anim = { t: 0, gait: 0, climb: 0, mode: 'idle', reach: 0, bob: 0 };
+const fill = document.getElementById('fill'), lost = document.getElementById('lost');
+const badgeBox = document.querySelector('.badges');
+const injuryBadge = document.createElement('span'); injuryBadge.className = 'badge'; injuryBadge.textContent = '+'; badgeBox.appendChild(injuryBadge);
+const slots = [...document.querySelectorAll('.slot')], slotName = document.getElementById('slotname');
+let slotSel = -1;
+const NAMES = ['', '', '', 'Backpack'];
+function pickSlot(i) { slotSel = slotSel === i ? -1 : i; slots.forEach((el, k) => el.classList.toggle('sel', k === slotSel)); slotName.textContent = slotSel >= 0 ? NAMES[slotSel] : ''; }
+addEventListener('keydown', (e) => { if (e.code >= 'Digit1' && e.code <= 'Digit4') pickSlot(+e.code.slice(5) - 1); });
 const cross = document.getElementById('cross'), intro = document.getElementById('intro');
 document.addEventListener('pointerlockchange', () => { intro.hidden = document.pointerLockElement === canvas; });
 addEventListener('mousedown', (e) => { if (e.button === 0 && document.pointerLockElement === canvas) grab = true; });
@@ -157,14 +180,44 @@ function frame(now) {
     st.cur = Math.min(st.max, st.cur + 25 * dt);
   } else if (!wall && me.p.y > st.fallFrom) st.fallFrom = me.p.y;
   st.cur = Math.max(0, Math.min(st.cur, st.max));
-  fill.style.width = st.cur + '%'; lost.style.width = (100 - st.max) + '%'; num.textContent = Math.round(st.cur);
+  fill.style.width = st.cur + '%'; lost.style.width = (100 - st.max) + '%';
+  injuryBadge.style.right = ((100 - st.max) / 2) + '%'; injuryBadge.style.opacity = st.max < 100 ? 1 : 0;
   cross.classList.toggle('on', !!wall);
   if (me.p.y < -30) { me.p.set(0, 0, 6); st.max = 100; st.cur = 100; }
   cam.position.set(me.p.x, me.p.y + 1.55, me.p.z);
   cam.rotation.set(me.pitch, me.yaw, 0, 'YXZ');
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (canvas.width !== Math.floor(w * renderer.getPixelRatio())) { renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+  // ---- animation state ----
+  anim.t += dt;
+  const moving = !wall && (f || s) && me.ground;
+  const hanging = !!wall;
+  const falling = !wall && !me.ground && me.v.y < -3;
+  anim.mode = hanging ? 'climb' : falling ? 'fall' : moving ? 'walk' : 'idle';
+  if (moving) anim.gait += dt * (keys.ShiftLeft ? 11 : 8);
+  if (hanging && (keys.KeyW || keys.KeyS || keys.KeyA || keys.KeyD)) anim.climb += dt * 5 * (keys.KeyS ? -1 : 1);
+  anim.reach += ((wantGrab && st.cur > 0 ? 1 : 0) - anim.reach) * Math.min(1, dt * 14); // hands lift toward the surface
+  const A = new THREE.Vector3(), B = new THREE.Vector3();
+  for (let i = 0; i < 2; i++) {
+    const side = i ? 1 : -1;
+    const ph = anim.climb + (i ? Math.PI : 0), sw = anim.gait + (i ? Math.PI : 0);
+    // resting: hands low and out front, swinging with the stride
+    let hx = side * 0.2, hy = -0.27 + Math.abs(Math.cos(anim.gait)) * 0.02 * (moving ? 1 : 0) + Math.sin(anim.t * 1.8 + i) * 0.008, hz = -0.7 - (moving ? Math.sin(sw) * 0.1 : 0);
+    // reaching/climbing: hands up and forward against the wall, alternating
+    const cx = side * 0.17, cy = 0.0 + Math.sin(ph) * 0.1 * (hanging ? 1 : 0), cz = -0.8 + (hanging ? Math.cos(ph) * 0.03 : 0);
+    hx += (cx - hx) * anim.reach; hy += (cy - hy) * anim.reach; hz += (cz - hz) * anim.reach;
+    if (falling) { hx = side * 0.5; hy = 0.22 + Math.sin(anim.t * 14 + i * 2) * 0.05; hz = -0.5; }
+    A.set(side * 0.2, -0.46, -0.1); B.set(hx, hy, hz);
+    hands[i].set(A, B);
+  }
+  handCam.aspect = cam.aspect; handCam.updateProjectionMatrix();
+  handCam.position.set(0, 0, 0); handCam.rotation.set(0, 0, 0);
+  buddy.position.set(me.p.x - 1.6, me.p.y, me.p.z + (hanging ? 0 : 0.0)); buddy.rotation.y = me.yaw;
+  poseScout(buddy, anim.mode, anim.t, anim.mode === 'climb' ? anim.climb : anim.gait);
+  renderer.clear();
   renderer.render(scene, cam);
+  renderer.clearDepth();
+  renderer.render(handScene, handCam);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
