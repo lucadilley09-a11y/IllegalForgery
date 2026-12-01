@@ -2439,15 +2439,17 @@ function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
 
-  stepMe(dt);
-  stepStudy(dt, now);
-  stepAction(dt);
-  stepGuard(dt, now);
-  stepAi(dt, now);
-  stepCans();
-  stepCrowd(now);
-  updateRoundChip(now);
-  stepRemote(dt, now);
+  try { // one failing step must never stop the picture from being drawn
+    stepMe(dt);
+    stepStudy(dt, now);
+    stepAction(dt);
+    stepGuard(dt, now);
+    stepAi(dt, now);
+    stepCans();
+    stepCrowd(now);
+    updateRoundChip(now);
+    stepRemote(dt, now);
+  } catch (e) { noteProblem('frame: ' + (e && e.stack ? e.stack.split('\n').slice(0, 2).join(' | ') : e)); }
 
   sendClock += dt;
   if (sendClock >= 1 / 15) {
