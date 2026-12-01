@@ -1485,7 +1485,6 @@ function buildRoom() {
   scene.add(doorLight);
   warmLights.push(doorLight);
   for (let i = 0; i < 6; i++) pool('warm', VAN_X(i), VAN_Z - 4, 5, 5);
-  warmLights.push(yardLight);
   // low-poly trees past the fence
   const r2 = seededRandom(77);
   for (let i = 0; i < 16; i++) {
