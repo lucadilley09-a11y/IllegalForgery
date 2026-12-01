@@ -1,5 +1,6 @@
 // PEAK: the game loop. Everything else lives in its own module; this file only connects them.
 import '@fontsource-variable/nunito';
+import '@fontsource-variable/fredoka';
 import * as THREE from 'three';
 import { CFG } from './config.js';
 import { hashString, dailySeedName, clamp, lerp } from './rng.js';
@@ -103,13 +104,13 @@ class Game {
     const P = this.player, W = this.world, L = P.look(new THREE.Vector3()), eye = new THREE.Vector3(P.pos.x, P.pos.y + P.eyeH, P.pos.z), v = new THREE.Vector3();
     let best = null, bs = 1e9; const held = this.inv.held();
     const consider = (type, obj, x, y, z, maxD, text) => { v.set(x - eye.x, y - eye.y, z - eye.z); const d = v.length(); if (d > maxD) return; const dot = d > 0.01 ? v.dot(L) / d : 1; if (dot < 0.8 && d > 1.4) return; const s = d - dot * 1.5; if (s < bs) { bs = s; best = { type, obj, text }; } };
-    for (const it of W.items) consider('item', it, it.x, it.y + 0.15, it.z, 3.1, ['Pick up ', itemName(it.inst)]);
-    for (const c of W.crates) if (!c.opened) consider('crate', c, c.x, c.y, c.z, 3.1, ['Open ', 'luggage']);
+    for (const it of W.items) consider('item', it, it.x, it.y + 0.15, it.z, 3.1, ['pick up', itemName(it.inst)]);
+    for (const c of W.crates) if (!c.opened) consider('crate', c, c.x, c.y, c.z, 3.1, ['open', 'luggage']);
     for (const c of W.camps) {
       const d = Math.hypot(c.x - P.pos.x, c.z - P.pos.z); if (d > 5) continue;
-      if (!c.lit) consider('fire', c, c.x, c.y + 0.4, c.z, 5, ['Light ', 'the campfire']);
-      else if (held && ITEMS[held.id].cook) consider('cook', c, c.x, c.y + 0.5, c.z, 5, ['Cook ', itemName(held)]);
-      if (c.beacon && !c.beacon.lit) { const b = c.beacon.pos; if (held && held.id === 'flare') consider('beacon', c, b.x, b.y + 1.5, b.z, 5, ['Light ', 'the summit beacon']); else if (Math.hypot(b.x - P.pos.x, b.z - P.pos.z) < 6) consider('beaconHint', c, b.x, b.y + 1.5, b.z, 6, ['', 'The summit beacon needs a flare']); }
+      if (!c.lit) consider('fire', c, c.x, c.y + 0.4, c.z, 5, ['light', 'campfire']);
+      else if (held && ITEMS[held.id].cook) consider('cook', c, c.x, c.y + 0.5, c.z, 5, ['cook ' + itemName(held).toLowerCase(), 'campfire']);
+      if (c.beacon && !c.beacon.lit) { const b = c.beacon.pos; if (held && held.id === 'flare') consider('beacon', c, b.x, b.y + 1.5, b.z, 5, ['light the flare', 'summit beacon']); else if (Math.hypot(b.x - P.pos.x, b.z - P.pos.z) < 6) consider('beaconHint', c, b.x, b.y + 1.5, b.z, 6, ['', 'summit beacon: needs a flare']); }
     }
     return best;
   }
@@ -154,9 +155,9 @@ class Game {
     } else if (d.kind === 'pack') { this.inv.backpack = true; this.badges.award('pack'); this.hud.toast('Backpack on: four more slots (Z X C V)'); this.audio.pickup(); }
     if (consumed) this.inv.removeHeld();
   }
-  dropHeld() {
-    const h = this.inv.held(), P = this.player; if (!h) return; this.inv.removeHeld(); const L = P.look(new THREE.Vector3());
-    this.world.dropItem(h, P.pos.x + L.x * 0.9, P.pos.z + L.z * 0.9, false, { x: L.x * 3 + P.vel.x * 0.3, y: 2.2, z: L.z * 3 + P.vel.z * 0.3 }, P.pos.y + P.eyeH - 0.3); this.audio.drop();
+  dropHeld(throwIt = false) {
+    const h = this.inv.held(), P = this.player; if (!h) return; this.inv.removeHeld(); const L = P.look(new THREE.Vector3()), s = throwIt ? 9 : 3;
+    this.world.dropItem(h, P.pos.x + L.x * 0.9, P.pos.z + L.z * 0.9, false, { x: L.x * s + P.vel.x * 0.3, y: throwIt ? 3.5 + L.y * 5 : 2.2, z: L.z * s + P.vel.z * 0.3 }, P.pos.y + P.eyeH - 0.3); this.audio.drop();
   }
 
   // ---- per-frame --------------------------------------------------------------------------------------------------------
@@ -170,11 +171,12 @@ class Game {
     if (inp.select >= 0) this.inv.select(inp.select);
     if (inp.wheel) this.inv.select((this.inv.sel + (inp.wheel > 0 ? 1 : 2)) % 3);
     if (inp.pack >= 0 && this.inv.backpack) { this.inv.swapWithPack(inp.pack); this.audio.pickup(); }
-    if (inp.drop) this.dropHeld();
+    if (this.input.keys.KeyQ) { this.qT = (this.qT || 0) + dt; if (this.qT > 0.45 && !this.qDone && this.inv.held()) { this.dropHeld(true); this.qDone = true; } }
+    else { if (this.qT > 0 && this.qT <= 0.45 && !this.qDone) this.dropHeld(false); this.qT = 0; this.qDone = false; }
     if (P.mode !== 'down') this.useHeld(inp, dt);
     // pointing at things
     this.target = P.mode === 'down' ? null : this.findTarget();
-    const p = this.hud.el.prompt; if (this.target) { p.innerHTML = this.target.type === 'beaconHint' ? this.target.text[1] : '<kbd>E</kbd>' + this.target.text[0] + '<b>' + this.target.text[1] + '</b>'; p.classList.add('on'); } else p.classList.remove('on');
+    const p = this.hud.el.prompt; if (this.target) { const tt = this.target.text; p.innerHTML = this.target.type === 'beaconHint' ? `<div class="nm">${tt[1]}</div>` : `<div class="nm">${tt[1]}</div><div class="ac"><span class="key">E</span>${tt[0].trim()}</div>`; p.classList.add('on'); } else p.classList.remove('on');
     if (inp.interact && this.target) this.interact(this.target);
     // the player
     P.update(dt, inp, this);

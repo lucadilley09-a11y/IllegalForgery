@@ -4,21 +4,32 @@ import { AFFLICTIONS } from './survival.js';
 import { ITEMS, itemName } from './items.js';
 
 const $ = (id) => document.getElementById(id);
+const SVG = (path, color) => `<svg viewBox="0 0 24 24"><path d="${path}" fill="${color}" stroke="#18200f" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+const ICON = {
+  injury: (c) => SVG('M12 21 3.5 12.6A5.2 5.2 0 0 1 12 6.4a5.2 5.2 0 0 1 8.5 6.2z', c),
+  hunger: (c) => SVG('M12 5c3 0 6 2 6 6 0 5-3 9-6 9s-6-4-6-9c0-4 3-6 6-6zM12 5c0-2 1-3 3-3', c),
+  cold: (c) => SVG('M12 2v20M3.5 7l17 10M3.5 17l17-10', c).replace('fill="' + c + '"', 'fill="none" stroke="' + c + '"'),
+  hot: (c) => SVG('M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-4 3-7 1 1 2 2 3-5z', c),
+  poison: (c) => SVG('M12 2c4 6 7 9 7 13a7 7 0 0 1-14 0c0-4 3-7 7-13z', c),
+  drowsy: (c) => SVG('M5 5h9l-9 9h9M16 12h5l-5 5h5', c).replace('fill="' + c + '"', 'fill="none" stroke="' + c + '"'),
+  weight: (c) => SVG('M4 20 8 8h8l4 12zM9.5 8a2.5 2.5 0 0 1 5 0', c),
+};
+const MOUSE = (right) => `<svg viewBox="0 0 18 24"><rect x="2" y="2" width="14" height="20" rx="7" fill="none" stroke="#3a3426" stroke-width="2.2"/><path d="${right ? 'M9 2h0a7 7 0 0 1 7 7H9z' : 'M9 2a7 7 0 0 0-7 7h7z'}" fill="#3a3426"/></svg>`;
+const BACKPACK = '<svg viewBox="0 0 64 64"><path d="M20 16c0-6 5-10 12-10s12 4 12 10" fill="none" stroke="#18200f" stroke-width="5"/><rect x="12" y="14" width="40" height="44" rx="13" fill="#d9692e" stroke="#18200f" stroke-width="3.5"/><rect x="19" y="36" width="26" height="16" rx="6" fill="#b9501f" stroke="#18200f" stroke-width="3"/><path d="M12 28c-6 0-8 6-6 12M52 28c6 0 8 6 6 12" fill="none" stroke="#c9382c" stroke-width="5" stroke-linecap="round"/></svg>';
 
 export class Hud {
   constructor(icons) {
     this.icons = icons; this.el = {};
     for (const id of ['fill', 'segs', 'chips', 'extra', 'prog', 'biome', 'hint', 'altv', 'slots', 'slotname', 'slotdesc', 'pack', 'prompt', 'toasts', 'banner', 'cross', 'vigRed', 'vigCold', 'vigHot', 'vigPoison', 'vigDark', 'fade', 'stats', 'downscr', 'downtimer', 'winscr', 'winmsg', 'start', 'pause', 'load', 'loadmsg']) this.el[id] = $(id);
-    this.el.alt = $('alt'); this.altBar = this.el.alt.querySelector('.m i'); this.extraBar = this.el.extra.querySelector('i'); this.progBar = this.el.prog.querySelector('i');
+    this.el.alt = $('alt'); this.altBar = this.el.alt.querySelector('.m i'); this.extraBar = this.el.extra.querySelector('i'); this.acts = $('acts'); this.progBar = this.el.prog.querySelector('i');
     this.slotEls = [];
     for (let i = 0; i < 3; i++) this.slotEls.push(this._slot(this.el.slots, String(i + 1)));
-    this.bagEl = this._slot(this.el.slots, '4'); this.bagEl.classList.add('pack');
-    this.bagEl.innerHTML = '<svg viewBox="0 0 24 24" width="34" height="34" fill="#f1d9c8"><path d="M9 2h6l1 3h1a3 3 0 0 1 3 3v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a3 3 0 0 1 3-3h1zm-2 12v3h10v-3z"/></svg><b>4</b>';
-    this.packEls = []; for (const k of ['Z', 'X', 'C', 'V']) { const s = this._slot(this.el.pack, k); this.packEls.push(s); }
+    this.bagEl = document.createElement('div'); this.bagEl.className = 'slot pack off'; this.bagEl.innerHTML = BACKPACK + '<div class="dia"><span>0</span></div><b>4</b>'; this.el.slots.appendChild(this.bagEl);
+    this.bagCount = this.bagEl.querySelector('.dia span'); this.packEls = [];
     this.chips = {}; this.segs = {};
     for (const k in AFFLICTIONS) {
-      const s = document.createElement('div'); s.className = 'seg'; s.style.background = AFFLICTIONS[k].color; s.style.width = '0'; this.el.segs.appendChild(s); this.segs[k] = s;
-      const c = document.createElement('div'); c.className = 'chip'; c.style.background = AFFLICTIONS[k].color; c.textContent = AFFLICTIONS[k].icon; c.style.display = 'none'; this.el.chips.appendChild(c); this.chips[k] = c;
+      const s = document.createElement('div'); s.className = 'seg'; s.style.backgroundColor = AFFLICTIONS[k].color; s.style.width = '0'; this.el.segs.appendChild(s); this.segs[k] = s;
+      const c = document.createElement('div'); c.className = 'chip'; c.innerHTML = ICON[k](AFFLICTIONS[k].color); c.style.display = 'none'; this.el.chips.appendChild(c); this.chips[k] = c;
     }
     this.last = {}; this.biomeShown = '';
   }
@@ -44,14 +55,13 @@ export class Hud {
       }
       right += v;
     }
-    e.extra.classList.toggle('on', sv.reserve > 0.5); this.extraBar.style.width = sv.reserve + '%';
+    this.extraBar.style.width = sv.reserve + '%';
     // slots
     for (let i = 0; i < 3; i++) this._setSlot(this.slotEls[i], inv.slots[i], i === inv.sel);
-    this.bagEl.classList.toggle('off', !inv.backpack); this.bagEl.style.opacity = inv.backpack ? 1 : 0.35;
-    e.pack.classList.toggle('on', inv.backpack);
-    for (let i = 0; i < 4; i++) this._setSlot(this.packEls[i], inv.pack[i], false);
+    this.bagEl.classList.toggle('off', !inv.backpack); const bc = inv.pack.filter(Boolean).length; if (this.last.bc !== bc + ':' + inv.backpack) { this.last.bc = bc + ':' + inv.backpack; this.bagCount.textContent = bc; this.bagEl.querySelector('.dia').style.display = inv.backpack ? 'grid' : 'none'; }
     const h = inv.held(); const nm = h ? itemName(h) : '', ds = h ? ITEMS[h.id].desc : '';
-    if (nm !== this.last.nm) { e.slotname.textContent = nm; e.slotdesc.textContent = ds; this.last.nm = nm; }
+    if (nm !== this.last.nm) { e.slotname.textContent = nm; this.last.nm = nm; }
+    this._acts(g, h);
     // place
     const b = W.env.biome; if (b && b.name !== this.biomeShown) { if (this.biomeShown) this.banner(b.name, 'Stage ' + (W.env.index + 1) + ' of 5'); this.biomeShown = b.name; e.biome.textContent = b.name; }
     const alt = Math.max(0, Math.round(g.player.pos.y)); if (alt !== this.last.alt) { e.altv.textContent = alt + ' m'; this.last.alt = alt; this.altBar.style.width = Math.min(100, (g.player.pos.y / 330) * 100) + '%'; }
@@ -62,9 +72,22 @@ export class Hud {
     o('vigCold', Math.min(0.9, sv.aff.cold / 60)); o('vigHot', Math.min(0.8, sv.aff.hot / 60)); o('vigPoison', Math.min(0.7, sv.aff.poison / 50));
     const dark = g.player.mode === 'down' ? 0.85 : Math.min(0.7, Math.max(0, (sv.aff.injury - 30) / 100) + (sv.total > 85 ? 0.3 : 0)); o('vigDark', dark);
   }
+  // The buttons that do something right now, listed on the right edge.
+  _acts(g, h) {
+    const P = g.player, key = (g.heldKind() || '') + '|' + !!h + '|' + P.mode + '|' + (g.survival.aff.injury > 1) + '|' + (g.survival.aff.poison > 1);
+    if (key === this.last.acts) return; this.last.acts = key;
+    const rows = []; const k = g.heldKind(), sv = g.survival;
+    if (h) {
+      const use = { food: 'eat', drink: 'drink', rope: 'fix rope', piton: 'set piton', flare: 'light flare', pack: 'wear' }[k] || (k === 'heal' ? (ITEMS[h.id].cold ? 'warm up' : ITEMS[h.id].curePoison && !ITEMS[h.id].injury ? 'cure poison' : 'heal injuries') : '');
+      if (use) rows.push(`<div class="act">${use}<span class="key">${MOUSE(true)}</span></div>`);
+      rows.push('<div class="act">drop<span class="key">Q</span></div>', '<div class="act"><div>throw<small>hold</small></div><span class="key">Q</span></div>');
+    }
+    if (P.mode === 'climb') rows.push('<div class="act">lunge<span class="key">Space</span></div>');
+    this.acts.innerHTML = rows.join('');
+  }
   _setSlot(el, inst, sel) {
-    const id = inst ? inst.id + ':' + inst.cooked + ':' + inst.uses : '';
-    if (el._id !== id) { el._id = id; el.querySelectorAll('img,em').forEach((n) => n.remove()); if (inst) { const im = document.createElement('img'); im.src = this.icons[inst.id] || ''; if (inst.cooked) im.style.filter = 'sepia(' + Math.min(1, inst.cooked * 0.5) + ') brightness(' + (1 - inst.cooked * 0.18) + ')'; el.prepend(im); if (ITEMS[inst.id].uses > 1) { const em = document.createElement('em'); em.textContent = inst.uses; el.appendChild(em); } } }
+    const id = inst ? inst.id + ':' + inst.cooked + ':' + inst.uses + ':' + sel : '';
+    if (el._id !== id) { el._id = id; el.querySelectorAll('img,em,.use,.nm').forEach((n) => n.remove()); if (inst && sel) { const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = itemName(inst); el.appendChild(nm); } if (inst) { const im = document.createElement('img'); im.src = this.icons[inst.id] || ''; if (inst.cooked) im.style.filter = 'sepia(' + Math.min(1, inst.cooked * 0.5) + ') brightness(' + (1 - inst.cooked * 0.18) + ')'; el.prepend(im); if (ITEMS[inst.id].uses > 1) { const us = document.createElement('div'); us.className = 'use'; us.style.width = (inst.uses / ITEMS[inst.id].uses * 90) + '%'; el.appendChild(us); } } }
     el.classList.toggle('sel', sel);
   }
 }

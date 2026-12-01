@@ -11,15 +11,15 @@ const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(),
 class Arm {
   constructor(side, scene, skin, sleeve) {
     this.side = side; this.group = new THREE.Group();
-    const seg = (m) => { const h = new THREE.Group(), s = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 1, 5, 10), m); s.rotation.x = Math.PI / 2; h.add(s); h.userData.s = s; return h; };
+    const seg = (m) => { const h = new THREE.Group(), s = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 1, 6, 14), m); s.rotation.x = Math.PI / 2; h.add(s); h.userData.s = s; return h; };
     this.up = seg(mat(sleeve)); this.fore = seg(mat(sleeve));
-    this.hand = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 9), mat(skin)); this.hand.scale.set(1, 0.85, 1.15);
-    const th = new THREE.Mesh(new THREE.SphereGeometry(0.034, 8, 6), mat(skin)); th.position.set(side * -0.06, -0.01, -0.03); this.hand.add(th);
-    this.joint = new THREE.Mesh(new THREE.SphereGeometry(0.056, 8, 6), mat(sleeve));
+    this.hand = new THREE.Mesh(new THREE.SphereGeometry(0.115, 14, 10), mat(skin)); this.hand.scale.set(1, 0.85, 1.1);
+    const th = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), mat(skin)); th.position.set(side * -0.09, -0.01, -0.04); this.hand.add(th);
+    this.joint = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), mat(sleeve));
     this.group.add(this.up, this.fore, this.hand, this.joint); scene.add(this.group);
     this.pos = new THREE.Vector3(); this.anchor = null; this.from = new THREE.Vector3(); this.flight = 1; this.has = false;
   }
-  put(h, p, q) { const len = Math.max(0.02, p.distanceTo(q)); h.position.copy(p).lerp(q, 0.5); h.quaternion.setFromUnitVectors(Z, d.copy(q).sub(p).normalize()); h.userData.s.scale.set(1, len / 1.104, 1); }
+  put(h, p, q) { const len = Math.max(0.02, p.distanceTo(q)); h.position.copy(p).lerp(q, 0.5); h.quaternion.setFromUnitVectors(Z, d.copy(q).sub(p).normalize()); h.userData.s.scale.set(1, len / 1.2, 1); }
   // Two-bone IK: shoulder S to hand H, elbow bent toward the pole direction.
   solve(S, H, pole) {
     const L1 = 0.33, L2 = 0.33; a.copy(H).sub(S); let dist = a.length(); dist = clamp(dist, 0.08, L1 + L2 - 0.005); a.normalize();
@@ -34,7 +34,7 @@ export class Hands {
   constructor(scene, world) {
     this.scene = scene; this.world = world; this.t = 0; this.item = null; this.itemId = ''; this.itemCooked = -1; this.useP = 0; this.swing = 0; this.raise = 0; this.reachT = 0;
     this.hemi = new THREE.HemisphereLight(0xe8eef2, 0x77705a, 1.5); this.key = new THREE.DirectionalLight(0xfff0d0, 1.8); this.key.position.set(-1, 2, 1.5); scene.add(this.hemi, this.key);
-    const SKIN = 0xe3b23c, SLEEVE = 0x3b7f8c;
+    const SKIN = 0xe9682b, SLEEVE = 0xe9682b; // thick orange arms, like the reference
     this.arms = [new Arm(-1, scene, SKIN, SLEEVE), new Arm(1, scene, SKIN, SLEEVE)];
     this.heldGroup = new THREE.Group(); scene.add(this.heldGroup);
     this.nr = {};
@@ -43,7 +43,7 @@ export class Hands {
     const id = inst ? inst.id : '', ck = inst ? inst.cooked : -1;
     if (id === this.itemId && ck === this.itemCooked) return;
     this.itemId = id; this.itemCooked = ck; this.heldGroup.clear();
-    if (inst) { const m = buildItemModel(inst.id, inst.cooked); m.scale.setScalar(1.15); this.heldGroup.add(m); }
+    if (inst) { const m = buildItemModel(inst.id, inst.cooked); m.scale.setScalar(0.85); this.heldGroup.add(m); }
   }
   local(cam, x, y, z, out) { return out.set(x, y, z).applyMatrix4(cam.matrixWorld); }
   update(dt, game) {

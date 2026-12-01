@@ -12,8 +12,10 @@
     canvas { display:block; width:100%; height:100%; }
     body.menu #hud, body.menu #slots, body.menu #alt, body.menu #cross { display:none; }
     .shadowtext { text-shadow: 0 2px 0 #1d2318, 0 0 8px #1d2318aa; }
-    #cross { position:fixed; left:50%; top:50%; width:6px; height:6px; margin:-3px 0 0 -3px; border-radius:50%; background:var(--paper); opacity:.65; transition:transform 120ms, background-color 120ms; pointer-events:none; }
-    #cross.on { background:var(--accent); transform:scale(1.9); opacity:1; }
+    /* HUD matched to the reference screenshots. Everything is sized from a 1920x1080 grid (--u) so it scales with the window. */
+    :root { --u: calc(min(100vw, 177.78vh) / 1920); --cream: #efe7cf; --ink2: #18200f; --hand: 'Fredoka Variable', 'Nunito Variable', system-ui, sans-serif; }
+    .outline { paint-order: stroke fill; -webkit-text-stroke: calc(var(--u) * 6) var(--ink2); }
+    #cross { position:fixed; left:50%; top:50%; width:calc(var(--u)*7); height:calc(var(--u)*7); margin:calc(var(--u)*-3.5) 0 0 calc(var(--u)*-3.5); border-radius:50%; background:#fff; opacity:.8; box-shadow:0 0 0 calc(var(--u)*1.5) #0006; pointer-events:none; }
     .vig { position:fixed; inset:0; pointer-events:none; opacity:0; transition:opacity 220ms ease-out; }
     #vigRed { background:radial-gradient(ellipse at center, transparent 45%, #c0261a99 100%); }
     #vigCold { background:radial-gradient(ellipse at center, transparent 40%, #bfe6ff88 100%); }
@@ -22,43 +24,63 @@
     #vigDark { background:radial-gradient(ellipse at center, transparent 30%, #000000dd 100%); }
     #fade { position:fixed; inset:0; background:#000; opacity:0; pointer-events:none; transition:opacity 700ms; }
 
-    #hud { position:fixed; left:26px; top:22px; width:min(430px,54vw); pointer-events:none; }
-    #chips { height:26px; position:relative; }
-    .chip { position:absolute; bottom:2px; width:24px; height:24px; margin-left:-12px; display:grid; place-items:center; border-radius:50%; color:#1d1d1d; font-size:13px; font-weight:900; box-shadow:0 0 0 2px #1d2318; transition:left 120ms linear; }
-    #bar { position:relative; height:30px; padding:4px; background:var(--ink); border-radius:11px; box-shadow:0 3px 0 #0f130c; }
-    #track { position:relative; height:100%; border-radius:7px; overflow:hidden; background:#394230; }
-    #fill { position:absolute; left:0; top:0; bottom:0; width:100%; background:linear-gradient(#a0ec52 0 45%, #72c63a 45% 100%); transition:width 70ms linear; }
-    #fill.low { background:linear-gradient(#f2b44a 0 45%, #e0872a 45% 100%); }
+    /* bottom left: stamina (green, with hatched bites for each affliction) and the lime reserve bar with a bolt */
+    #hud { position:fixed; left:calc(var(--u)*65); bottom:calc(var(--u)*66); width:calc(var(--u)*610); pointer-events:none; font-family:var(--hand); }
+    #chips { position:relative; height:calc(var(--u)*34); }
+    .chip { position:absolute; bottom:calc(var(--u)*3); width:calc(var(--u)*26); height:calc(var(--u)*26); margin-left:calc(var(--u)*-13); transition:left 120ms linear; filter:drop-shadow(0 calc(var(--u)*1.5) 0 #18200f); }
+    .chip svg { width:100%; height:100%; display:block; }
+    #bar { position:relative; height:calc(var(--u)*40); padding:calc(var(--u)*4); background:#161d0fb0; border:calc(var(--u)*3) solid var(--cream); border-radius:calc(var(--u)*12); box-shadow:0 calc(var(--u)*2) 0 #0007; }
+    #track { position:relative; height:100%; border-radius:calc(var(--u)*7); overflow:hidden; background:#2a3a1c; }
+    #fill { position:absolute; left:0; top:0; bottom:0; width:100%; background:linear-gradient(#68d80a 0 50%, #43a300 50% 100%); transition:width 70ms linear; }
+    #fill.low { background:linear-gradient(#f4b640 0 50%, #dd8a22 50% 100%); }
     #segs { position:absolute; right:0; top:0; bottom:0; width:100%; pointer-events:none; }
-    .seg { position:absolute; top:0; bottom:0; border-left:2px solid #1d2318; transition:width 120ms linear, left 120ms linear; background-image:repeating-linear-gradient(135deg, #0000 0 5px, #00000030 5px 10px); }
-    #extra { margin:9px 0 0 6px; height:16px; padding:3px; width:70%; background:var(--ink); border-radius:7px; box-shadow:0 2px 0 #0f130c; opacity:0; transition:opacity 180ms; }
-    #extra.on { opacity:1; } #extra i { display:block; height:100%; width:0; background:#f0dc4a; border-radius:3px; }
-    #place { margin:12px 0 0 6px; font-size:14px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; opacity:.92; }
-    #place small { display:block; font-weight:700; letter-spacing:.04em; opacity:.8; text-transform:none; margin-top:2px; }
-    #prog { margin:6px 0 0 6px; height:5px; width:70%; background:#0007; border-radius:3px; overflow:hidden; } #prog i { display:block; height:100%; width:0; background:#e8b14a; }
+    .seg { position:absolute; top:0; bottom:0; border-left:calc(var(--u)*3) solid var(--ink2); transition:width 120ms linear, left 120ms linear; background-image:repeating-linear-gradient(135deg, #0000 0 calc(var(--u)*6), #25140a99 calc(var(--u)*6) calc(var(--u)*12)); }
+    #xrow { display:flex; align-items:center; margin:calc(var(--u)*16) 0 0 calc(var(--u)*-26); }
+    #bolt { width:calc(var(--u)*26); height:calc(var(--u)*36); flex:none; margin-right:calc(var(--u)*6); filter:drop-shadow(0 calc(var(--u)*2) 0 #18200f); }
+    #extra { position:relative; flex:1; height:calc(var(--u)*40); padding:calc(var(--u)*4); background:#161d0fb0; border:calc(var(--u)*3) solid var(--cream); border-radius:calc(var(--u)*12); box-shadow:0 calc(var(--u)*2) 0 #0007; }
+    #extra div { height:100%; border-radius:calc(var(--u)*7); background:#2f3f1a; overflow:hidden; } #extra i { display:block; height:100%; width:0; background:linear-gradient(#cdf23a 0 50%, #a3d11a 50% 100%); transition:width 90ms linear; }
+    #prog { margin:calc(var(--u)*8) 0 0 calc(var(--u)*6); height:calc(var(--u)*6); width:50%; background:#0007; border-radius:calc(var(--u)*3); overflow:hidden; opacity:0; } #prog i { display:block; height:100%; width:0; background:#f0a030; }
 
-    #slots { position:fixed; right:26px; bottom:24px; display:flex; align-items:flex-end; gap:12px; pointer-events:none; }
-    .slot { position:relative; width:62px; height:62px; display:grid; place-items:center; background:#bfd6e2d0; border:3px solid #eef4f7; border-radius:14px; box-shadow:0 3px 0 #1d2318aa; transition:width 130ms, height 130ms, background-color 130ms; }
-    .slot.sel { width:88px; height:88px; background:#dff0f8; }
-    .slot img { width:84%; height:84%; object-fit:contain; pointer-events:none; }
-    .slot b { position:absolute; bottom:-23px; left:0; right:0; text-align:center; font-size:14px; font-weight:900; text-shadow:0 2px 0 #1d2318; }
-    .slot em { position:absolute; top:-9px; right:-9px; min-width:22px; height:22px; padding:0 5px; display:grid; place-items:center; font-style:normal; font-size:12px; font-weight:900; border-radius:11px; background:var(--ink); border:2px solid #eef4f7; }
-    .slot.pack { background:#7a3b32d0; border-color:#f1d9c8; } .slot.pack.off { opacity:.35; }
-    #slotname { position:absolute; right:0; bottom:128px; width:300px; text-align:right; font-size:17px; font-weight:900; letter-spacing:.05em; text-transform:uppercase; text-shadow:0 2px 0 #1d2318, 0 0 6px #1d2318; }
-    #slotdesc { position:absolute; right:0; bottom:104px; width:300px; text-align:right; font-size:12px; font-weight:700; opacity:.85; text-shadow:0 1px 0 #1d2318; }
-    #pack { position:fixed; right:26px; bottom:166px; display:flex; gap:8px; pointer-events:none; opacity:0; transition:opacity 150ms; } #pack.on { opacity:1; }
-    #pack .slot { width:50px; height:50px; background:#cfe4cc; border-color:#e6f2e3; }
-    #prompt { position:fixed; left:50%; bottom:21vh; transform:translateX(-50%); padding:8px 16px; border-radius:10px; background:#1d2318cc; font-size:16px; font-weight:800; opacity:0; transition:opacity 120ms; pointer-events:none; white-space:nowrap; }
-    #prompt.on { opacity:1; } #prompt kbd { display:inline-block; min-width:26px; padding:1px 7px; margin-right:8px; border-radius:6px; background:var(--accent); color:var(--ink); font:inherit; font-weight:900; text-align:center; }
-    #toasts { position:fixed; left:50%; top:16vh; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:6px; pointer-events:none; }
-    .toast { padding:7px 16px; border-radius:9px; background:#1d2318d8; font-size:15px; font-weight:800; animation:toast 3.6s ease-out forwards; }
+    /* bottom right: three item slots (the chosen one is bigger and named) and the backpack */
+    #slots { position:fixed; right:calc(var(--u)*15); bottom:calc(var(--u)*65); display:flex; align-items:flex-end; gap:calc(var(--u)*16); pointer-events:none; font-family:var(--hand); }
+    .slot { position:relative; width:calc(var(--u)*66); height:calc(var(--u)*66); display:grid; place-items:center; background:#1a2412a8; border:calc(var(--u)*3) solid var(--cream); border-radius:calc(var(--u)*11); transition:width 110ms, height 110ms, background-color 110ms; }
+    .slot.sel { width:calc(var(--u)*80); height:calc(var(--u)*80); background:#f4efe0; }
+    .slot img { width:84%; height:84%; object-fit:contain; pointer-events:none; filter:drop-shadow(0 calc(var(--u)*2) 0 #0005); }
+    .slot b { position:absolute; bottom:calc(var(--u)*-34); left:50%; transform:translateX(-50%); min-width:calc(var(--u)*32); padding:calc(var(--u)*1) calc(var(--u)*8); text-align:center; font-size:calc(var(--u)*19); font-weight:700; color:#3a3426; background:var(--cream); border-radius:calc(var(--u)*7); box-shadow:0 calc(var(--u)*2) 0 #0006; line-height:1.15; }
+    .slot em { position:absolute; top:calc(var(--u)*-8); right:calc(var(--u)*-8); min-width:calc(var(--u)*24); height:calc(var(--u)*24); padding:0 calc(var(--u)*5); display:grid; place-items:center; font-style:normal; font-size:calc(var(--u)*14); font-weight:700; border-radius:calc(var(--u)*12); background:var(--ink2); border:calc(var(--u)*2) solid var(--cream); }
+    .slot .use { position:absolute; top:calc(var(--u)*-13); left:calc(var(--u)*2); height:calc(var(--u)*6); width:90%; max-width:calc(var(--u)*60); background:#f08a2c; border-radius:calc(var(--u)*3); }
+    .slot.pack { width:calc(var(--u)*92); height:calc(var(--u)*92); background:transparent; border:0; border-radius:0; }
+    .slot.pack svg { width:100%; height:100%; filter:drop-shadow(0 calc(var(--u)*3) 0 #0006); }
+    .slot.pack.off svg { opacity:.5; filter:grayscale(1) brightness(.55) drop-shadow(0 calc(var(--u)*3) 0 #0004); }
+    .slot.pack .dia { position:absolute; top:calc(var(--u)*-18); left:50%; width:calc(var(--u)*34); height:calc(var(--u)*34); transform:translateX(-50%) rotate(45deg); background:var(--cream); border-radius:calc(var(--u)*5); display:grid; place-items:center; box-shadow:0 calc(var(--u)*2) 0 #0006; }
+    .slot.pack .dia span { transform:rotate(-45deg); font-size:calc(var(--u)*21); font-weight:700; color:#3a3426; }
+    .slot .nm { position:absolute; bottom:calc(100% + var(--u)*22); left:50%; transform:translateX(-50%); width:calc(var(--u)*190); text-align:center; font-size:calc(var(--u)*21); font-weight:700; letter-spacing:.03em; text-transform:uppercase; line-height:1.05; color:var(--cream); paint-order:stroke fill; -webkit-text-stroke:calc(var(--u)*5) var(--ink2); }
+    #slotname { display:none; position:absolute; right:calc(var(--u)*118); bottom:calc(var(--u)*92); width:calc(var(--u)*200); text-align:center; font-size:calc(var(--u)*21); font-weight:700; letter-spacing:.03em; text-transform:uppercase; line-height:1.05; color:var(--cream); }
+    #slotdesc { display:none; }
+    #pack { display:none; }
+
+    /* right edge: what the buttons do right now, in the hand-lettered style */
+    #acts { position:fixed; right:calc(var(--u)*34); bottom:calc(var(--u)*262); display:flex; flex-direction:column; align-items:flex-end; gap:calc(var(--u)*10); font-family:var(--hand); pointer-events:none; }
+    .act { display:flex; align-items:center; gap:calc(var(--u)*10); font-size:calc(var(--u)*29); font-weight:600; color:#fff; paint-order:stroke fill; -webkit-text-stroke:calc(var(--u)*5) var(--ink2); }
+    .act small { display:block; font-size:calc(var(--u)*14); text-align:center; margin-top:calc(var(--u)*-2); -webkit-text-stroke:calc(var(--u)*3) var(--ink2); }
+    .key { display:inline-grid; place-items:center; min-width:calc(var(--u)*30); height:calc(var(--u)*30); padding:0 calc(var(--u)*6); border-radius:calc(var(--u)*8); background:var(--cream); color:#3a3426; font-size:calc(var(--u)*21); font-weight:700; -webkit-text-stroke:0; box-shadow:0 calc(var(--u)*2) 0 #0007; }
+    .key svg { width:calc(var(--u)*18); height:calc(var(--u)*22); }
+
+    /* centre-low: the thing you are looking at */
+    #prompt { position:fixed; left:50%; top:57%; transform:translateX(-50%); text-align:center; font-family:var(--hand); opacity:0; transition:opacity 110ms; pointer-events:none; white-space:nowrap; }
+    #prompt.on { opacity:1; }
+    #prompt .nm { font-size:calc(var(--u)*40); font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--cream); paint-order:stroke fill; -webkit-text-stroke:calc(var(--u)*7) var(--ink2); }
+    #prompt .ac { margin-top:calc(var(--u)*6); display:flex; gap:calc(var(--u)*10); justify-content:center; align-items:center; font-size:calc(var(--u)*29); font-weight:600; color:var(--cream); paint-order:stroke fill; -webkit-text-stroke:calc(var(--u)*5) var(--ink2); }
+    #toasts { position:fixed; left:50%; top:14vh; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:calc(var(--u)*8); pointer-events:none; font-family:var(--hand); }
+    .toast { padding:calc(var(--u)*7) calc(var(--u)*18); border-radius:calc(var(--u)*10); background:#18200fcc; border:calc(var(--u)*2) solid #efe7cf66; font-size:calc(var(--u)*24); font-weight:600; animation:toast 3.6s ease-out forwards; }
     @keyframes toast { 0% { opacity:0; transform:translateY(8px); } 8%, 80% { opacity:1; transform:none; } 100% { opacity:0; } }
-    #banner { position:fixed; left:0; right:0; top:30vh; text-align:center; font-size:50px; font-weight:900; letter-spacing:.06em; text-transform:uppercase; opacity:0; pointer-events:none; }
-    #banner.on { animation:banner 4.2s ease-out forwards; } #banner small { display:block; font-size:16px; letter-spacing:.2em; opacity:.85; margin-top:6px; }
+    #banner { position:fixed; left:0; right:0; top:26vh; text-align:center; font-family:var(--hand); font-size:calc(var(--u)*84); font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--cream); opacity:0; pointer-events:none; paint-order:stroke fill; -webkit-text-stroke:calc(var(--u)*10) var(--ink2); }
+    #banner.on { animation:banner 4.2s ease-out forwards; } #banner small { display:block; font-size:calc(var(--u)*28); letter-spacing:.16em; margin-top:calc(var(--u)*6); -webkit-text-stroke:calc(var(--u)*5) var(--ink2); }
     @keyframes banner { 0% { opacity:0; transform:scale(.96); } 14%, 70% { opacity:1; transform:none; } 100% { opacity:0; } }
-    #alt { position:fixed; right:26px; top:22px; text-align:right; font-weight:900; font-size:13px; letter-spacing:.1em; text-transform:uppercase; pointer-events:none; }
-    #alt .m { width:150px; height:6px; background:#0008; border-radius:3px; margin:6px 0 0 auto; overflow:hidden; } #alt .m i { display:block; height:100%; width:0; background:var(--accent); }
-    #stats { position:fixed; left:8px; bottom:8px; font:12px ui-monospace, monospace; background:#000a; padding:6px 8px; border-radius:6px; display:none; white-space:pre; }
+    #alt, #place { display:none; }
+    body.menu #hud, body.menu #slots, body.menu #acts, body.menu #cross { display:none; }
+    #stats { position:fixed; left:8px; top:8px; font:12px ui-monospace, monospace; background:#000a; padding:6px 8px; border-radius:6px; display:none; white-space:pre; }
+    .shadowtext { text-shadow: 0 2px 0 #1d2318, 0 0 8px #1d2318aa; }
 
     .screen { position:fixed; inset:0; display:none; align-items:flex-end; padding:0 0 11vh 8vw; z-index:5; }
     .screen.on { display:flex; }
@@ -89,14 +111,15 @@
   <div id="hud">
     <div id="chips"></div>
     <div id="bar"><div id="track"><div id="fill"></div><div id="segs"></div></div></div>
-    <div id="extra"><i></i></div>
+    <div id="xrow"><svg id="bolt" viewBox="0 0 26 36"><path d="M16 1 3 20h8L8 35 23 14h-8z" fill="#7fd21a" stroke="#18200f" stroke-width="2.5" stroke-linejoin="round"/></svg><div id="extra"><div><i></i></div></div></div>
     <div id="prog"><i></i></div>
-    <div id="place" class="shadowtext"><span id="biome"></span><small id="hint"></small></div>
+    <span id="biome" hidden></span><span id="hint" hidden></span>
   </div>
-  <div id="alt" class="shadowtext"><div id="altv">0 m</div><div class="m"><i></i></div></div>
+  <div id="alt"><div id="altv"></div><div class="m"><i></i></div></div>
+  <div id="acts"></div>
   <div id="pack"></div>
   <div id="slots"><div id="slotname"></div><div id="slotdesc"></div></div>
-  <div id="prompt"></div><div id="toasts"></div><div id="banner" class="shadowtext"></div>
+  <div id="prompt"></div><div id="toasts"></div><div id="banner"></div>
   <div id="stats"></div><div id="fade"></div>
 
   <div class="screen center on" id="load"><div><h1>PEAK</h1><div id="loadmsg" style="margin-top:8px;font-weight:700">Shaping today's mountain…</div><div class="lb"><i></i></div></div></div>
