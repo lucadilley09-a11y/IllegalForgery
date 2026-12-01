@@ -1304,11 +1304,11 @@ try {
   // Smooth edges cost a little speed, so they are on for machines that can afford them (?aa=1 or ?aa=0 forces it).
   const strong = (navigator.hardwareConcurrency || 4) >= 6 && (navigator.deviceMemory || 8) >= 8;
   const wantAA = params.has('aa') ? params.get('aa') === '1' : strong;
-  if (copyMode) { glCanvas = document.createElement('canvas'); shown = $('game').getContext('2d'); }
-  renderer = new THREE.WebGLRenderer({ canvas: glCanvas || $('game'), antialias: safeMode ? false : wantAA, powerPreference: safeMode ? 'default' : 'high-performance' });
+  if (copyMode) { glCanvas = document.createElement('canvas'); shown = $('stage').getContext('2d'); }
+  renderer = new THREE.WebGLRenderer({ canvas: glCanvas || $('stage'), antialias: safeMode ? false : wantAA, powerPreference: safeMode ? 'default' : 'high-performance' });
   renderer.debug.onShaderError = (gl, program, vs, fs) => noteProblem('shader: ' + String(gl.getProgramInfoLog(program)).slice(0, 200));
-  (glCanvas || $('game')).addEventListener('webglcontextlost', e => { e.preventDefault(); });
-  (glCanvas || $('game')).addEventListener('webglcontextrestored', () => { location.reload(); });
+  (glCanvas || $('stage')).addEventListener('webglcontextlost', e => { e.preventDefault(); });
+  (glCanvas || $('stage')).addEventListener('webglcontextrestored', () => { location.reload(); });
 } catch {
   glMissing = true;
   $('hint').hidden = false;
@@ -2233,7 +2233,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) keys.
 document.addEventListener('pointerlockerror', () => { /* drag-to-look still works */ });
 // If the browser drops the GPU context, say so instead of freezing on a dead picture.
 
-const canvas = $('game');
+const canvas = $('stage');
 canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); setStatus('The graphics card hiccuped. Reload the page if the picture stays frozen.', 'bad'); setMode('menu'); });
 canvas.addEventListener('click', () => {
   if (mode === 'menu') enterPlay();
@@ -2401,7 +2401,7 @@ function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setPixelRatio(renderScale);
   renderer.setSize(w, h, false);
-  if (shown) { $('game').width = renderer.domElement.width; $('game').height = renderer.domElement.height; }
+  if (shown) { $('stage').width = renderer.domElement.width; $('stage').height = renderer.domElement.height; }
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
 }
@@ -2516,7 +2516,7 @@ requestAnimationFrame(frame);
 // What the browser actually puts on screen over the 3D area: tells a hidden canvas from a covered one.
 function layerCheck() {
   try {
-    const c = $('game'), r = c.getBoundingClientRect(), cs = getComputedStyle(c);
+    const c = $('stage'), r = c.getBoundingClientRect(), cs = getComputedStyle(c);
     const out = [];
     for (const [x, y] of [[0.6, 0.5], [0.9, 0.9]]) {
       const el = document.elementFromPoint(window.innerWidth * x, window.innerHeight * y);
