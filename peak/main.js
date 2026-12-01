@@ -18,13 +18,20 @@ function box(w, h, d, x, y, z, color) {
   m.position.set(x, y, z); scene.add(m);
   solids.push({ min: new THREE.Vector3(x - w / 2, y - h / 2, z - d / 2), max: new THREE.Vector3(x + w / 2, y + h / 2, z + d / 2) });
 }
-box(200, 1, 200, 0, -0.5, 0, 0x7fae5a);          // the baseplate
-box(6, 40, 6, 0, 20, -14, 0x8a8478);              // the tower
-for (let i = 0; i < 6; i++) box(2.4, 0.5, 2.4, 4.2, 2 + i * 3, -14 + (i % 2) * 2, 0x6e6a60); // ledges
+box(200, 1, 200, 0, -0.5, 0, 0x9a9a9a);          // the gray baseplate
+box(24, 40, 2, 0, 20, -14, 0x6c6c6c);             // the wall to climb
 
 const R = 0.35, H = 1.7;
 const me = { p: new THREE.Vector3(0, 0, 6), v: new THREE.Vector3(), yaw: 0, pitch: 0, ground: false };
 const keys = {};
+let grab = false;
+const st = { cur: 100, max: 100, fallFrom: 0 };
+const fill = document.getElementById('fill'), bar = document.getElementById('bar');
+const lost = document.createElement('div');
+lost.style.cssText = 'position:absolute;right:0;top:0;height:100%;background:#7a2a2a;';
+bar.style.position = 'relative'; bar.appendChild(lost);
+addEventListener('mousedown', (e) => { if (e.button === 0 && document.pointerLockElement === canvas) grab = true; });
+addEventListener('mouseup', (e) => { if (e.button === 0) grab = false; });
 addEventListener('keydown', (e) => { keys[e.code] = true; });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 canvas.addEventListener('click', () => canvas.requestPointerLock?.());
@@ -52,6 +59,32 @@ function frame(now) {
   const f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
   const sp = (keys.ShiftLeft ? 8 : 5);
   const sin = Math.sin(me.yaw), cos = Math.cos(me.yaw);
+  const wantGrab = grab || keys.KeyE;
+  // find a wall face right in front of us
+  let wall = null;
+  if (wantGrab && st.cur > 0) {
+    let best = 0.3;
+    for (const [nx, nz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const facing = -(nx * -sin + nz * -cos); // looking toward the wall = against its normal
+      if (facing < best) continue;
+      me.p.x -= nx * 0.3; me.p.z -= nz * 0.3;
+      const hit = solids.some(overlaps);
+      me.p.x += nx * 0.3; me.p.z += nz * 0.3;
+      if (hit) { wall = { nx, nz }; best = facing; }
+    }
+  }
+  if (wall) {
+    // hanging on the wall: no gravity, W/S go up/down, A/D go sideways along it
+    me.v.set(0, 0, 0); me.ground = false; st.fallFrom = me.p.y;
+    const f2 = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), s2 = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+    const tx = wall.nz, tz = -wall.nx; // along the wall
+    moveAxis('x', tx * s2 * 2 * dt - wall.nx * 0.5 * dt);
+    moveAxis('z', tz * s2 * 2 * dt - wall.nz * 0.5 * dt);
+    moveAxis('y', f2 * 2.2 * dt);
+    st.cur -= (4 + (f2 || s2 ? 8 : 0)) * dt;
+    if (keys.Space && !keys._jumped && st.cur > 15) { moveAxis('y', 1.6); st.cur -= 15; keys._jumped = true; }
+    if (!keys.Space) keys._jumped = false;
+  } else {
   let dx = (-sin * f + cos * s), dz = (-cos * f - sin * s);
   const len = Math.hypot(dx, dz) || 1;
   moveAxis('x', (dx / len) * sp * dt * (f || s ? 1 : 0));
@@ -60,7 +93,17 @@ function frame(now) {
   if (me.ground && keys.Space) me.v.y = 8;
   me.ground = false;
   moveAxis('y', me.v.y * dt);
-  if (me.p.y < -30) me.p.set(0, 0, 6);
+  }
+  // landing: a long drop injures (lowers max stamina); rest on the ground refills what is left
+  if (me.ground) {
+    const drop = st.fallFrom - me.p.y;
+    if (drop > 6) st.max = Math.max(20, st.max - (drop - 6) * 3);
+    st.fallFrom = me.p.y;
+    st.cur = Math.min(st.max, st.cur + 25 * dt);
+  } else if (!wall && me.p.y > st.fallFrom) st.fallFrom = me.p.y;
+  st.cur = Math.max(0, Math.min(st.cur, st.max));
+  fill.style.width = st.cur + '%'; lost.style.width = (100 - st.max) + '%';
+  if (me.p.y < -30) { me.p.set(0, 0, 6); st.max = 100; st.cur = 100; }
   cam.position.set(me.p.x, me.p.y + 1.55, me.p.z);
   cam.rotation.set(me.pitch, me.yaw, 0, 'YXZ');
   const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -69,3 +112,4 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+window.__peak = { me, st };
