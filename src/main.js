@@ -1,0 +1,1045 @@
+import '@fontsource-variable/fredoka';
+import '@fontsource-variable/nunito';
+import './style.css';
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { Net } from './net.js';
+import { PLAYER_COLORS, colorIndex, hashString, seededRandom } from './config.js';
+import { CHECK_DEFS, initChecks, setCheck, runNetworkChecks, buildReport } from './diag.js';
+
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+
+// ---------------------------------------------------------------------------
+// Panel
+// ---------------------------------------------------------------------------
+
+initChecks($('checks'), CHECK_DEFS);
+runNetworkChecks();
+
+function loadName() {
+  try {
+    const saved = localStorage.getItem('af-name');
+    if (saved) return saved;
+  } catch { /* storage can be blocked */ }
+  return 'Player ' + (10 + Math.floor(Math.random() * 90));
+}
+
+function saveName(name) {
+  try { localStorage.setItem('af-name', name); } catch { /* ignore */ }
+}
+
+const nameInput = $('name');
+nameInput.value = loadName();
+const myName = () => (nameInput.value.trim() || 'Player').slice(0, 14);
+
+function setStatus(text, level) {
+  const el = $('status');
+  el.textContent = text;
+  el.dataset.level = level || 'info';
+}
+
+function setBusy(button, busy) {
+  if (busy) button.setAttribute('aria-busy', 'true');
+  else button.removeAttribute('aria-busy');
+}
+
+function showRoom(code) {
+  const tiles = $('tiles');
+  tiles.replaceChildren();
+  for (const ch of code) {
+    const tile = document.createElement('span');
+    tile.className = 'tile';
+    tile.textContent = ch;
+    tiles.appendChild(tile);
+  }
+  $('room').hidden = false;
+}
+
+function hideRoom() {
+  $('room').hidden = true;
+  $('tiles').replaceChildren();
+}
+
+// Players in the room: id -> { name, avatar, x, z, yaw, tx, tz, tyaw, ms }
+const players = new Map();
+
+function renderPlayers() {
+  const list = $('players');
+  list.replaceChildren();
+  if (!net.role) return;
+  const rows = [{ id: net.myId || 'me', name: myName(), you: true }];
+  for (const [id, p] of players) rows.push({ id, name: p.name, you: false, ms: p.ms });
+  for (const r of rows) {
+    const li = document.createElement('li');
+    li.className = 'player';
+    const token = document.createElement('span');
+    token.className = 'token';
+    token.style.background = PLAYER_COLORS[colorIndex(r.id)];
+    token.textContent = r.name.charAt(0).toUpperCase();
+    const label = document.createElement('span');
+    label.textContent = r.name;
+    li.append(token, label);
+    if (r.you) {
+      const you = document.createElement('span');
+      you.className = 'you';
+      you.textContent = 'you';
+      li.append(you);
+    }
+    list.appendChild(li);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Networking
+// ---------------------------------------------------------------------------
+
+let pingMs = null;
+
+const net = new Net({
+  onStatus: setStatus,
+  onRoom: (code) => { showRoom(code); renderPlayers(); },
+  onLink: (state, detail) => setCheck('link', state, detail),
+  onPlayerJoined: (id, name) => addPlayer(id, name),
+  onPlayerLeft: (id) => removePlayer(id),
+  onState: (id, p, r) => applyState(id, p, r),
+  onPing: (ms) => { pingMs = ms; updateHud(); },
+  onReset: () => {
+    for (const id of [...players.keys()]) removePlayer(id, true);
+    pingMs = null;
+    hideRoom();
+    renderPlayers();
+    updateHud();
+  },
+});
+
+$('btn-host').addEventListener('click', async (e) => {
+  const button = e.currentTarget;
+  saveName(myName());
+  hideRoom();
+  setBusy(button, true);
+  await net.host(myName());
+  setBusy(button, false);
+  renderPlayers();
+});
+
+$('btn-join').addEventListener('click', async (e) => {
+  const button = e.currentTarget;
+  saveName(myName());
+  hideRoom();
+  setBusy(button, true);
+  await net.join($('code').value, myName());
+  setBusy(button, false);
+  renderPlayers();
+});
+
+$('code').addEventListener('input', (e) => {
+  e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+});
+$('code').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') $('btn-join').click();
+});
+
+$('btn-leave').addEventListener('click', () => {
+  net.leave();
+  setStatus('You left the room.', 'info');
+  setCheck('link', 'idle', 'Not tried yet. Make a room on one device and join it from another.');
+});
+
+$('btn-copy-code').addEventListener('click', (e) => copyText(net.code || '', e.currentTarget, 'Copy code'));
+$('btn-copy').addEventListener('click', (e) => copyText(buildReport(), e.currentTarget, 'Copy results'));
+
+async function copyText(text, button, idleLabel) {
+  let done = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    done = true;
+  } catch {
+    // Clipboard can be blocked; fall back to selecting text in a temporary box.
+    const box = document.createElement('textarea');
+    box.value = text;
+    box.style.cssText = 'position:fixed;left:-999px;top:0';
+    document.body.appendChild(box);
+    box.select();
+    try { done = document.execCommand('copy'); } catch { done = false; }
+    box.remove();
+  }
+  button.textContent = done ? 'Copied' : 'Could not copy';
+  setTimeout(() => { button.textContent = idleLabel; }, 1600);
+}
+
+// Hide / show the panel
+$('btn-hide').addEventListener('click', () => { $('panel').hidden = true; $('reopen').hidden = false; });
+$('reopen').addEventListener('click', () => { $('panel').hidden = false; $('reopen').hidden = true; });
+
+// ---------------------------------------------------------------------------
+// 3D room
+// ---------------------------------------------------------------------------
+
+let renderer = null;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: false, powerPreference: 'high-performance' });
+} catch {
+  $('hint').textContent = '3D is not available in this browser, so only the network test works here.';
+}
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 90);
+camera.rotation.order = 'YXZ';
+const colliders = [];
+const ROOM = 15; // half the size of the square hall
+const WALL_H = 4.4;
+
+const lambertCache = new Map();
+function lambert(color) {
+  if (!lambertCache.has(color)) lambertCache.set(color, new THREE.MeshLambertMaterial({ color, flatShading: true }));
+  return lambertCache.get(color);
+}
+
+// Warm oak boards: staggered joints, a little colour change from board to board.
+function woodFloorTexture(rx, rz) {
+  const S = 128, board = 8;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  const r = seededRandom(11);
+  for (let col = 0; col < S / board; col++) {
+    let y = -Math.floor(r() * 40);
+    while (y < S) {
+      const len = 40 + Math.floor(r() * 56);
+      const k = 0.82 + r() * 0.3;
+      g.fillStyle = `rgb(${Math.round(150 * k)},${Math.round(104 * k)},${Math.round(62 * k)})`;
+      g.fillRect(col * board, y, board, len);
+      g.fillStyle = 'rgba(30,18,8,0.55)';
+      g.fillRect(col * board, y, board, 1);
+      y += len;
+    }
+    g.fillStyle = 'rgba(30,18,8,0.5)';
+    g.fillRect(col * board + board - 1, 0, 1, S);
+  }
+  for (let i = 0; i < 160; i++) {
+    g.fillStyle = `rgba(${r() < 0.5 ? '255,235,200' : '30,18,8'},${0.04 + r() * 0.05})`;
+    g.fillRect(Math.floor(r() * S), Math.floor(r() * S), 1, 3 + Math.floor(r() * 9));
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rx, rz); // one tile covers 4 metres
+  t.magFilter = THREE.NearestFilter;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// Soft warm patch of light that sits on the wall behind each painting.
+function washTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(255,226,170,0.62)');
+  grad.addColorStop(0.55, 'rgba(255,214,150,0.22)');
+  grad.addColorStop(1, 'rgba(255,214,150,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+
+// Wall label: a card with a heading line and two lines of small print (drawn as bars, not words).
+function labelTexture(seed) {
+  const r = seededRandom(seed * 31 + 5);
+  const c = document.createElement('canvas');
+  c.width = 96; c.height = 60;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f3efe4'; g.fillRect(0, 0, 96, 60);
+  g.strokeStyle = '#bdb6a4'; g.lineWidth = 2; g.strokeRect(1, 1, 94, 58);
+  g.fillStyle = '#3a3640'; g.fillRect(8, 10, 34 + Math.floor(r() * 30), 6);
+  g.fillStyle = '#8b8591';
+  g.fillRect(8, 26, 60 + Math.floor(r() * 20), 3);
+  g.fillRect(8, 34, 50 + Math.floor(r() * 30), 3);
+  g.fillRect(8, 42, 28 + Math.floor(r() * 20), 3);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function exitTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 44;
+  const g = c.getContext('2d');
+  g.fillStyle = '#1f7a4a'; g.fillRect(0, 0, 128, 44);
+  g.strokeStyle = '#d9f2e3'; g.lineWidth = 3; g.strokeRect(3, 3, 122, 38);
+  g.fillStyle = '#f2fff7';
+  g.font = '700 28px "Fredoka Variable", system-ui, sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('EXIT', 64, 24);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+const PALETTES = [
+  ['#d9b26f', '#8c4a2f', '#2f4858', '#e8dcc0'],
+  ['#7fb7a4', '#2b5d6b', '#f2c14e', '#f6efe1'],
+  ['#c8553d', '#2e2a3b', '#f2d8a7', '#6a8d92'],
+  ['#9db46a', '#4a5d3a', '#e6c26a', '#f1ead6'],
+  ['#5a7bb5', '#1e2b4a', '#e9a66a', '#efe6d2'],
+];
+
+function paintingTexture(seed) {
+  const c = document.createElement('canvas');
+  c.width = 160; c.height = 120;
+  const g = c.getContext('2d');
+  const r = seededRandom(seed * 7919 + 13);
+  const p = PALETTES[seed % PALETTES.length];
+  g.fillStyle = p[3]; g.fillRect(0, 0, 160, 120);
+  g.fillStyle = p[0]; g.fillRect(0, 0, 160, 58 + r() * 22);
+  g.fillStyle = p[2];
+  g.beginPath(); g.arc(24 + r() * 112, 26 + r() * 16, 11 + r() * 9, 0, Math.PI * 2); g.fill();
+  for (let i = 0; i < 3; i++) {
+    g.fillStyle = p[1 + (i % 2)];
+    g.beginPath(); g.moveTo(0, 120);
+    const y = 66 + i * 17 + r() * 10;
+    g.lineTo(0, y);
+    for (let x = 20; x <= 160; x += 20) g.lineTo(x, y + (r() - 0.5) * 28);
+    g.lineTo(160, 120); g.closePath(); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function marbleTexture(rx, rz) {
+  const S = 64;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  const r = seededRandom(23);
+  for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+    const k = 0.94 + r() * 0.1;
+    g.fillStyle = (i + j) % 2 ? `rgb(${Math.round(176 * k)},${Math.round(170 * k)},${Math.round(150 * k)})` : `rgb(${Math.round(214 * k)},${Math.round(207 * k)},${Math.round(189 * k)})`;
+    g.fillRect(i * 32, j * 32, 32, 32);
+  }
+  g.fillStyle = 'rgba(40,36,30,0.55)';
+  g.fillRect(0, 0, S, 1); g.fillRect(0, 32, S, 1); g.fillRect(0, 0, 1, S); g.fillRect(32, 0, 1, S);
+  for (let i = 0; i < 70; i++) {
+    g.fillStyle = `rgba(${r() < 0.5 ? '255,255,255' : '60,55,48'},${0.05 + r() * 0.06})`;
+    g.fillRect(Math.floor(r() * S), Math.floor(r() * S), 1 + Math.floor(r() * 5), 1);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rx, rz);
+  t.magFilter = THREE.NearestFilter;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function concreteTexture(rx, rz) {
+  const S = 64;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  const r = seededRandom(37);
+  g.fillStyle = '#7b7c73'; g.fillRect(0, 0, S, S);
+  for (let i = 0; i < 260; i++) {
+    const v = 90 + Math.floor(r() * 60);
+    g.fillStyle = `rgba(${v},${v},${v - 6},${0.12 + r() * 0.2})`;
+    g.fillRect(Math.floor(r() * S), Math.floor(r() * S), 1 + Math.floor(r() * 3), 1 + Math.floor(r() * 2));
+  }
+  g.strokeStyle = 'rgba(40,40,38,0.5)'; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(0, 41); g.lineTo(21, 44); g.lineTo(30, 39); g.lineTo(64, 43); g.stroke();
+  g.fillStyle = 'rgba(30,30,28,0.35)'; g.fillRect(31, 0, 1, S);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rx, rz);
+  t.magFilter = THREE.NearestFilter;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// Glue every static piece that shares a material into one mesh. The hall is a few
+// hundred small boxes, and drawing them one by one is what would cost frames.
+function mergeStatic() {
+  scene.updateMatrixWorld(true);
+  const groups = new Map();
+  scene.traverse((o) => {
+    if (!o.isMesh) return;
+    const k = o.material.uuid;
+    if (!groups.has(k)) groups.set(k, { mat: o.material, list: [] });
+    groups.get(k).list.push(o);
+  });
+  for (const { mat, list } of groups.values()) {
+    if (list.length < 2) continue;
+    const geos = list.map((m) => {
+      const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      g.applyMatrix4(m.matrixWorld);
+      return g;
+    });
+    const merged = mergeGeometries(geos);
+    geos.forEach((g) => g.dispose());
+    if (!merged) continue;
+    list.forEach((m) => { m.removeFromParent(); });
+    const mesh = new THREE.Mesh(merged, mat);
+    mesh.renderOrder = mat.transparent ? 1 : 0;
+    scene.add(mesh);
+  }
+}
+
+function buildRoom() {
+  const night = 0x101219;
+  scene.background = new THREE.Color(night);
+  scene.fog = new THREE.Fog(night, 12, 46);
+
+  // The building after closing: dim, with warm light pooled on the art.
+  scene.add(new THREE.HemisphereLight(0xc9cfe6, 0x4a3b2c, 0.95));
+  const key = new THREE.DirectionalLight(0xffe9c8, 0.7);
+  key.position.set(5, 14, 9);
+  scene.add(key);
+  for (const [x, z] of [[0, -9], [0, 3]]) {
+    const warm = new THREE.PointLight(0xffd7a0, 40, 26, 2);
+    warm.position.set(x, 3.6, z);
+    scene.add(warm);
+  }
+
+  // Small helpers so props read as a list of boxes, not a wall of code.
+  const glowMats = new Map();
+  const glow = (color) => {
+    if (!glowMats.has(color)) glowMats.set(color, new THREE.MeshBasicMaterial({ color }));
+    return glowMats.get(color);
+  };
+  const part = (g, geo, mat, x, y, z, ry = 0) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.rotation.y = ry;
+    g.add(m);
+    return m;
+  };
+  const at = (x, z, ry = 0) => {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = ry;
+    scene.add(g);
+    return g;
+  };
+  const bx = (g, w, h, d, color, x, y, z) => part(g, new THREE.BoxGeometry(w, h, d), lambert(color), x, y, z);
+  const block = (x, z, hw, hd) => colliders.push({ circle: false, x, z, hw, hd });
+  const round = (x, z, r) => colliders.push({ circle: true, x, z, r });
+
+  // ---- Floors: oak in the galleries, marble in the hall and lobby, bare concrete out back ----
+  const floorPatch = (x1, z1, x2, z2, kind) => {
+    const w = x2 - x1, d = z2 - z1;
+    const map = kind === 'wood' ? woodFloorTexture(w / 4, d / 4) : kind === 'marble' ? marbleTexture(w / 2, d / 2) : concreteTexture(w / 3, d / 3);
+    const f = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshLambertMaterial({ map }));
+    f.rotation.x = -Math.PI / 2;
+    f.position.set((x1 + x2) / 2, 0, (z1 + z2) / 2);
+    scene.add(f);
+  };
+  floorPatch(-15, -15, -5, -3, 'wood');
+  floorPatch(-5, -15, 5, -3, 'wood');
+  floorPatch(5, -15, 15, -3, 'wood');
+  floorPatch(-15, -3, 15, 3, 'marble');
+  floorPatch(-6, 3, 6, 15, 'marble');
+  floorPatch(-15, 3, -6, 15, 'concrete');
+  floorPatch(6, 3, 15, 15, 'concrete');
+
+  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(ROOM * 2, ROOM * 2), lambert(0x5a5d68));
+  ceiling.rotation.x = Math.PI / 2;
+  ceiling.position.y = WALL_H;
+  scene.add(ceiling);
+
+  // A long skylight over each gallery, letting in a little moonlight.
+  for (const x of [-10, 0, 10]) {
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.1, 8.4), lambert(0x15161b));
+    frame.position.set(x, WALL_H - 0.05, -9);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.05, 7.9), glow(0x4a5f8c));
+    glass.position.set(x, WALL_H - 0.12, -9);
+    scene.add(frame, glass);
+  }
+
+  // ---- Walls ----
+  const skirting = lambert(0x4a3524);
+  const cornice = lambert(0xcfc8b8);
+  const jamb = lambert(0x6a4a2b);
+  const DOOR_H = 3.0;
+  const T = 0.4;
+  // Runs along x at z = fixed (axis 'x'), or along z at x = fixed (axis 'z'). Each opening is [centre, width].
+  const wall = (axis, fixed, a, b, color, openings = []) => {
+    const body = lambert(color);
+    const cuts = [...openings].sort((p, q) => p[0] - q[0]);
+    const segs = [];
+    let cur = a;
+    for (const [c, w] of cuts) {
+      if (c - w / 2 > cur) segs.push([cur, c - w / 2]);
+      cur = c + w / 2;
+    }
+    if (cur < b) segs.push([cur, b]);
+    const size = (len, h, th) => (axis === 'x' ? new THREE.BoxGeometry(len, h, th) : new THREE.BoxGeometry(th, h, len));
+    const put = (m, along, y) => { if (axis === 'x') m.position.set(along, y, fixed); else m.position.set(fixed, y, along); scene.add(m); };
+    for (const [s, e] of segs) {
+      const len = e - s, mid = (s + e) / 2;
+      put(new THREE.Mesh(size(len, WALL_H, T), body), mid, WALL_H / 2);
+      put(new THREE.Mesh(size(len, 0.3, T + 0.12), skirting), mid, 0.15);
+      if (axis === 'x') block(mid, fixed, len / 2, T / 2); else block(fixed, mid, T / 2, len / 2);
+    }
+    put(new THREE.Mesh(size(b - a, 0.2, T + 0.16), cornice), (a + b) / 2, WALL_H - 0.1);
+    for (const [c, w] of cuts) {
+      put(new THREE.Mesh(size(w, WALL_H - DOOR_H, T), body), c, DOOR_H + (WALL_H - DOOR_H) / 2);
+      put(new THREE.Mesh(size(w + 0.3, 0.14, T + 0.1), jamb), c, DOOR_H + 0.07);
+      put(new THREE.Mesh(size(0.14, DOOR_H, T + 0.1), jamb), c - w / 2 - 0.07, DOOR_H / 2);
+      put(new THREE.Mesh(size(0.14, DOOR_H, T + 0.1), jamb), c + w / 2 + 0.07, DOOR_H / 2);
+    }
+  };
+  const WEST = 0xd8cfbb, CENTRAL = 0xc3cdc4, EAST = 0xdac6b0, HALL = 0x9fb0a6, LOBBY = 0xd0c8b8, BACK = 0x8e9189;
+  const O = ROOM + T / 2; // outer wall centre line
+  // outside
+  wall('x', -O, -15.6, -5, WEST);
+  wall('x', -O, -5, 5, CENTRAL);
+  wall('x', -O, 5, 15.6, EAST);
+  wall('x', O, -15.6, 15.6, LOBBY);
+  wall('z', -O, -15, 15, WEST);
+  wall('z', O, -15, 15, EAST);
+  // the three galleries
+  wall('z', -5, -15, -3, CENTRAL, [[-9, 3]]);
+  wall('z', 5, -15, -3, CENTRAL, [[-9, 3]]);
+  // hall: three doors north to the galleries, three south to the lobby and back rooms
+  wall('x', -3, -15, 15, HALL, [[-10, 3], [0, 3], [10, 3]]);
+  wall('x', 3, -15, 15, HALL, [[-10.5, 3], [0, 6], [10.5, 3]]);
+  // back rooms: maintenance and storage on the west, restoration studio and security office on the east
+  wall('z', -6, 3, 15, LOBBY, [[12, 3]]);
+  wall('z', 6, 3, 15, LOBBY, [[12, 3]]);
+  wall('x', 9, -15, -6, BACK, [[-12, 3]]);
+  wall('x', 9, 6, 15, BACK, [[12, 3]]);
+
+  // ---- Paintings ----
+  const frameColors = [0x6b4a2b, 0x8a6a3a, 0x3d3028, 0x7a5a34, 0x594030];
+  const brass = lambert(0xb08d4b);
+  const headMat = lambert(0x15161b);
+  const washMat = new THREE.MeshBasicMaterial({
+    map: washTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const labelMats = [0, 1, 2, 3].map((i) => new THREE.MeshLambertMaterial({ map: labelTexture(i + 1) }));
+  let n = 0;
+  // (x, z) is a point on the wall surface; rotY turns the painting to face into the room.
+  const hang = (x, z, rotY, w, h, y = 2.3) => {
+    n++;
+    const g = new THREE.Group();
+    const wash = new THREE.Mesh(new THREE.PlaneGeometry(w * 2.3, h * 2.4), washMat);
+    wash.position.z = 0.03;
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.34, h + 0.34, 0.16), lambert(frameColors[n % frameColors.length]));
+    frame.position.z = 0.08;
+    const art = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({ map: paintingTexture(n) }));
+    art.position.z = 0.17;
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.29), labelMats[n % 4]);
+    label.position.set(w / 2 + 0.62, -h / 2 + 0.3, 0.04);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(w * 0.5, 0.05, 0.08), brass);
+    bar.position.set(0, h / 2 + 0.34, 0.2);
+    g.add(wash, frame, art, label, bar);
+    g.position.set(x, y, z);
+    g.rotation.y = rotY;
+    scene.add(g);
+
+    // A track-light head on the ceiling, aimed at the painting.
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.34), headMat);
+    head.position.set(x + Math.sin(rotY) * 1.4, WALL_H - 0.2, z + Math.cos(rotY) * 1.4);
+    head.lookAt(x, y, z);
+    scene.add(head);
+  };
+  const F = Math.PI / 2;
+  const NORTHFACE = 0, SOUTHFACE = Math.PI, EASTFACE = F, WESTFACE = -F;
+  const wN = -ROOM + 0.02, wS = ROOM - 0.02;
+  // west gallery
+  hang(-12.3, wN, NORTHFACE, 2.6, 2.0); hang(-7.6, wN, NORTHFACE, 2.2, 1.9);
+  hang(-ROOM + 0.02, -9, EASTFACE, 3.2, 2.3);
+  hang(-5.21, -12.9, WESTFACE, 2.0, 1.8); hang(-5.21, -5.25, WESTFACE, 2.0, 1.8);
+  hang(-13.25, -3.21, SOUTHFACE, 1.7, 1.7); hang(-6.75, -3.21, SOUTHFACE, 1.7, 1.7);
+  hang(-10.21, -9, WESTFACE, 2.8, 2.0); hang(-9.79, -9, EASTFACE, 2.8, 2.0);
+  // central gallery
+  hang(-2.5, wN, NORTHFACE, 2.2, 1.9); hang(2.5, wN, NORTHFACE, 2.2, 1.9);
+  hang(-4.79, -12.9, EASTFACE, 2.0, 1.8); hang(-4.79, -5.25, EASTFACE, 2.0, 1.8);
+  hang(4.79, -12.9, WESTFACE, 2.0, 1.8); hang(4.79, -5.25, WESTFACE, 2.0, 1.8);
+  hang(-3.25, -3.21, SOUTHFACE, 1.7, 1.7); hang(3.25, -3.21, SOUTHFACE, 1.7, 1.7);
+  // east gallery
+  hang(7.6, wN, NORTHFACE, 2.2, 1.9); hang(12.3, wN, NORTHFACE, 2.6, 2.0);
+  hang(ROOM - 0.02, -9, WESTFACE, 3.2, 2.3);
+  hang(5.21, -12.9, EASTFACE, 2.0, 1.8); hang(5.21, -5.25, EASTFACE, 2.0, 1.8);
+  hang(6.75, -3.21, SOUTHFACE, 1.7, 1.7); hang(13.25, -3.21, SOUTHFACE, 1.7, 1.7);
+  hang(9.79, -9, WESTFACE, 2.8, 2.0); hang(10.21, -9, EASTFACE, 2.8, 2.0);
+  // the long hall
+  hang(-5, -2.79, NORTHFACE, 2.8, 2.0); hang(5, -2.79, NORTHFACE, 2.8, 2.0);
+  hang(-13.25, -2.79, NORTHFACE, 1.7, 1.7); hang(13.25, -2.79, NORTHFACE, 1.7, 1.7);
+  hang(-6, 2.79, SOUTHFACE, 2.8, 2.0); hang(6, 2.79, SOUTHFACE, 2.8, 2.0);
+
+  // Free-standing walls in the west and east galleries: paintings on both sides, a corner to hide behind.
+  for (const x of [-10, 10]) {
+    const g = at(x, -9);
+    bx(g, 0.4, 3.7, 5, WEST, 0, 1.85, 0);
+    bx(g, 0.52, 0.3, 5.12, 0x4a3524, 0, 0.15, 0);
+    bx(g, 0.48, 0.1, 5.08, 0xcfc8b8, 0, 3.75, 0);
+    block(x, -9, 0.26, 2.56);
+  }
+
+  // ---- Entrance, with the exit sign above ----
+  const doorFrame = lambert(0x6a4a2b);
+  const post = (x) => {
+    const p = new THREE.Mesh(new THREE.BoxGeometry(0.25, 3.3, 0.3), doorFrame);
+    p.position.set(x, 1.65, ROOM - 0.12);
+    scene.add(p);
+  };
+  post(-1.1); post(1.1);
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.28, 0.3), doorFrame);
+  lintel.position.set(0, 3.3, ROOM - 0.12);
+  const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(1.95, 3.1, 0.08), lambert(0x2c3a34));
+  doorLeaf.position.set(0, 1.55, ROOM - 0.05);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.38), new THREE.MeshBasicMaterial({ map: exitTexture() }));
+  sign.position.set(0, 3.8, ROOM - 0.03);
+  sign.rotation.y = Math.PI;
+  scene.add(lintel, doorLeaf, sign);
+
+  // ---- Roped-off sculpture in the central gallery ----
+  const sx = 0, sz = -9;
+  const plinth = bx(at(sx, sz), 1.1, 1.0, 1.1, 0xcfc8b8, 0, 0.5, 0);
+  void plinth;
+  bx(at(sx, sz), 1.25, 0.14, 1.25, 0x8d8778, 0, 0.07, 0);
+  [[0.62, 0.34, 0], [0.5, 0.36, 0.42], [0.36, 0.34, 0.85], [0.2, 0.3, 1.3]].forEach(([s, hh, rot], i) => {
+    const piece = new THREE.Mesh(new THREE.BoxGeometry(s, hh, s), lambert(0x9a6b3a));
+    piece.position.set(sx, 1.0 + 0.17 + i * 0.32, sz);
+    piece.rotation.y = rot;
+    scene.add(piece);
+  });
+  const postGeo = new THREE.CylinderGeometry(0.055, 0.07, 0.95, 8);
+  const capGeo = new THREE.IcosahedronGeometry(0.09, 0);
+  const rc = 1.65;
+  [[-rc, -rc], [rc, -rc], [rc, rc], [-rc, rc]].forEach(([dx, dz]) => {
+    const p = new THREE.Mesh(postGeo, brass);
+    p.position.set(sx + dx, 0.475, sz + dz);
+    const cap = new THREE.Mesh(capGeo, brass);
+    cap.position.set(sx + dx, 0.99, sz + dz);
+    scene.add(p, cap);
+  });
+  [[0, -rc, rc * 2, 0.04, 0.04], [0, rc, rc * 2, 0.04, 0.04], [-rc, 0, 0.04, 0.04, rc * 2], [rc, 0, 0.04, 0.04, rc * 2]].forEach(([dx, dz, w, h, d]) => {
+    const rope = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), lambert(0x7a1f26));
+    rope.position.set(sx + dx, 0.82, sz + dz);
+    scene.add(rope);
+  });
+  block(sx, sz, rc + 0.05, rc + 0.05);
+
+  // ---- Benches in the hall and lobby ----
+  const bench = (x, z) => {
+    const g = at(x, z);
+    bx(g, 3.2, 0.14, 0.95, 0x2d2a2e, 0, 0.52, 0);
+    bx(g, 3.0, 0.42, 0.6, 0x4a3524, 0, 0.21, 0);
+    block(x, z, 1.7, 0.55);
+  };
+  bench(-6, 0); bench(6, 0); bench(-3.4, 9); bench(3.4, 9);
+
+  // ---- Potted plants in the lobby ----
+  [[-5, 14], [5, 14], [-5, 4.4], [5, 4.4]].forEach(([x, z], i) => {
+    const g = at(x, z);
+    part(g, new THREE.CylinderGeometry(0.34, 0.26, 0.55, 7), lambert(0x7a4a34), 0, 0.28, 0);
+    part(g, new THREE.IcosahedronGeometry(0.55 + (i % 2) * 0.08, 0), lambert(0x3f6b44), 0, 1.05, 0);
+    part(g, new THREE.IcosahedronGeometry(0.36, 0), lambert(0x4f7d4f), 0.18, 1.55, 0.06);
+    round(x, z, 0.4);
+  });
+
+  // ---- Back rooms: shelves, crates, a boiler, a desk of monitors ----
+  const rnd = seededRandom(404);
+  const crateColors = [0x8a6a3e, 0x7a5c36, 0x9a7846];
+  const crate = (x, z, s, ry = 0, y = 0, solidCol = true) => {
+    const g = at(x, z, ry);
+    const col = crateColors[Math.floor(rnd() * 3)];
+    bx(g, s, s, s, col, 0, y + s / 2, 0);
+    bx(g, s + 0.03, 0.1, s + 0.03, 0x4a3524, 0, y + s * 0.3, 0);
+    bx(g, s + 0.03, 0.1, s + 0.03, 0x4a3524, 0, y + s * 0.8, 0);
+    if (solidCol) round(x, z, s * 0.62);
+  };
+  const shelf = (x, z, len, ry) => {
+    const g = at(x, z, ry);
+    for (const sxm of [-1, 1]) {
+      bx(g, 0.07, 1.95, 0.5, 0x5a5a56, sxm * (len / 2 - 0.04), 0.98, 0);
+    }
+    [0.3, 0.85, 1.4, 1.95].forEach((y) => {
+      bx(g, len, 0.05, 0.5, 0x7a6a50, 0, y, 0);
+      if (y < 1.9) for (let i = 0; i < 3 + Math.floor(rnd() * 3); i++) {
+        const w = 0.25 + rnd() * 0.35, h = 0.2 + rnd() * 0.3;
+        bx(g, w, h, 0.3 + rnd() * 0.15, [0x9a9186, 0xb08d4b, 0x5d7a8a, 0xa5503a, 0x6a7a52][Math.floor(rnd() * 5)], (rnd() - 0.5) * (len - 0.8), y + 0.03 + h / 2, (rnd() - 0.5) * 0.1);
+      }
+    });
+    if (Math.abs(Math.sin(ry)) > 0.5) block(x, z, 0.3, len / 2); else block(x, z, len / 2, 0.3);
+  };
+  const can = (x, z, y, color) => {
+    const g = at(x, z);
+    part(g, new THREE.CylinderGeometry(0.13, 0.13, 0.22, 8), lambert(0x9a9a98), 0, y + 0.11, 0);
+    part(g, new THREE.CylinderGeometry(0.115, 0.115, 0.03, 8), lambert(color), 0, y + 0.235, 0);
+  };
+  const strip = (x, z, ry = 0) => {
+    const g = at(x, z, ry);
+    part(g, new THREE.BoxGeometry(2.2, 0.05, 0.22), glow(0xe9f1e4), 0, WALL_H - 0.06, 0);
+  };
+
+  // maintenance (west, north)
+  const boiler = at(-13.2, 5.4);
+  part(boiler, new THREE.CylinderGeometry(0.95, 0.95, 2.4, 10), lambert(0x6b6f6a), 0, 1.2, 0);
+  part(boiler, new THREE.CylinderGeometry(1.0, 1.0, 0.18, 10), lambert(0x3b3d3a), 0, 2.45, 0);
+  part(boiler, new THREE.CylinderGeometry(0.1, 0.1, 2.0, 6), lambert(0x8d6a3a), 0.5, 3.4, 0);
+  part(boiler, new THREE.BoxGeometry(0.5, 0.35, 0.1), lambert(0xc0392b), 0, 1.4, 0.98);
+  round(-13.2, 5.4, 1.05);
+  const bench2 = at(-14.45, 7.6);
+  bx(bench2, 0.9, 0.08, 2.8, 0x6b5030, 0, 0.9, 0);
+  bx(bench2, 0.8, 0.9, 0.08, 0x3a3a38, 0, 0.45, -1.3);
+  bx(bench2, 0.8, 0.9, 0.08, 0x3a3a38, 0, 0.45, 1.3);
+  block(-14.45, 7.6, 0.5, 1.45);
+  can(-14.4, 7.0, 0.94, 0xcf4119); can(-14.5, 7.9, 0.94, 0x4a9be0);
+  const bucket = at(-7.6, 8.1);
+  part(bucket, new THREE.CylinderGeometry(0.28, 0.2, 0.42, 8), lambert(0xd9a521), 0, 0.21, 0);
+  part(bucket, new THREE.CylinderGeometry(0.03, 0.03, 1.5, 5), lambert(0x8a6a3a), 0.22, 0.85, 0.05).rotation.z = 0.25;
+  round(-7.6, 8.1, 0.32);
+  crate(-7.0, 4.0, 0.9, 0.3); crate(-7.0, 5.0, 0.7, -0.2); crate(-7.0, 4.4, 0.6, 0.5, 0.9, false);
+  strip(-10.5, 6, 0); strip(-12.5, 6, 0);
+
+  // storage (west, south)
+  shelf(-14.55, 12.0, 5.2, F);
+  shelf(-10.0, 14.55, 5.2, 0);
+  crate(-8.2, 13.3, 1.0, 0.2); crate(-8.2, 12.2, 0.8, -0.3); crate(-8.1, 13.3, 0.7, 0.1, 1.0, false);
+  crate(-12.3, 10.0, 0.75, 0.4);
+  strip(-10.5, 12, 0);
+
+  // restoration studio (east, north)
+  const table = at(11.3, 6.2);
+  bx(table, 3.4, 0.08, 1.5, 0x8a6a3e, 0, 0.9, 0);
+  [[-1.55, -0.6], [1.55, -0.6], [-1.55, 0.6], [1.55, 0.6]].forEach(([lx, lz]) => bx(table, 0.1, 0.9, 0.1, 0x3d3028, lx, 0.45, lz));
+  bx(table, 1.1, 0.04, 0.8, 0xe8dcc0, -0.7, 0.96, 0);
+  bx(table, 0.7, 0.04, 0.5, 0xc8553d, 0.9, 0.96, 0.2);
+  block(11.3, 6.2, 1.75, 0.8);
+  can(12.2, 5.9, 0.94, 0x2e2a3b); can(12.5, 6.4, 0.94, 0xf2c14e); can(10.2, 6.5, 0.94, 0x7fb7a4);
+  const easel = at(13.4, 7.7, -0.6);
+  bx(easel, 0.07, 1.9, 0.07, 0x7a5a34, -0.45, 0.95, 0.2);
+  bx(easel, 0.07, 1.9, 0.07, 0x7a5a34, 0.45, 0.95, 0.2);
+  bx(easel, 0.07, 1.9, 0.07, 0x7a5a34, 0, 0.95, -0.3);
+  bx(easel, 1.0, 0.9, 0.05, 0xe8dcc0, 0, 1.25, 0.25);
+  round(13.4, 7.7, 0.7);
+  bx(at(8.3, 8.0, 0.2), 1.6, 0.04, 1.1, 0x6a7a52, 0, 0.02, 0); // paint tarp on the floor
+  shelf(14.55, 5.6, 3.6, F);
+  strip(9.5, 6, 0); strip(12.5, 6, 0);
+
+  // security office (east, south)
+  shelf(10.0, 14.55, 4.0, 0);
+  const desk = at(13.7, 12.0);
+  bx(desk, 0.95, 0.08, 3.4, 0x2d2a2e, 0, 0.78, 0);
+  bx(desk, 0.9, 0.78, 3.3, 0x4a4a48, 0, 0.39, 0);
+  block(13.7, 12.0, 0.5, 1.72);
+  const wallScreens = at(14.95, 12.0);
+  [[-1.1, 0x2a9d7a], [0, 0x24608a], [1.1, 0x2a9d7a]].forEach(([lz, color]) => {
+    bx(wallScreens, 0.06, 0.78, 1.0, 0x15161b, 0, 1.95, lz);
+    part(wallScreens, new THREE.PlaneGeometry(0.88, 0.62), glow(color), -0.04, 1.95, lz, -F);
+  });
+  const chair = at(12.6, 12.0);
+  part(chair, new THREE.CylinderGeometry(0.28, 0.25, 0.1, 8), lambert(0x2b2d36), 0, 0.5, 0);
+  part(chair, new THREE.BoxGeometry(0.1, 0.55, 0.5), lambert(0x2b2d36), -0.25, 0.8, 0);
+  round(12.6, 12.0, 0.35);
+  crate(7.2, 10.2, 0.8, 0.1);
+  strip(11, 12, F);
+
+  // ---- Lights in the ceiling of the hall and lobby ----
+  [-9, -3, 3, 9].forEach((x) => { const g = at(x, 0); part(g, new THREE.BoxGeometry(1.6, 0.05, 0.5), glow(0xfff0d0), 0, WALL_H - 0.06, 0); });
+  [7, 12].forEach((z) => { const g = at(0, z); part(g, new THREE.BoxGeometry(2.0, 0.05, 0.5), glow(0xfff0d0), 0, WALL_H - 0.06, 0); });
+
+  // ---- Security cameras in the corners ----
+  const camBody = lambert(0x20222a);
+  [[-14.6, -14.6, -10, -9], [14.6, -14.6, 10, -9], [-4.6, -14.6, 0, -9], [14.6, 2.5, 0, 0], [-14.6, 2.5, 0, 0], [5.4, 14.6, 0, 9], [-5.4, 14.6, 0, 9]].forEach(([cx, cz, tx, tz]) => {
+    const g = new THREE.Group();
+    const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.3, 0.1), camBody);
+    bracket.position.y = 0.15;
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.4, 8), camBody);
+    body.rotation.x = Math.PI / 2;
+    g.add(bracket, body);
+    g.position.set(cx, WALL_H - 0.5, cz);
+    g.lookAt(tx, 1.2, tz);
+    scene.add(g);
+  });
+
+  mergeStatic();
+}
+
+if (renderer) {
+  buildRoom();
+  // Nothing in the room moves, so stop recomputing its matrices every frame.
+  scene.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; });
+}
+
+// ---- Characters ----
+
+function nameSprite(name) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 72;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fdf7e8';
+  g.strokeStyle = '#2b2433';
+  g.lineWidth = 6;
+  g.beginPath();
+  g.roundRect(6, 6, 244, 60, 14);
+  g.fill(); g.stroke();
+  g.fillStyle = '#2b2433';
+  g.font = '600 32px "Fredoka Variable", system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(name, 128, 38, 220);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true }));
+  s.scale.set(1.5, 0.42, 1);
+  return s;
+}
+
+function makeAvatar(id, name) {
+  const r = seededRandom(hashString(id));
+  const color = new THREE.Color(PLAYER_COLORS[colorIndex(id)]);
+  const h = 1.0 + r() * 0.22;
+  const w = 0.3 + r() * 0.07;
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.82, w, h, 7), lambert(color));
+  body.position.y = h / 2 + 0.2;
+  const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.25 + r() * 0.04, 0), lambert(color.clone().offsetHSL(0, 0, 0.08)));
+  head.position.y = h + 0.5;
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.11, 0.14), lambert(0x2b2433));
+  visor.position.set(0, h + 0.52, -0.2); // the front of a character is -Z
+  const footL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.2, 0.3), lambert(0x2b2433));
+  const footR = footL.clone();
+  footL.position.set(-0.14, 0.1, -0.04);
+  footR.position.set(0.14, 0.1, -0.04);
+  const tag = nameSprite(name);
+  tag.position.y = h + 1.05;
+  g.add(body, head, visor, footL, footR, tag);
+  g.userData.body = body;
+  g.userData.baseY = body.position.y;
+  scene.add(g);
+  return g;
+}
+
+function addPlayer(id, name) {
+  if (players.has(id)) return;
+  const avatar = renderer ? makeAvatar(id, name) : null;
+  if (avatar) avatar.visible = false; // shown once we know where they are
+  players.set(id, { name, avatar, x: 0, z: 0, yaw: 0, tx: 0, tz: 0, tyaw: 0, seen: false, moving: false });
+  renderPlayers();
+}
+
+function removePlayer(id, silent) {
+  const p = players.get(id);
+  if (!p) return;
+  if (p.avatar) {
+    scene.remove(p.avatar);
+    p.avatar.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); }
+    });
+  }
+  players.delete(id);
+  if (!silent) renderPlayers();
+}
+
+function applyState(id, p, r) {
+  const pl = players.get(id);
+  if (!pl || !Array.isArray(p)) return;
+  pl.tx = Number(p[0]) || 0;
+  pl.tz = Number(p[1]) || 0;
+  pl.tyaw = Number(r) || 0;
+  if (!pl.seen) {
+    pl.seen = true;
+    pl.x = pl.tx; pl.z = pl.tz; pl.yaw = pl.tyaw;
+    if (pl.avatar) pl.avatar.visible = true;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Movement
+// ---------------------------------------------------------------------------
+
+const keys = new Set();
+const me = { x: 0, z: 12, yaw: 0, pitch: 0, bob: 0 };
+let dragging = false;
+
+const typing = (e) => e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
+window.addEventListener('keydown', (e) => {
+  if (typing(e)) return;
+  keys.add(e.code);
+  if (e.code === 'KeyH') { const hide = !$('panel').hidden; $('panel').hidden = hide; $('reopen').hidden = !hide; }
+  if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
+});
+window.addEventListener('keyup', (e) => keys.delete(e.code));
+window.addEventListener('blur', () => keys.clear());
+
+const canvas = $('game');
+canvas.addEventListener('click', () => {
+  if (document.pointerLockElement) return;
+  try {
+    const pending = canvas.requestPointerLock();
+    if (pending && pending.catch) pending.catch(() => {});
+  } catch { /* the drag fallback below still works */ }
+});
+canvas.addEventListener('mousedown', () => { dragging = true; });
+window.addEventListener('mouseup', () => { dragging = false; });
+document.addEventListener('pointerlockchange', () => {
+  $('hint').classList.toggle('gone', document.pointerLockElement === canvas);
+});
+window.addEventListener('mousemove', (e) => {
+  if (document.pointerLockElement !== canvas && !dragging) return;
+  me.yaw -= e.movementX * 0.0023;
+  me.pitch = Math.max(-1.2, Math.min(1.2, me.pitch - e.movementY * 0.0023));
+});
+
+function resolveCollisions(pos) {
+  const R = 0.35;
+  const lim = ROOM - R - 0.1;
+  pos.x = Math.max(-lim, Math.min(lim, pos.x));
+  pos.z = Math.max(-lim, Math.min(lim, pos.z));
+  for (const c of colliders) {
+    if (c.circle) {
+      const dx = pos.x - c.x, dz = pos.z - c.z;
+      const dist = Math.hypot(dx, dz);
+      const min = c.r + R;
+      if (dist < min && dist > 0.0001) { pos.x = c.x + (dx / dist) * min; pos.z = c.z + (dz / dist) * min; }
+    } else {
+      const dx = pos.x - c.x, dz = pos.z - c.z;
+      const ox = c.hw + R - Math.abs(dx), oz = c.hd + R - Math.abs(dz);
+      if (ox > 0 && oz > 0) {
+        if (ox < oz) pos.x += Math.sign(dx || 1) * ox; else pos.z += Math.sign(dz || 1) * oz;
+      }
+    }
+  }
+}
+
+function stepMe(dt) {
+  const f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
+  const s = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+  if (f || s) {
+    const len = Math.hypot(f, s);
+    const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 6.2 : 3.8;
+    const sin = Math.sin(me.yaw), cos = Math.cos(me.yaw);
+    me.x += ((-sin * f + cos * s) / len) * speed * dt;
+    me.z += ((-cos * f - sin * s) / len) * speed * dt;
+    me.bob += dt * speed * 2.4;
+    resolveCollisions(me);
+  }
+  camera.position.set(me.x, 1.62 + (f || s ? Math.sin(me.bob) * 0.035 : 0), me.z);
+  camera.rotation.set(me.pitch, me.yaw, 0);
+}
+
+function stepRemote(dt, now) {
+  const k = 1 - Math.exp(-12 * dt);
+  for (const p of players.values()) {
+    if (!p.avatar || !p.seen) continue;
+    const dx = p.tx - p.x, dz = p.tz - p.z;
+    p.moving = Math.hypot(dx, dz) > 0.03;
+    p.x += dx * k;
+    p.z += dz * k;
+    let dy = p.tyaw - p.yaw;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    p.yaw += dy * k;
+    p.avatar.position.set(p.x, 0, p.z);
+    p.avatar.rotation.y = p.yaw;
+    const body = p.avatar.userData.body;
+    body.position.y = p.avatar.userData.baseY + (p.moving ? Math.abs(Math.sin(now * 0.011)) * 0.05 : 0);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Loop, size and the little stats chip
+// ---------------------------------------------------------------------------
+
+// 60 fps is the floor. If a slow machine dips under it, the game quietly renders
+// fewer pixels (blockier but smooth) and creeps back up when there is headroom.
+const baseScale = (parseFloat(params.get('scale')) || 1) * Math.min(window.devicePixelRatio || 1, 1);
+const MIN_SCALE = 0.4;
+let renderScale = baseScale;
+let steadySeconds = 0;
+
+function resize() {
+  if (!renderer) return;
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setPixelRatio(renderScale);
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+let fps = 0;
+function updateHud() {
+  const hud = $('hud');
+  if (!fps && pingMs === null) { hud.hidden = true; return; }
+  hud.hidden = false;
+  const sharp = Math.round((renderScale / baseScale) * 100);
+  hud.textContent = `${fps} fps` + (sharp < 100 ? ` · ${sharp}% sharp` : '') + (pingMs !== null ? ` · ${pingMs} ms to host` : '');
+}
+
+let last = performance.now();
+let frames = 0;
+let fpsStart = last;
+let sendClock = 0;
+const fpsSamples = [];
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+
+  stepMe(dt);
+  stepRemote(dt, now);
+
+  sendClock += dt;
+  if (sendClock >= 1 / 15) {
+    sendClock = 0;
+    net.sendState(me.x, me.z, me.yaw);
+  }
+
+  if (renderer) renderer.render(scene, camera);
+
+  frames++;
+  if (now - fpsStart >= 1000) {
+    if (document.visibilityState === 'visible') {
+      fps = Math.round((frames * 1000) / (now - fpsStart));
+      fpsSamples.push(fps);
+      if (fpsSamples.length > 5) fpsSamples.shift();
+      const avg = Math.round(fpsSamples.reduce((a, b) => a + b, 0) / fpsSamples.length);
+      if (fpsSamples.length >= 2) {
+        const sharp = Math.round((renderScale / baseScale) * 100);
+        setCheck(
+          'fps',
+          avg >= 57 ? 'ok' : avg >= 30 ? 'warn' : 'fail',
+          `${avg} frames per second` + (sharp < 100 ? `, picture at ${sharp}% sharpness to keep it smooth` : '') + (avg < 57 ? ' (the goal is 60)' : ''),
+        );
+      }
+      // Adapt: drop quickly when under 60, climb back slowly when there is room.
+      if (renderer && !params.has('scale')) {
+        if (fps < 57 && renderScale > MIN_SCALE) {
+          renderScale = Math.max(MIN_SCALE, renderScale * 0.85);
+          steadySeconds = 0;
+          resize();
+        } else if (fps >= 59 && renderScale < baseScale) {
+          steadySeconds++;
+          if (steadySeconds >= 5) {
+            renderScale = Math.min(baseScale, renderScale * 1.1);
+            steadySeconds = 0;
+            resize();
+          }
+        } else {
+          steadySeconds = 0;
+        }
+      }
+      updateHud();
+    }
+    frames = 0;
+    fpsStart = now;
+  }
+}
+requestAnimationFrame(frame);
+
+// Handy for automated checks. Not used by the game.
+window.__af = {
+  net,
+  players,
+  me,
+  where: () => ({ x: me.x, z: me.z, yaw: me.yaw }),
+  place: (x, z, yaw = 0) => { me.x = x; me.z = z; me.yaw = yaw; },
+  drawInfo: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
+  remote: () => [...players.entries()].map(([id, p]) => ({ id, name: p.name, x: p.x, z: p.z, yaw: p.yaw, seen: p.seen })),
+};

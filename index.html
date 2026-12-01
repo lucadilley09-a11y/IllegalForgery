@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Art Forger · Milestone 0</title>
+  <link rel="icon" href="data:," />
+</head>
+<body>
+  <canvas id="game" aria-label="The museum test room"></canvas>
+
+  <aside id="panel" aria-label="Network check and room test">
+    <header class="card title-card">
+      <p class="tag">Milestone 0</p>
+      <h1>Art Forger</h1>
+      <p class="lede">First question: can two people connect from where you are?</p>
+      <button id="btn-hide" class="btn small ghost" type="button">Hide</button>
+    </header>
+
+    <section class="card" aria-labelledby="h-play">
+      <h2 id="h-play">Try a room</h2>
+      <label class="field">
+        <span>Your name</span>
+        <input id="name" class="input" maxlength="14" autocomplete="off" spellcheck="false" />
+      </label>
+      <button id="btn-host" class="btn primary wide" type="button">Make a room</button>
+      <p class="or"><span>or join a friend's</span></p>
+      <div class="join">
+        <input id="code" class="input code-input" maxlength="4" placeholder="CODE" aria-label="Room code" autocomplete="off" spellcheck="false" />
+        <button id="btn-join" class="btn" type="button">Join</button>
+      </div>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+
+      <div id="room" class="room" hidden>
+        <p class="room-label">Room code</p>
+        <div id="tiles" class="tiles" aria-label="Room code"></div>
+        <div class="room-actions">
+          <button id="btn-copy-code" class="btn small" type="button">Copy code</button>
+          <button id="btn-leave" class="btn small ghost" type="button">Leave room</button>
+        </div>
+      </div>
+
+      <ul id="players" class="players" aria-label="Players in the room"></ul>
+    </section>
+
+    <section class="card" aria-labelledby="h-checks">
+      <h2 id="h-checks">Network check</h2>
+      <ul id="checks" class="checks"></ul>
+      <button id="btn-copy" class="btn small" type="button">Copy results</button>
+    </section>
+  </aside>
+
+  <button id="reopen" class="btn small" type="button" hidden>Show panel</button>
+  <div id="hud" class="chip" hidden></div>
+  <p id="hint" class="chip hint">Click the room to look around. W A S D to walk, Shift to run, Esc to let go of the mouse.</p>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
