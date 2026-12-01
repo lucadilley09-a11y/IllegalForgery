@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Net } from './net.js';
 import { PLAYER_COLORS, HAT_NAMES, FACE_NAMES, SKIN_TONES, cleanLook, cleanSettings, DEFAULT_SETTINGS, colorIndex, hashString, seededRandom } from './config.js';
-import { buildCharacter, poseCharacter, drawLook } from './character.js';
+import { buildCharacter, poseCharacter, drawLook, setCarry } from './character.js';
 import { makePaintingTexture, drawPainting, paintingTitle, paintingCanvasSize } from './paintings.js';
 import { SketchPad, similarity } from './sketch.js';
 import { CHECK_DEFS, initChecks, setCheck, runNetworkChecks, buildReport, setExtraReport } from './diag.js';
@@ -328,6 +328,7 @@ function startRound(r) {
   round = r;
   if (r.n === 1) { copies.length = 0; studied = -1; }
   if (padOpen) pad.close();
+  resetWalls();
   applyRoles();
   spawnMe();
   phase = 'reveal';
@@ -357,6 +358,7 @@ function leaveGame() {
   if (padOpen) pad.close();
   round = null;
   phase = 'idle';
+  resetWalls();
   hideSplash();
   $('roundchip').hidden = true;
   applyRoles();
@@ -414,7 +416,8 @@ function handIn(canvas, key) {
   drawPainting(orig, seed);
   const sim = similarity(canvas, orig);
   const thumb = (src) => { const c = document.createElement('canvas'); c.width = 200; c.height = Math.round((200 * src.height) / src.width); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.8); };
-  const entry = { key, title: paintingTitle(seed), sim, drawn: thumb(canvas), original: thumb(orig) };
+  const fake = (() => { const c = document.createElement('canvas'); c.width = 256; c.height = Math.round((256 * ow ? 256 * oh / ow : 192)); c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.7); })();
+  const entry = { key, title: paintingTitle(seed), sim, drawn: thumb(canvas), original: thumb(orig), fake, used: false };
   const at = copies.findIndex((c) => c.key === key);
   if (at >= 0) copies[at] = entry; else copies.push(entry);
   toast('Handed in. You find out how close it was when the game ends.');
@@ -424,6 +427,115 @@ function toast(text, ms = 2600) {
   $('studychip').textContent = text;
   $('studychip').hidden = false;
   toastUntil = performance.now() + ms;
+}
+
+// ---- Taking paintings off the wall ----
+
+const carried = [];      // { slot, concealed }
+let lookDist = 99;
+let holdT = 0;
+let needRelease = false;
+const HOLD_TAKE = 2.5, HOLD_SWAP = 4, ACT_RANGE = 3.2;
+let emptyTex = null;
+
+function emptyWallTexture() {
+  if (emptyTex) return emptyTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#2a222f'; g.fillRect(0, 0, 64, 64);
+  g.strokeStyle = '#3a303f'; g.lineWidth = 3;
+  for (let i = -64; i < 64; i += 10) { g.beginPath(); g.moveTo(i, 64); g.lineTo(i + 64, 0); g.stroke(); }
+  emptyTex = new THREE.CanvasTexture(c);
+  emptyTex.colorSpace = THREE.SRGBColorSpace;
+  emptyTex.userData.shared = true;
+  return emptyTex;
+}
+
+function setWall(i, state, img) {
+  const s = paintingSlots[i];
+  if (!s) return;
+  s.state = state;
+  if (s.fakeTex) { s.fakeTex.dispose(); s.fakeTex = null; }
+  if (state === 'original') s.mat.map = s.origMap;
+  else if (state === 'missing' || !img) s.mat.map = emptyWallTexture();
+  else {
+    s.mat.map = emptyWallTexture();
+    const im = new Image();
+    im.onload = () => {
+      if (s.state !== 'fake') return;
+      s.fakeTex = new THREE.Texture(im);
+      s.fakeTex.colorSpace = THREE.SRGBColorSpace;
+      s.fakeTex.needsUpdate = true;
+      s.mat.map = s.fakeTex;
+      s.mat.needsUpdate = true;
+    };
+    im.src = img;
+  }
+  s.mat.needsUpdate = true;
+}
+
+function resetWalls() {
+  paintingSlots.forEach((_, i) => setWall(i, 'original'));
+  carried.length = 0;
+  updateCarryChip();
+}
+
+function myWallId() { return net.myId || 'solo'; }
+
+function onWall(slot, state, img, by) {
+  setWall(slot, state, img);
+  if (by && by === myWallId() && state !== 'original') {
+    if (!carried.some((c) => c.slot === slot)) carried.push({ slot, concealed: false });
+    toast(state === 'fake' ? 'Swapped. Nobody will notice. Probably.' : 'Got it. Press H to hide one under your coat.');
+    updateCarryChip();
+  }
+}
+
+function updateCarryChip() {
+  const chip = $('carrychip');
+  if (!carried.length) { chip.hidden = true; return; }
+  const hid = carried.filter((c) => c.concealed).length;
+  chip.textContent = `Carrying ${carried.length}` + (hid ? ` · ${hid} hidden` : '') + ' · H hides or shows one';
+  chip.hidden = false;
+}
+
+function toggleConceal() {
+  if (!carried.length) return;
+  const hidden = carried.find((c) => c.concealed);
+  if (hidden) hidden.concealed = false; else carried[0].concealed = true;
+  updateCarryChip();
+}
+
+function copyFor(slot) { return copies.find((c) => c.key === slot && c.fake && !c.used); }
+
+function actionTarget() {
+  if (lookCandidate < 0 || lookDist > ACT_RANGE) return -1;
+  if (paintingSlots[lookCandidate].state !== 'original') return -1;
+  return lookCandidate;
+}
+
+function stepAction(dt) {
+  const target = (mode === 'play' && !padOpen && phase !== 'reveal' && phase !== 'over' && roleOf(net.myId) !== 'guard') ? actionTarget() : -1;
+  const bar = $('holdbar');
+  if (!keys.has('KeyE')) needRelease = false;
+  if (target < 0 || !keys.has('KeyE') || needRelease) {
+    holdT = 0;
+    bar.hidden = true;
+    return;
+  }
+  const copy = copyFor(target);
+  const need = copy ? HOLD_SWAP : HOLD_TAKE;
+  holdT += dt;
+  bar.hidden = false;
+  $('holdfill').style.width = Math.min(100, (holdT / need) * 100) + '%';
+  if (holdT < need) return;
+  holdT = 0; needRelease = true; bar.hidden = true;
+  const state = copy ? 'fake' : 'missing';
+  if (copy) copy.used = true;
+  if (net.role === 'host') net.claimWall(target, state, copy && copy.fake, myWallId());
+  else if (net.role === 'client') net.actWall(target, state, copy && copy.fake);
+  else onWall(target, state, copy && copy.fake, myWallId());
 }
 
 // Which painting is the player looking at, close up? Looking long enough counts as studying it.
@@ -444,12 +556,14 @@ function stepStudy(dt, now) {
     if (-(dx * s.nx + dz * s.nz) / dist < 0.35) continue; // standing behind or beside its wall
     best = i; bestDist = dist;
   }
+  lookDist = best >= 0 ? bestDist : 99;
   if (best !== lookCandidate) { lookCandidate = best; lookDwell = 0; }
   else if (best >= 0) lookDwell += dt;
   if (best >= 0 && lookDwell >= 0.8) studied = best;
   if (now < toastUntil) return;
   if (best >= 0) {
-    chip.textContent = `\u201c${paintingTitle(seedFor(best))}\u201d` + (studied === best ? ' \u00b7 press Q to sketch it' : '');
+    const can = actionTarget() === best;
+    chip.textContent = `\u201c${paintingTitle(seedFor(best))}\u201d` + (paintingSlots[best].state !== 'original' ? ' \u00b7 gone from the wall' : (studied === best ? ' \u00b7 Q to sketch' : '') + (can ? (copyFor(best) ? ' \u00b7 hold E to swap in your copy' : ' \u00b7 hold E to take it down') : ''));
     chip.hidden = false;
   } else if (!chip.hidden) chip.hidden = true;
 }
@@ -485,7 +599,8 @@ const net = new Net({
   onPlayerRenamed: (id, name) => renamePlayer(id, name),
   onSeed: (seed) => reseedPaintings(seed),
   onStart: () => { setStatus('The host started the game.', 'ok'); setMode('play'); renderPlayers(); },
-  onState: (id, p, r, f) => applyState(id, p, r, f),
+  onState: (id, p, r, f, c) => applyState(id, p, r, f, c),
+  onWall: (slot, state, img, by) => onWall(slot, state, img, by),
   onPing: (ms) => { pingMs = ms; updateHud(); },
   onReset: () => {
     for (const id of [...players.keys()]) removePlayer(id, true);
@@ -731,9 +846,9 @@ function reseedPaintings(seed) {
   paintingSeed = seed >>> 0;
   if (!renderer) return;
   paintingSlots.forEach((s, i) => {
-    if (s.mat.map) s.mat.map.dispose();
-    s.mat.map = makePaintingTexture(seedFor(i), s.aspect);
-    s.mat.needsUpdate = true;
+    if (s.origMap) s.origMap.dispose();
+    s.origMap = makePaintingTexture(seedFor(i), s.aspect);
+    if (s.state === 'original') { s.mat.map = s.origMap; s.mat.needsUpdate = true; }
   });
 }
 
@@ -1007,7 +1122,7 @@ function buildRoom() {
     const artMat = new THREE.MeshLambertMaterial({
       map: makePaintingTexture(seedFor(n - 1), w / h), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
     });
-    paintingSlots.push({ mat: artMat, aspect: w / h, x, z, nx: Math.sin(rotY), nz: Math.cos(rotY) });
+    paintingSlots.push({ mat: artMat, aspect: w / h, x, z, nx: Math.sin(rotY), nz: Math.cos(rotY), state: 'original', origMap: artMat.map, fakeTex: null });
     const art = new THREE.Mesh(new THREE.PlaneGeometry(w, h), artMat);
     art.position.z = 0.2; // the frame's face is at 0.18; stay clear of it
     const label = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.29), labelMats[n % 4]);
@@ -1357,9 +1472,10 @@ function removePlayer(id, silent) {
   if (!silent) renderPlayers();
 }
 
-function applyState(id, p, r, f) {
+function applyState(id, p, r, f, c) {
   const pl = players.get(id);
   if (!pl || !Array.isArray(p)) return;
+  pl.carry = Array.isArray(c) ? c.slice(0, 6).map((n) => Math.floor(Number(n))).filter((n) => n >= 0 && n < 200) : [];
   pl.pad = ((Number(f) || 0) & 1) === 1;
   pl.tx = Number(p[0]) || 0;
   pl.tz = Number(p[1]) || 0;
@@ -1389,6 +1505,7 @@ window.addEventListener('keydown', (e) => {
   if (mode !== 'play') return;
   if (e.code === 'Escape') { setMode('menu'); return; }
   if (e.code === 'KeyQ' && !e.repeat) { openPad(); return; }
+  if (e.code === 'KeyH' && !e.repeat) { toggleConceal(); return; }
   keys.add(e.code);
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
 });
@@ -1451,7 +1568,8 @@ function stepMe(dt) {
   const s = frozen ? 0 : (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
   if (f || s) {
     const len = Math.hypot(f, s);
-    const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 6.2 : 3.8;
+    const vis = carried.filter((c) => !c.concealed).length, hid = carried.length - vis;
+    const speed = (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 6.2 : 3.8) * Math.max(0.55, 1 - 0.08 * vis - 0.03 * hid);
     const sin = Math.sin(me.yaw), cos = Math.cos(me.yaw);
     me.x += ((-sin * f + cos * s) / len) * speed * dt;
     me.z += ((-cos * f - sin * s) / len) * speed * dt;
@@ -1470,6 +1588,11 @@ function stepRemote(dt, now) {
     p.moving = Math.hypot(dx, dz) > 0.03;
     p.x += dx * k;
     p.z += dz * k;
+    const ck = (p.carry || []).join(',');
+    if (ck !== p.carryKey) {
+      p.carryKey = ck;
+      setCarry(p.avatar, (p.carry || []).map((n) => paintingSlots[n] && paintingSlots[n].origMap).filter(Boolean));
+    }
     let dy = p.tyaw - p.yaw;
     dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     p.yaw += dy * k;
@@ -1584,13 +1707,14 @@ function frame(now) {
 
   stepMe(dt);
   stepStudy(dt, now);
+  stepAction(dt);
   updateRoundChip(now);
   stepRemote(dt, now);
 
   sendClock += dt;
   if (sendClock >= 1 / 15) {
     sendClock = 0;
-    net.sendState(me.x, me.z, me.yaw, padOpen ? 1 : 0);
+    net.sendState(me.x, me.z, me.yaw, padOpen ? 1 : 0, carried.filter((c) => !c.concealed).map((c) => c.slot));
   }
 
   if (scaleDirty) { scaleDirty = false; resize(); }
@@ -1666,6 +1790,12 @@ window.__af = {
     pad.ctx.drawImage(t, 0, 0, pad.canvas.width, pad.canvas.height);
   },
   copies: () => copies,
+  carried: () => carried.map((c) => ({ ...c })),
+  wallState: (i) => paintingSlots[i] && paintingSlots[i].state,
+  hold: (on) => { on ? keys.add('KeyE') : keys.delete('KeyE'); },
+  conceal: () => toggleConceal(),
+  look: () => ({ cand: lookCandidate, dist: lookDist }),
+  remoteCarry: (id) => { const p = players.get(id); return p && p.carry; },
   studied: () => studied,
   openPad: () => openPad(),
   padInfo: () => ({ open: padOpen }),

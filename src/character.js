@@ -258,3 +258,21 @@ export function drawLook(canvas, lookIn) {
   g.restore();
   if (look.h > 0) HAT2D(g, look.h, cx, headTop + hs * 0.03, hs);
 }
+
+// Paintings carried in plain view, hung on the back. textures: one per painting.
+export function setCarry(root, textures) {
+  const model = root.children[0];
+  if (root.userData.carryGroup) {
+    root.userData.carryGroup.traverse((o) => { if (o.material) o.material.dispose(); if (o.geometry) o.geometry.dispose(); });
+    model.remove(root.userData.carryGroup);
+  }
+  const g = new THREE.Group();
+  textures.slice(0, 5).forEach((tex, i) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.34, 0.03), new THREE.MeshLambertMaterial({ map: tex, flatShading: true }));
+    m.position.set((i - 2) * 0.05, 1.0 + (i % 2) * 0.04, 0.33 + i * 0.035);
+    m.rotation.set(0.05, Math.PI, (i - 2) * 0.05);
+    g.add(m);
+  });
+  model.add(g);
+  root.userData.carryGroup = g;
+}

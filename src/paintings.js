@@ -391,6 +391,7 @@ export function makePaintingTexture(seed, aspect) {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
+  t.userData.shared = true; // also drawn on carried paintings; never disposed with a character
   return t;
 }
 

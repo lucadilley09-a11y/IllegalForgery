@@ -655,3 +655,21 @@ kbd { font-family: var(--display); font-size: 12px; font-weight: 800; padding: 0
 .copy figcaption { font-family: var(--display); font-size: 13px; font-weight: 500; color: var(--ink-soft); margin-top: 2px; }
 .copy-head { grid-column: 1 / -1; display: flex; justify-content: space-between; font-family: var(--display); font-size: 16px; font-weight: 600; }
 .copy-head b { color: var(--accent); }
+
+/* ---------------- Taking paintings ---------------- */
+
+#carrychip { top: 56px; left: 50%; transform: translateX(-50%); white-space: nowrap; }
+#holdbar {
+  position: fixed;
+  bottom: 104px;
+  left: 50%;
+  width: 220px;
+  height: 18px;
+  transform: translateX(-50%);
+  background: var(--card);
+  border: var(--line) solid var(--ink);
+  border-radius: 99px;
+  box-shadow: 0 3px 0 var(--ink);
+  overflow: hidden;
+}
+#holdfill { display: block; height: 100%; width: 0; background: var(--accent); }

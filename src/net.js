@@ -36,6 +36,7 @@ export class Net {
     this.started = false;
     this.match = null; // host only: { n, of, guardsOf }
     this.round = null; // the round in play: { n, of, guards, forgers, secs }
+    this.walls = new Map(); // host only: painting slot -> { state, img } for every painting that is not on its wall as the original
     this.looks = new Map(); // host only: id -> look
     this.settings = { ...DEFAULT_SETTINGS };
     this.pingTimer = null;
@@ -159,14 +160,15 @@ export class Net {
         seed: this.seed,
         settings: this.settings,
         round: this.round,
+        walls: [...this.walls].map(([slot, w]) => ({ slot, state: w.state, img: w.img })),
       });
       this._broadcast({ t: 'join', id: conn.peer, name, look }, conn.peer);
       this.h.onPlayerJoined(conn.peer, name, look);
       this.h.onLink('ok', `Connected: ${this.conns.size} other player${this.conns.size === 1 ? '' : 's'} in the room`);
       this.h.onStatus(`${name} joined the room.`, 'ok');
     } else if (d.t === 's') {
-      this.h.onState(conn.peer, d.p, d.r, d.f);
-      this._broadcast({ t: 's', id: conn.peer, p: d.p, r: d.r, f: d.f }, conn.peer);
+      this.h.onState(conn.peer, d.p, d.r, d.f, d.c);
+      this._broadcast({ t: 's', id: conn.peer, p: d.p, r: d.r, f: d.f, c: d.c }, conn.peer);
     } else if (d.t === 'ready') {
       if (!this.names.has(conn.peer) || this.started) return;
       const ready = !!d.ready;
@@ -179,6 +181,9 @@ export class Net {
       this.names.set(conn.peer, name);
       this._broadcast({ t: 'name', id: conn.peer, name }, conn.peer);
       this.h.onPlayerRenamed?.(conn.peer, name);
+    } else if (d.t === 'act') {
+      if (!this.names.has(conn.peer)) return;
+      this.claimWall(d.slot, d.state, d.img, conn.peer);
     } else if (d.t === 'look') {
       if (!this.names.has(conn.peer)) return;
       const look = cleanLook(d.look);
@@ -282,6 +287,7 @@ export class Net {
       if (this.started) this.h.onStart?.();
       this.round = d.round || null;
       if (this.round) this.h.onRound?.(this.round);
+      for (const w of d.walls || []) this.h.onWall?.(w.slot, w.state, w.img, null);
       this.h.onLink('ok', 'Connected to the host');
       this.pingTimer = setInterval(() => {
         if (this.hostConn && this.hostConn.open) this.hostConn.send({ t: 'ping', ts: performance.now() });
@@ -296,11 +302,13 @@ export class Net {
     } else if (d.t === 'left') {
       this.h.onPlayerLeft(d.id);
     } else if (d.t === 's') {
-      this.h.onState(d.id, d.p, d.r, d.f);
+      this.h.onState(d.id, d.p, d.r, d.f, d.c);
     } else if (d.t === 'ready') {
       this.h.onReady?.(d.id, !!d.ready);
     } else if (d.t === 'name') {
       this.h.onPlayerRenamed?.(d.id, cleanName(d.name));
+    } else if (d.t === 'wall') {
+      this.h.onWall?.(d.slot, d.state, d.img, d.by);
     } else if (d.t === 'round') {
       this.round = { n: d.n, of: d.of, guards: d.guards || [], forgers: d.forgers || [], secs: d.secs };
       this.h.onRound?.(this.round);
@@ -358,10 +366,31 @@ export class Net {
     const guards = m.guardsOf(m.n);
     m.n++;
     const forgers = [...this.names.keys()].filter((id) => !guards.includes(id));
+    this.walls.clear(); // a fresh museum every round
     this.round = { n: m.n, of: m.of, guards, forgers, secs: this.settings.minutes * 60 };
     this._broadcast({ t: 'round', ...this.round });
     this.h.onRound?.(this.round);
     return true;
+  }
+
+  // Host decides who gets a painting. The first request for a painting that is still on its wall wins.
+  claimWall(slot, state, img, by) {
+    if (this.role !== 'host') return false;
+    slot = Math.floor(Number(slot));
+    if (!(slot >= 0 && slot < 200) || (state !== 'fake' && state !== 'missing') || this.walls.has(slot)) return false;
+    img = state === 'fake' && typeof img === 'string' && img.length < 90000 && img.startsWith('data:image/') ? img : null;
+    if (state === 'fake' && !img) state = 'missing';
+    this.walls.set(slot, { state, img });
+    this._broadcast({ t: 'wall', slot, state, img, by });
+    this.h.onWall?.(slot, state, img, by);
+    return true;
+  }
+
+  // A guest asks the host for a painting.
+  actWall(slot, state, img) {
+    if (this.role === 'client' && this.connected && this.hostConn && this.hostConn.open) {
+      this.hostConn.send({ t: 'act', slot, state, img });
+    }
   }
 
   // Host only: after the last round, back to the lobby for another go.
@@ -407,14 +436,14 @@ export class Net {
 
   // ---- Both ----
 
-  sendState(x, z, yaw, flags = 0) {
+  sendState(x, z, yaw, flags = 0, carry) {
     if (!this.role) return;
     const p = [round2(x), round2(z)];
     const r = round2(yaw);
     if (this.role === 'host') {
-      this._broadcast({ t: 's', id: this.myId, p, r, f: flags });
+      this._broadcast({ t: 's', id: this.myId, p, r, f: flags, c: carry });
     } else if (this.connected && this.hostConn && this.hostConn.open) {
-      this.hostConn.send({ t: 's', p, r, f: flags });
+      this.hostConn.send({ t: 's', p, r, f: flags, c: carry });
     }
   }
 
