@@ -60,7 +60,7 @@ html, body {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  background: radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(120, 60, 160, 0.16) 100%);
+  background: radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(14, 9, 22, 0.55) 100%);
 }
 
 /* ---------------- Panel ---------------- */
