@@ -1,5 +1,9 @@
 # Art Forger patch notes
 
+## v0.6.2
+- Lobby stage: changing your look rebuilds your model in place (no teleport and fly-back).
+- Disguised forgers turn at a steady 4.5 rad/s like visitors.
+
 ## v0.6.1
 - Bookcases/cabinets rebuilt as open frames (no z-fighting); only placed on real walls; glass cabinets show items.
 - Back-room shelf z-fight fixed.

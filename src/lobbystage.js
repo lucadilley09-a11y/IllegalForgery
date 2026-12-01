@@ -136,13 +136,15 @@ export function createLobbyStage({ scene, makeAvatar, disposeAvatar }) {
       const key = r.name + '|' + JSON.stringify(r.look);
       let f = folks.get(r.id);
       if (!f || f.key !== key) {
+        const prev = f ? { x: f.x, y: f.y, z: f.z } : null; // changing your look rebuilds the model: it stays exactly where it stood
         if (f) { group.remove(f.avatar); disposeAvatar(f.avatar); if (f.badge) { f.badge.material.map.dispose(); f.badge.material.dispose(); } }
         const avatar = makeAvatar(r.id, r.name, r.look, 'forger');
         group.add(avatar); // moves it out of the world scene
         glowUp(avatar);
         if (avatar.userData.tag) avatar.userData.tag.scale.multiplyScalar(0.8);
         f = { key, avatar, badge: null, badgeKey: '', x: 0, y: 0, z: 0, i };
-        const sp = spots[order[i]]; f.x = sp.x; f.y = sp.y; f.z = sp.z + 3; // walks in from the front
+        const sp = spots[order[i]]; if (prev) { f.x = prev.x; f.y = prev.y; f.z = prev.z; } else { f.x = sp.x; f.y = sp.y; f.z = sp.z + 3; } // new people walk in from the front
+        avatar.position.set(f.x, f.y, f.z); avatar.rotation.y = Math.PI;
         folks.set(r.id, f);
       }
       f.i = i; f.ready = !!r.ready; f.slot = order[i]; f.you = !!r.you; f.target = spots[order[i]];
@@ -196,6 +198,7 @@ export function createLobbyStage({ scene, makeAvatar, disposeAvatar }) {
     show(on) { if (group.visible !== on) { group.visible = on; if (on) repaint(); } },
     setPlayers,
     update,
+    positions() { return [...folks.entries()].map(([id, f]) => [id, +f.x.toFixed(2), +f.y.toFixed(2), +f.z.toFixed(2)]); },
     // Where the camera should be for the current crowd: a slow sway, further back for bigger groups.
     cameraPose(time) {
       const n = Math.max(1, count);

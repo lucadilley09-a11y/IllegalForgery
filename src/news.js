@@ -3,6 +3,17 @@
 
 export const NEWS = [
   {
+    version: '0.6.2',
+    date: '2026-12-01',
+    title: 'Lobby look changes and turning',
+    sections: [
+      ['Fixes', [
+        'Changing your hat, face, shirt or skin in the lobby no longer makes your character teleport and fly back; it just changes in place.',
+        'To a guard, a forger now turns at a steady speed, like a visitor, instead of swinging round in a blink.',
+      ]],
+    ],
+  },
+  {
     version: '0.6.1',
     date: '2026-12-01',
     title: 'Lobby and bookcase fixes',

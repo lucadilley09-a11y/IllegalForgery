@@ -2611,7 +2611,7 @@ function stepRemote(dt, now) {
     if (disg) { if (p.moving) p.dYaw = Math.atan2(-dx, -dz); } else p.dYaw = undefined;
     let dy = (p.dYaw === undefined ? p.tyaw : p.dYaw) - p.yaw;
     dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-    p.yaw += dy * (disg ? Math.min(1, dt * 5) : k);
+    p.yaw += disg ? Math.max(-4.5 * dt, Math.min(4.5 * dt, dy)) : dy * k;   // a visitor-style turn: a steady swing, never a snap
     p.avatar.position.set(p.x, heightAt(stairsNow, FH, p.x, p.z, p.fl), p.z);
     p.avatar.rotation.y = p.yaw;
     const u = p.avatar.userData;
@@ -2841,6 +2841,8 @@ setExtraReport(() => [
 
 // Handy for automated checks. Not used by the game.
 window.__af = {
+  stagePos: () => (lobbyStage ? lobbyStage.positions() : null),
+  remoteYaw: (id) => { const p = players.get(id); return p && p.avatar ? p.avatar.rotation.y : null; },
   floaters: () => window.__floaters || null,
   zfights: () => window.__zfights || null,
   // Walk-grid audit for the current map: which spots a player can stand on, and which of those connect to the spawn.
