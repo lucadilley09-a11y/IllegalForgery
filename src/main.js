@@ -1484,9 +1484,6 @@ function buildRoom() {
   doorLight.position.set(0, 3.6, ROOM + 5);
   scene.add(doorLight);
   warmLights.push(doorLight);
-  const yardLight = new THREE.PointLight(0xffd9a8, 26, 26, 2);
-  yardLight.position.set(0, 4.5, ROOM + 12);
-  scene.add(yardLight);
   for (let i = 0; i < 6; i++) pool('warm', VAN_X(i), VAN_Z - 4, 5, 5);
   warmLights.push(yardLight);
   // low-poly trees past the fence
