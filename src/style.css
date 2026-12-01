@@ -595,3 +595,63 @@ kbd { font-family: var(--display); font-size: 12px; font-weight: 800; padding: 0
 #splash .btn { margin-top: 16px; }
 
 @media (prefers-reduced-motion: reduce) { .splash-card, #splash { animation: none; } }
+
+/* ---------------- Sketchpad ---------------- */
+
+#studychip { bottom: 64px; left: 50%; transform: translateX(-50%); white-space: nowrap; }
+
+#pad {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(24, 17, 31, 0.55);
+}
+.pad-card {
+  max-width: 100%;
+  max-height: 100%;
+  overflow: auto;
+  padding: 12px 16px 16px;
+  background: var(--card);
+  border: var(--line) solid var(--ink);
+  border-radius: var(--r);
+  box-shadow: 0 6px 0 var(--ink);
+  animation: pop 200ms var(--ease);
+}
+.pad-title { margin: 0 0 8px; font-family: var(--display); font-size: 20px; font-weight: 600; }
+.pad-body { display: flex; gap: 16px; align-items: flex-start; }
+.pad-canvas {
+  display: block;
+  width: min(520px, 56vw);
+  background: #f6f1e4;
+  border: var(--line) solid var(--ink);
+  border-radius: var(--r-s);
+  cursor: crosshair;
+  touch-action: none;
+}
+.pad-side { width: 200px; display: flex; flex-direction: column; gap: 12px; }
+.pad-tools .seg-btn, .pad-sizes .seg-btn { flex: 1; padding: 4px 6px; }
+.pad-swatches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; justify-items: center; }
+.pad-row { display: flex; gap: 8px; }
+.pad-row .btn { flex: 1; }
+.pad-note { margin: 0; font-family: var(--display); font-size: 15px; font-weight: 500; line-height: 1.3; color: var(--ink-soft); }
+.pad-side .btn.primary { width: 100%; }
+.pad-side .btn.ghost { width: 100%; }
+
+@media (max-width: 720px) {
+  .pad-body { flex-direction: column; }
+  .pad-canvas { width: 86vw; }
+  .pad-side { width: 100%; }
+}
+
+/* ---------------- Copies on the end screen ---------------- */
+
+.copies { margin-top: 16px; display: flex; flex-direction: column; gap: 10px; max-height: 38vh; overflow: auto; text-align: left; }
+.copy { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: end; }
+.copy figure { margin: 0; }
+.copy img { display: block; width: 100%; border: 2px solid var(--ink); border-radius: var(--r-s); background: #f6f1e4; }
+.copy figcaption { font-family: var(--display); font-size: 13px; font-weight: 500; color: var(--ink-soft); margin-top: 2px; }
+.copy-head { grid-column: 1 / -1; display: flex; justify-content: space-between; font-family: var(--display); font-size: 16px; font-weight: 600; }
+.copy-head b { color: var(--accent); }

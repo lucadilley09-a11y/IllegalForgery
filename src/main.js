@@ -6,7 +6,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Net } from './net.js';
 import { PLAYER_COLORS, HAT_NAMES, FACE_NAMES, SKIN_TONES, cleanLook, cleanSettings, DEFAULT_SETTINGS, colorIndex, hashString, seededRandom } from './config.js';
 import { buildCharacter, poseCharacter, drawLook } from './character.js';
-import { makePaintingTexture, drawPainting } from './paintings.js';
+import { makePaintingTexture, drawPainting, paintingTitle, paintingCanvasSize } from './paintings.js';
+import { SketchPad, similarity } from './sketch.js';
 import { CHECK_DEFS, initChecks, setCheck, runNetworkChecks, buildReport, setExtraReport } from './diag.js';
 
 const $ = (id) => document.getElementById(id);
@@ -307,10 +308,26 @@ function showSplash(kicker, title, accentWord, accentClass, sub, button) {
   $('splash-btn').hidden = !button;
   $('splash').hidden = false;
 }
-function hideSplash() { clearTimeout(splashTimer); $('splash').hidden = true; }
+function hideSplash() { clearTimeout(splashTimer); $('splash').hidden = true; $('splash-copies').hidden = true; }
+
+function renderCopies() {
+  const box = $('splash-copies');
+  box.replaceChildren();
+  box.hidden = copies.length === 0;
+  for (const c of copies) {
+    const row = elt('div', 'copy');
+    const head = elt('div', 'copy-head');
+    head.append(elt('span', '', c.title), elt('b', '', `${c.sim}% close`));
+    const fig = (src, cap) => { const f = elt('figure'); const img = document.createElement('img'); img.src = src; img.alt = cap; f.append(img, elt('figcaption', '', cap)); return f; };
+    row.append(head, fig(c.drawn, 'Yours'), fig(c.original, 'The real one'));
+    box.append(row);
+  }
+}
 
 function startRound(r) {
   round = r;
+  if (r.n === 1) { copies.length = 0; studied = -1; }
+  if (padOpen) pad.close();
   applyRoles();
   spawnMe();
   phase = 'reveal';
@@ -332,10 +349,12 @@ function showOver() {
   phase = 'over';
   if (document.pointerLockElement) document.exitPointerLock(); // the mouse has to be free to press the button
   const host = net.role === 'host';
+  renderCopies();
   showSplash("That's the game", 'Everyone has guarded.', '', '', host ? 'Scoring comes in a later update. For now, head back to the lobby to go again.' : 'Waiting for the host to head back to the lobby.', host);
 }
 
 function leaveGame() {
+  if (padOpen) pad.close();
   round = null;
   phase = 'idle';
   hideSplash();
@@ -356,6 +375,84 @@ function updateRoundChip(now) {
 }
 
 $('splash-btn').addEventListener('click', () => net.backToLobby());
+
+// ---- Studying and sketching ----
+
+let studied = -1;        // the painting this player last looked at properly
+let lookCandidate = -1;
+let lookDwell = 0;
+let padOpen = false;
+let toastUntil = 0;
+const copies = [];       // what this player has handed in: { key, title, sim, drawn, original }
+const STUDY_RANGE = 4.8;
+
+const pad = new SketchPad($('pad'), {
+  onSubmit: (canvas, key) => handIn(canvas, key),
+  onClose: () => { padOpen = false; if (mode === 'play') requestLook(); },
+});
+
+function canSketch() {
+  return mode === 'play' && phase !== 'reveal' && phase !== 'over' && roleOf(net.myId) !== 'guard';
+}
+
+function openPad() {
+  if (!canSketch()) return;
+  if (studied < 0) { toast('Look at a painting for a moment first, then press Q.'); return; }
+  const slot = paintingSlots[studied];
+  padOpen = true;
+  keys.clear();
+  if (document.pointerLockElement) document.exitPointerLock();
+  pad.open({ key: studied, title: paintingTitle(seedFor(studied)), aspect: slot.aspect });
+}
+
+function handIn(canvas, key) {
+  const slot = paintingSlots[key];
+  const seed = seedFor(key);
+  const [ow, oh] = paintingCanvasSize(slot.aspect);
+  const orig = document.createElement('canvas');
+  orig.width = ow; orig.height = oh;
+  drawPainting(orig, seed);
+  const sim = similarity(canvas, orig);
+  const thumb = (src) => { const c = document.createElement('canvas'); c.width = 200; c.height = Math.round((200 * src.height) / src.width); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.8); };
+  const entry = { key, title: paintingTitle(seed), sim, drawn: thumb(canvas), original: thumb(orig) };
+  const at = copies.findIndex((c) => c.key === key);
+  if (at >= 0) copies[at] = entry; else copies.push(entry);
+  toast('Handed in. You find out how close it was when the game ends.');
+}
+
+function toast(text, ms = 2600) {
+  $('studychip').textContent = text;
+  $('studychip').hidden = false;
+  toastUntil = performance.now() + ms;
+}
+
+// Which painting is the player looking at, close up? Looking long enough counts as studying it.
+function stepStudy(dt, now) {
+  const chip = $('studychip');
+  if (!renderer || mode !== 'play' || padOpen || phase === 'reveal' || phase === 'over' || roleOf(net.myId) === 'guard') {
+    if (!chip.hidden && now > toastUntil) chip.hidden = true;
+    return;
+  }
+  const fx = -Math.sin(me.yaw), fz = -Math.cos(me.yaw);
+  let best = -1, bestDist = STUDY_RANGE;
+  for (let i = 0; i < paintingSlots.length; i++) {
+    const s = paintingSlots[i];
+    const dx = s.x - me.x, dz = s.z - me.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > bestDist || dist < 0.3) continue;
+    if ((dx * fx + dz * fz) / dist < 0.82) continue;     // not looking at it
+    if (-(dx * s.nx + dz * s.nz) / dist < 0.35) continue; // standing behind or beside its wall
+    best = i; bestDist = dist;
+  }
+  if (best !== lookCandidate) { lookCandidate = best; lookDwell = 0; }
+  else if (best >= 0) lookDwell += dt;
+  if (best >= 0 && lookDwell >= 0.8) studied = best;
+  if (now < toastUntil) return;
+  if (best >= 0) {
+    chip.textContent = `\u201c${paintingTitle(seedFor(best))}\u201d` + (studied === best ? ' \u00b7 press Q to sketch it' : '');
+    chip.hidden = false;
+  } else if (!chip.hidden) chip.hidden = true;
+}
 
 // ---------------------------------------------------------------------------
 // Networking
@@ -388,7 +485,7 @@ const net = new Net({
   onPlayerRenamed: (id, name) => renamePlayer(id, name),
   onSeed: (seed) => reseedPaintings(seed),
   onStart: () => { setStatus('The host started the game.', 'ok'); setMode('play'); renderPlayers(); },
-  onState: (id, p, r) => applyState(id, p, r),
+  onState: (id, p, r, f) => applyState(id, p, r, f),
   onPing: (ms) => { pingMs = ms; updateHud(); },
   onReset: () => {
     for (const id of [...players.keys()]) removePlayer(id, true);
@@ -910,7 +1007,7 @@ function buildRoom() {
     const artMat = new THREE.MeshLambertMaterial({
       map: makePaintingTexture(seedFor(n - 1), w / h), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
     });
-    paintingSlots.push({ mat: artMat, aspect: w / h });
+    paintingSlots.push({ mat: artMat, aspect: w / h, x, z, nx: Math.sin(rotY), nz: Math.cos(rotY) });
     const art = new THREE.Mesh(new THREE.PlaneGeometry(w, h), artMat);
     art.position.z = 0.2; // the frame's face is at 0.18; stay clear of it
     const label = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.29), labelMats[n % 4]);
@@ -1260,9 +1357,10 @@ function removePlayer(id, silent) {
   if (!silent) renderPlayers();
 }
 
-function applyState(id, p, r) {
+function applyState(id, p, r, f) {
   const pl = players.get(id);
   if (!pl || !Array.isArray(p)) return;
+  pl.pad = ((Number(f) || 0) & 1) === 1;
   pl.tx = Number(p[0]) || 0;
   pl.tz = Number(p[1]) || 0;
   pl.tyaw = Number(r) || 0;
@@ -1283,9 +1381,14 @@ let dragging = false;
 
 const typing = (e) => e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
 window.addEventListener('keydown', (e) => {
+  if (padOpen) {
+    if (e.code === 'Escape' || e.code === 'KeyQ') { e.preventDefault(); pad.close(); }
+    return;
+  }
   if (typing(e)) return;
   if (mode !== 'play') return;
   if (e.code === 'Escape') { setMode('menu'); return; }
+  if (e.code === 'KeyQ' && !e.repeat) { openPad(); return; }
   keys.add(e.code);
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
 });
@@ -1305,7 +1408,7 @@ canvas.addEventListener('mousedown', () => { if (mode === 'play') dragging = tru
 window.addEventListener('mouseup', () => { dragging = false; });
 // Esc while the mouse is captured: the browser releases it, so bring the menu back.
 document.addEventListener('pointerlockchange', () => {
-  if (!document.pointerLockElement && mode === 'play' && phase !== 'over') setMode('menu');
+  if (!document.pointerLockElement && mode === 'play' && phase !== 'over' && !padOpen) setMode('menu');
 });
 window.addEventListener('mousemove', (e) => {
   if (mode !== 'play') return;
@@ -1343,7 +1446,7 @@ function stepMe(dt) {
     camera.rotation.set(me.pitch * 0.5, me.yaw + Math.sin(t * 0.18) * 0.5, 0);
     return;
   }
-  const frozen = phase === 'reveal' || phase === 'over';
+  const frozen = phase === 'reveal' || phase === 'over' || padOpen;
   const f = frozen ? 0 : (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
   const s = frozen ? 0 : (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
   if (f || s) {
@@ -1375,6 +1478,8 @@ function stepRemote(dt, now) {
     const u = p.avatar.userData;
     u.amount += ((p.moving ? 1 : 0) - u.amount) * Math.min(1, dt * 10);
     if (p.moving) u.phase += dt * 11;
+    u.rig = u.rig || p.avatar.userData.rig;
+    u.rig.pad.visible = !!p.pad;
     poseCharacter(p.avatar, u.phase, u.amount);
   }
 }
@@ -1417,7 +1522,7 @@ function applyTier(next) {
 }
 
 function paintGfxControls() {
-  for (const btn of document.querySelectorAll('.seg-btn')) {
+  for (const btn of document.querySelectorAll('.gfx .seg-btn')) {
     btn.setAttribute('aria-pressed', String(btn.dataset.q === gfxSetting));
   }
   const now = $('gfx-now');
@@ -1437,7 +1542,7 @@ function setGraphics(choice) {
   applyTier(choice === 'auto' ? 'high' : choice);
 }
 
-for (const btn of document.querySelectorAll('.seg-btn')) {
+for (const btn of document.querySelectorAll('.gfx .seg-btn')) {
   btn.addEventListener('click', () => setGraphics(btn.dataset.q));
 }
 
@@ -1478,13 +1583,14 @@ function frame(now) {
   last = now;
 
   stepMe(dt);
+  stepStudy(dt, now);
   updateRoundChip(now);
   stepRemote(dt, now);
 
   sendClock += dt;
   if (sendClock >= 1 / 15) {
     sendClock = 0;
-    net.sendState(me.x, me.z, me.yaw);
+    net.sendState(me.x, me.z, me.yaw, padOpen ? 1 : 0);
   }
 
   if (scaleDirty) { scaleDirty = false; resize(); }
@@ -1551,6 +1657,18 @@ window.__af = {
   me,
   where: () => ({ x: me.x, z: me.z, yaw: me.yaw }),
   place: (x, z, yaw = 0) => { me.x = x; me.z = z; me.yaw = yaw; },
+  slots: () => paintingSlots.map((s) => ({ x: s.x, z: s.z, nx: s.nx, nz: s.nz, aspect: s.aspect })),
+  paintPadWithOriginal: () => {
+    const slot = paintingSlots[studied];
+    const [ow, oh] = paintingCanvasSize(slot.aspect);
+    const t = document.createElement('canvas'); t.width = ow; t.height = oh;
+    drawPainting(t, seedFor(studied));
+    pad.ctx.drawImage(t, 0, 0, pad.canvas.width, pad.canvas.height);
+  },
+  copies: () => copies,
+  studied: () => studied,
+  openPad: () => openPad(),
+  padInfo: () => ({ open: padOpen }),
   round: () => round,
   phase: () => phase,
   mode: () => mode,

@@ -165,8 +165,8 @@ export class Net {
       this.h.onLink('ok', `Connected: ${this.conns.size} other player${this.conns.size === 1 ? '' : 's'} in the room`);
       this.h.onStatus(`${name} joined the room.`, 'ok');
     } else if (d.t === 's') {
-      this.h.onState(conn.peer, d.p, d.r);
-      this._broadcast({ t: 's', id: conn.peer, p: d.p, r: d.r }, conn.peer);
+      this.h.onState(conn.peer, d.p, d.r, d.f);
+      this._broadcast({ t: 's', id: conn.peer, p: d.p, r: d.r, f: d.f }, conn.peer);
     } else if (d.t === 'ready') {
       if (!this.names.has(conn.peer) || this.started) return;
       const ready = !!d.ready;
@@ -296,7 +296,7 @@ export class Net {
     } else if (d.t === 'left') {
       this.h.onPlayerLeft(d.id);
     } else if (d.t === 's') {
-      this.h.onState(d.id, d.p, d.r);
+      this.h.onState(d.id, d.p, d.r, d.f);
     } else if (d.t === 'ready') {
       this.h.onReady?.(d.id, !!d.ready);
     } else if (d.t === 'name') {
@@ -407,14 +407,14 @@ export class Net {
 
   // ---- Both ----
 
-  sendState(x, z, yaw) {
+  sendState(x, z, yaw, flags = 0) {
     if (!this.role) return;
     const p = [round2(x), round2(z)];
     const r = round2(yaw);
     if (this.role === 'host') {
-      this._broadcast({ t: 's', id: this.myId, p, r });
+      this._broadcast({ t: 's', id: this.myId, p, r, f: flags });
     } else if (this.connected && this.hostConn && this.hostConn.open) {
-      this.hostConn.send({ t: 's', p, r });
+      this.hostConn.send({ t: 's', p, r, f: flags });
     }
   }
 

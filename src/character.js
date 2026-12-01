@@ -184,7 +184,18 @@ export function buildCharacter(lookIn, role) {
   else if (look.h > 0) addHat(head, look.h);
   model.add(head);
 
-  root.userData.rig = { armL, armR, legL, legR, torso, head };
+  // The sketchpad, held up while someone is drawing.
+  const pad = new THREE.Group();
+  const board = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.34, 0.03), mat('#e6d7ae'));
+  const back = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.38, 0.02), mat(INK));
+  back.position.z = 0.02;
+  pad.add(back, board);
+  pad.position.set(0, 1.0, -0.36);
+  pad.rotation.x = -0.3;
+  pad.visible = false;
+  model.add(pad);
+
+  root.userData.rig = { armL, armR, legL, legR, torso, head, pad };
   root.userData.tagY = !guard && (look.h === 2 || look.h === 5) ? 2.55 : 2.25; // clear of the hat
   root.userData.look = look;
   return root;
@@ -196,8 +207,8 @@ export function poseCharacter(root, phase, amount) {
   const s = Math.sin(phase) * 0.7 * amount;
   r.legL.rotation.x = s;
   r.legR.rotation.x = -s;
-  r.armL.rotation.x = -s * 0.8;
-  r.armR.rotation.x = s * 0.8;
+  r.armL.rotation.x = r.pad.visible ? -1.15 : -s * 0.8;
+  r.armR.rotation.x = r.pad.visible ? -1.15 : s * 0.8;
   r.torso.position.y = Math.abs(Math.cos(phase)) * 0.025 * amount;
   r.head.position.y = 1.4 + Math.abs(Math.cos(phase)) * 0.025 * amount;
 }

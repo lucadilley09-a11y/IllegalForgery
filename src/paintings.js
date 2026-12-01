@@ -367,10 +367,26 @@ export function drawPainting(canvas, seed) {
   g.fillRect(0, 0, W, H);
 }
 
+// Pixel size a painting is drawn at. Copies are compared against the original at this size.
+export function paintingCanvasSize(aspect) {
+  return [256, Math.max(128, Math.round(256 / aspect))];
+}
+
+const TITLE_A = ['Quiet', 'Loud', 'Sleeping', 'Broken', 'Orange', 'Blue', 'Long', 'Late', 'Small', 'Nervous', 'Golden', 'Second', 'Borrowed', 'Slow', 'Winter', 'Sunday'];
+const TITLE_B = ['Squares', 'Weather', 'Harbour', 'Argument', 'Noon', 'Hills', 'Orchard', 'Confession', 'Circles', 'Afternoon', 'Rooms', 'Static', 'Ferry', 'Lullaby', 'Fields', 'Parade'];
+
+// A name for the label beside the frame. Same seed, same name.
+export function paintingTitle(seed) {
+  const r = seededRandom((seed * 40503 + 7) >>> 0);
+  r();
+  return `${pick(r, TITLE_A)} ${pick(r, TITLE_B)}`;
+}
+
 export function makePaintingTexture(seed, aspect) {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = Math.max(128, Math.round(256 / aspect));
+  const [cw, ch] = paintingCanvasSize(aspect);
+  c.width = cw;
+  c.height = ch;
   drawPainting(c, seed);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
