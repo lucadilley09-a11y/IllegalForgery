@@ -1294,6 +1294,9 @@ $('reopen').addEventListener('click', () => setMode('menu'));
 // 3D room
 // ---------------------------------------------------------------------------
 
+// ?copy=1: draw 3D on a hidden canvas and copy each frame onto the visible one, for screens whose GPU path shows the canvas blank.
+const copyMode = params.get('copy') === '1';
+let glCanvas = null, shown = null;
 let renderer = null;
 const safeMode = params.get('safe') === '1'; // plain display path for screens that show the picture black
 if (safeMode) { document.documentElement.classList.add('safe'); }
@@ -1301,10 +1304,11 @@ try {
   // Smooth edges cost a little speed, so they are on for machines that can afford them (?aa=1 or ?aa=0 forces it).
   const strong = (navigator.hardwareConcurrency || 4) >= 6 && (navigator.deviceMemory || 8) >= 8;
   const wantAA = params.has('aa') ? params.get('aa') === '1' : strong;
-  renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: safeMode ? false : wantAA, powerPreference: safeMode ? 'default' : 'high-performance' });
+  if (copyMode) { glCanvas = document.createElement('canvas'); shown = $('game').getContext('2d'); }
+  renderer = new THREE.WebGLRenderer({ canvas: glCanvas || $('game'), antialias: safeMode ? false : wantAA, powerPreference: safeMode ? 'default' : 'high-performance' });
   renderer.debug.onShaderError = (gl, program, vs, fs) => noteProblem('shader: ' + String(gl.getProgramInfoLog(program)).slice(0, 200));
-  $('game').addEventListener('webglcontextlost', e => { e.preventDefault(); });
-  $('game').addEventListener('webglcontextrestored', () => { location.reload(); });
+  (glCanvas || $('game')).addEventListener('webglcontextlost', e => { e.preventDefault(); });
+  (glCanvas || $('game')).addEventListener('webglcontextrestored', () => { location.reload(); });
 } catch {
   glMissing = true;
   $('hint').hidden = false;
@@ -2397,6 +2401,7 @@ function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setPixelRatio(renderScale);
   renderer.setSize(w, h, false);
+  if (shown) { $('game').width = renderer.domElement.width; $('game').height = renderer.domElement.height; }
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
 }
@@ -2462,6 +2467,7 @@ function frame(now) {
   if (scaleDirty) { scaleDirty = false; resize(); }
   if (renderer) {
     renderer.render(scene, camera);
+    if (shown) shown.drawImage(glCanvas, 0, 0);
     if (frames === 30) probe = probeCanvas();
   }
 
