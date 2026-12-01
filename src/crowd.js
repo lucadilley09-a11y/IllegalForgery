@@ -68,18 +68,18 @@ export const ZONES = [
   { x0: -1.2, x1: 1.2, z0: 5, z1: 13, w: 1 },           // lobby
 ];
 
-export function makeRoutes(count, seed) {
+export function makeRoutes(count, seed, zones = ZONES) {
   const rand = seededRandom(seed >>> 0);
-  const total = ZONES.reduce((a, z) => a + z.w, 0);
+  const total = zones.reduce((a, z) => a + z.w, 0);
   const routes = [];
   for (let i = 0; i < count; i++) {
-    let r = rand() * total, zone = ZONES[0];
-    for (const z of ZONES) { if (r < z.w) { zone = z; break; } r -= z.w; }
+    let r = rand() * total, zone = zones[0];
+    for (const z of zones) { if (r < z.w) { zone = z; break; } r -= z.w; }
     const inset = rand() * 0.5;
     const x0 = zone.x0 + inset, x1 = zone.x1 - inset, z0 = zone.z0 + inset * 0.5, z1 = zone.z1 - inset * 0.5;
     const perim = 2 * ((x1 - x0) + (z1 - z0));
     routes.push({
-      x0, x1, z0, z1, perim,
+      x0, x1, z0, z1, perim, fl: zone.fl | 0,
       dir: rand() < 0.5 ? 1 : -1,
       phase: rand() * perim,
       v: 0.9 + rand() * 0.5,

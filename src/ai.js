@@ -18,13 +18,16 @@ export const EDGES = [
   ['a3', 'e0'], ['e0', 'e1'], ['e1', 'e2'], ['e1', 'e4'],
   ['b2', 'l0'], ['l0', 'l1'], ['l1', 'l2'],
 ];
-const ADJ = {};
-for (const k of Object.keys(NODES)) ADJ[k] = [];
-for (const [a, b] of EDGES) { ADJ[a].push(b); ADJ[b].push(a); }
+function makeAdj(nodes, edges) {
+  const adj = {};
+  for (const k of Object.keys(nodes)) adj[k] = [];
+  for (const [a, b] of edges) { adj[a].push(b); adj[b].push(a); }
+  return adj;
+}
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 // Shortest walk along the graph between two nodes.
-function route(from, to) {
+function route(NODES, ADJ, from, to) {
   const d = { [from]: 0 }, prev = {}, open = new Set([from]);
   while (open.size) {
     let u = null;
@@ -50,7 +53,8 @@ const LEVELS = {
 export class AiGuard {
   constructor(handlers) {
     this.h = handlers;         // { onCatch(id, what), onSearch(id), onFound(slot) }
-    this.x = 8; this.z = 10.5; this.yaw = Math.PI / 2;
+    this.x = 8; this.z = 10.5; this.yaw = Math.PI / 2; this.fl = 0;
+    this.nodes = NODES; this.adj = makeAdj(NODES, EDGES);
     this.moving = false;
     this.mode = 'patrol';
     this.path = [];            // node ids still to walk
@@ -63,19 +67,23 @@ export class AiGuard {
     this.lastPost = null;
   }
 
-  hear(x, z) { if (this.mode === 'patrol') this.noise = { x, z }; }
+  // The walking graph of the map in play: node id -> [x, z, floor], and the pairs of nodes joined by a walkable line.
+  setGraph(nodes, edges) { this.nodes = nodes; this.adj = makeAdj(nodes, edges); }
+
+  hear(x, z, fl = 0) { if (this.mode === 'patrol' && (fl | 0) === this.fl) this.noise = { x, z, fl: fl | 0 }; }
 
   reset(spawn = [8, 10.5]) {
-    this.x = spawn[0]; this.z = spawn[1]; this.yaw = Math.PI / 2;
+    this.x = spawn[0]; this.z = spawn[1]; this.yaw = Math.PI / 2; this.fl = 0;
     this.mode = 'patrol'; this.path = []; this.goal = null; this.dwell = 1; this.seeing.clear();
     this.target = null; this.searchedAt.clear(); this.hold = null;
   }
 
   nearestNode(ctx) {
     let best = null, bd = 1e9;
-    for (const [k, p] of Object.entries(NODES)) {
+    for (const [k, p] of Object.entries(this.nodes)) {
+      if ((p[2] | 0) !== this.fl) continue;
       const d = Math.hypot(p[0] - this.x, p[1] - this.z);
-      if (d < bd && (d < 1.2 || ctx.los(this.x, this.z, p[0], p[1]))) { bd = d; best = k; }
+      if (d < bd && (d < 1.2 || ctx.los(this.x, this.z, p[0], p[1], this.fl))) { bd = d; best = k; }
     }
     return best;
   }
@@ -83,7 +91,7 @@ export class AiGuard {
   goTo(nodeId, ctx, point) {
     const from = this.nearestNode(ctx);
     if (!from) return;
-    this.path = route(from, nodeId);
+    this.path = route(this.nodes, this.adj, from, nodeId);
     this.goal = point || null;
   }
 
@@ -93,13 +101,14 @@ export class AiGuard {
       const s = ctx.slots[Math.floor(Math.random() * ctx.slots.length)];
       const px = s.x + s.nx * 2.2, pz = s.z + s.nz * 2.2;
       let best = null, bd = 1e9;
-      for (const [k, p] of Object.entries(NODES)) {
+      for (const [k, p] of Object.entries(this.nodes)) {
+        if ((p[2] | 0) !== (s.fl | 0)) continue;
         const d = Math.hypot(p[0] - px, p[1] - pz);
-        if (d < bd && ctx.los(px, pz, p[0], p[1])) { bd = d; best = k; }
+        if (d < bd && ctx.los(px, pz, p[0], p[1], s.fl | 0)) { bd = d; best = k; }
       }
       if (best) { this.goTo(best, ctx, [px, pz]); this.faceSlot = s; return; }
     }
-    const keys = Object.keys(NODES);
+    const keys = Object.keys(this.nodes);
     this.goTo(keys[Math.floor(Math.random() * keys.length)], ctx);
     this.faceSlot = null;
   }
@@ -114,7 +123,7 @@ export class AiGuard {
     return d - s < 0.08;
   }
 
-  // ctx: { forgers: [{id,x,z,doing,hidden}], slots: [{x,z,nx,nz,state}], los(ax,az,bx,bz), level }
+  // ctx: { forgers: [{id,x,z,fl,doing,hidden}], slots: [{x,z,nx,nz,fl,state}], los(ax,az,bx,bz,fl), level }
   step(dt, ctx, now) {
     const L = LEVELS[ctx.level] || LEVELS.normal;
     this.moving = false;
@@ -124,7 +133,7 @@ export class AiGuard {
     let spotted = null;
     for (const f of ctx.forgers) {
       const dx = f.x - this.x, dz = f.z - this.z, d = Math.hypot(dx, dz);
-      const seen = d < 14 && d > 0.01 && (dx * fx + dz * fz) / d > 0.5 && ctx.los(this.x, this.z, f.x, f.z);
+      const seen = (f.fl | 0) === this.fl && d < 14 && d > 0.01 && (dx * fx + dz * fz) / d > 0.5 && ctx.los(this.x, this.z, f.x, f.z, this.fl);
       f.seen = seen; f.d = d;
       if (seen && f.doing) {
         const t = (this.seeing.get(f.id) || 0) + dt;
@@ -132,7 +141,7 @@ export class AiGuard {
         if (t >= L.react && (!spotted || d < spotted.d)) spotted = f;
       } else this.seeing.set(f.id, Math.max(0, (this.seeing.get(f.id) || 0) - dt * 2));
     }
-    if (spotted) { this.target = { id: spotted.id, x: spotted.x, z: spotted.z, lastSeen: now }; this.mode = 'chase'; this.hold = null; }
+    if (spotted) { this.target = { id: spotted.id, x: spotted.x, z: spotted.z, fl: spotted.fl | 0, lastSeen: now }; this.mode = 'chase'; this.hold = null; }
 
     // --- a search or an inspection in progress
     if (this.hold) {
@@ -147,7 +156,7 @@ export class AiGuard {
 
     if (this.mode === 'chase') {
       const f = ctx.forgers.find((q) => q.id === this.target.id);
-      if (f && f.seen) { this.target.x = f.x; this.target.z = f.z; this.target.lastSeen = now; }
+      if (f && f.seen) { this.target.x = f.x; this.target.z = f.z; this.target.fl = f.fl | 0; this.target.lastSeen = now; }
       if (f && f.seen && f.d < 2.3 && (f.doing || (now - (this.target.lastDoing || 0)) < 6000)) {
         this.h.onCatch(f.id, f.doingWhat || 'something'); this.mode = 'patrol'; this.target = null; this.dwell = 2; this.seeing.clear();
         return;
@@ -156,9 +165,9 @@ export class AiGuard {
       if (now - this.target.lastSeen > L.memory * 1000) { this.mode = 'patrol'; this.target = null; this.dwell = 1; return; }
       // go straight at them while they are in view, otherwise to where they were last seen
       if (f && f.seen) this.walkToward(f.x, f.z, L.chase, dt);
-      else if (ctx.los(this.x, this.z, this.target.x, this.target.z)) this.walkToward(this.target.x, this.target.z, L.chase, dt);
+      else if (this.target.fl === this.fl && ctx.los(this.x, this.z, this.target.x, this.target.z, this.fl)) this.walkToward(this.target.x, this.target.z, L.chase, dt);
       else {
-        if (!this.path.length) this.goTo(this.nearestNodeTo(this.target.x, this.target.z, ctx), ctx, [this.target.x, this.target.z]);
+        if (!this.path.length) this.goTo(this.nearestNodeTo(this.target.x, this.target.z, ctx, this.target.fl), ctx, this.target.fl === this.fl ? [this.target.x, this.target.z] : null);
         this.follow(L.chase, dt, ctx);
       }
       return;
@@ -174,7 +183,7 @@ export class AiGuard {
     }
     if (this.noise) {
       const n = this.noise; this.noise = null;
-      this.goTo(this.nearestNodeTo(n.x, n.z, ctx), ctx, [n.x, n.z]);
+      this.goTo(this.nearestNodeTo(n.x, n.z, ctx, n.fl), ctx, [n.x, n.z]);
       this.faceSlot = null; this.dwell = 0; this.listening = 2.5;
     }
     if (this.dwell > 0) {
@@ -199,9 +208,10 @@ export class AiGuard {
     this.follow(L.patrol, dt, ctx);
   }
 
-  nearestNodeTo(x, z, ctx) {
+  nearestNodeTo(x, z, ctx, fl = this.fl) {
     let best = null, bd = 1e9;
-    for (const [k, p] of Object.entries(NODES)) {
+    for (const [k, p] of Object.entries(this.nodes)) {
+      if ((p[2] | 0) !== (fl | 0)) continue;
       const d = Math.hypot(p[0] - x, p[1] - z);
       if (d < bd) { bd = d; best = k; }
     }
@@ -214,7 +224,7 @@ export class AiGuard {
     this.lastX = this.x; this.lastZ = this.z;
     if (this.stuck > 1.2) { this.path = []; this.goal = null; this.faceSlot = null; this.stuck = 0; this.dwell = 0.3; return; }
     if (this.path.length) {
-      const p = NODES[this.path[0]];
+      const p = this.nodes[this.path[0]];
       if (this.walkToward(p[0], p[1], speed, dt)) this.path.shift();
     } else if (this.goal) {
       if (this.walkToward(this.goal[0], this.goal[1], speed, dt)) this.goal = null;

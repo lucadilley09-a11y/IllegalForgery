@@ -18,6 +18,7 @@ export function cleanLook(l) {
   return { c: n(l.c, PLAYER_COLORS.length), h: n(l.h, HAT_NAMES.length), f: n(l.f, FACE_NAMES.length), s: n(l.s, SKIN_TONES.length) };
 }
 
+export const MAP_IDS = ['museum', 'atrium', 'manor'];
 export const SCORE = { paint: 100, catch: 150, fake: 100 };
 export const RESULTS_MS = 9000;
 

@@ -172,6 +172,7 @@ export class RoomNet {
   _hostData(conn, d) {
     if (!d || typeof d !== 'object') return;
     if (this.names.has(conn.peer) && this.hostMessage(conn.peer, d)) return;
+    if (d.t === 'votecast') { this._takeVote(conn.peer, d.pick); return; }
     if (d.t === 'hello') {
       const name = cleanName(d.name);
       const look = this.cfg.cleanLook(d.look);
@@ -335,6 +336,12 @@ export class RoomNet {
     } else if (d.t === 'round') {
       const { t, ...rest } = d; this.round = rest;
       this.h.onRound?.(this.round);
+    } else if (d.t === 'vote') {
+      this.h.onVote?.(d.opts || [], d.ms || 12000, {}, d.n, d.of);
+    } else if (d.t === 'tally') {
+      this.h.onTally?.(d.tally || {});
+    } else if (d.t === 'voted') {
+      this.h.onVoted?.(d.map, d.tally || {});
     } else if (d.t === 'results') {
       this.h.onResults?.(d);
     } else if (d.t === 'over') {
@@ -411,12 +418,72 @@ export class RoomNet {
       this.h.onOver?.(board);
       return false;
     }
+    const opts = this.cfg.voteOptions;
+    if (opts && opts.length > 1 && !this.voting) return this._openVote(opts);
+    return this._openRound(this.pendingMap);
+  }
+
+  // Host only: everyone picks the map for the next round. Most votes wins, a tie is settled at random.
+  _openVote(opts) {
+    const ms = this.cfg.voteMs || 12000;
+    this.voting = { opts: [...opts], picks: new Map(), until: Date.now() + ms };
+    this._broadcast({ t: 'vote', opts: this.voting.opts, ms, n: this.match.n + 1, of: this.match.of });
+    this.h.onVote?.(this.voting.opts, ms, this._tally(), this.match.n + 1, this.match.of);
+    clearTimeout(this.voteTimer);
+    this.voteTimer = setTimeout(() => this._closeVote(), ms);
+    return true;
+  }
+
+  _tally() {
+    const v = this.voting, t = {};
+    if (!v) return t;
+    for (const o of v.opts) t[o] = 0;
+    for (const pick of v.picks.values()) if (pick in t) t[pick]++;
+    return t;
+  }
+
+  // A vote from a player (host or guest). Everyone sees the running count.
+  castVote(pick) {
+    if (this.role === 'host') return this._takeVote(this.myId, pick);
+    this.sendToHost({ t: 'votecast', pick });
+    return true;
+  }
+
+  _takeVote(id, pick) {
+    const v = this.voting;
+    if (!v || !v.opts.includes(pick) || !this.names.has(id)) return false;
+    v.picks.set(id, pick);
+    const tally = this._tally();
+    this._broadcast({ t: 'tally', tally });
+    this.h.onTally?.(tally, id, pick);
+    if (v.picks.size >= this.names.size) { clearTimeout(this.voteTimer); this.voteTimer = setTimeout(() => this._closeVote(), 900); }
+    return true;
+  }
+
+  _closeVote() {
+    const v = this.voting;
+    if (!v) return;
+    clearTimeout(this.voteTimer);
+    const tally = this._tally();
+    const top = Math.max(...Object.values(tally));
+    const tied = v.opts.filter((o) => tally[o] === top);
+    const map = tied[Math.floor(Math.random() * tied.length)];
+    this.voting = null;
+    this.pendingMap = map;
+    this._broadcast({ t: 'voted', map, tally });
+    this.h.onVoted?.(map, tally);
+    this.voteTimer = setTimeout(() => { if (this.match) this._openRound(map); }, this.cfg.voteWonMs ?? 1300);
+  }
+
+  _openRound(map) {
+    const m = this.match;
     const ids = [...this.names.keys()];
     const roles = this.roundRoles(m, ids);
     m.n++;
     this.clearRound();
     this.ending = false;
-    this.round = { n: m.n, of: m.of, secs: this.settings.minutes * 60, ...roles };
+    this.round = { n: m.n, of: m.of, secs: this.settings.minutes * 60, ...(map ? { map } : {}), ...roles };
+    this.pendingMap = null;
     this._broadcast({ t: 'round', ...this.round });
     this.h.onRound?.(this.round);
     return true;
@@ -434,7 +501,7 @@ export class RoomNet {
     this.started = false;
     this.round = null;
     this.match = null;
-    clearTimeout(this.endTimer); this.ending = false;
+    clearTimeout(this.endTimer); clearTimeout(this.voteTimer); this.voting = null; this.ending = false;
     this.ready.clear();
     this._broadcast({ t: 'lobby' });
     this.h.onLobby?.();
@@ -473,9 +540,9 @@ export class RoomNet {
   // ---- Both ----
 
   // Position, facing, a few flag bits, what I carry, and one private number only the host sees.
-  sendState(x, z, yaw, flags = 0, carry, hidden = 0) {
+  sendState(x, z, yaw, flags = 0, carry, hidden = 0, fl = 0) {
     if (!this.role) return;
-    const p = [round2(x), round2(z)];
+    const p = [round2(x), round2(z), fl | 0];
     const r = round2(yaw);
     if (this.role === 'host') {
       this._noteState(this.myId, p, flags, carry, hidden);
@@ -486,7 +553,7 @@ export class RoomNet {
   }
 
   leave() {
-    clearTimeout(this.endTimer);
+    clearTimeout(this.endTimer); clearTimeout(this.voteTimer); this.voting = null;
     clearInterval(this.pingTimer);
     clearTimeout(this.joinTimer);
     const hadRoom = this.role !== null;

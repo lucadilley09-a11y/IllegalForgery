@@ -2,13 +2,23 @@
 // the walls and vans, paint cans, the AI guard's calls, and how a round is scored.
 
 import { RoomNet } from './core/room-net.js';
-import { ROOM_PREFIX, cleanLook, cleanSettings, DEFAULT_SETTINGS, planMatch, SCORE, RESULTS_MS } from './config.js';
+import { ROOM_PREFIX, cleanLook, cleanSettings, DEFAULT_SETTINGS, planMatch, SCORE, RESULTS_MS, MAP_IDS } from './config.js';
 
 const round2 = (n) => Math.round(n * 100) / 100; // eslint-disable-line no-unused-vars
 
+// Twelve seconds to vote. Automated tests (and ?votems=) shorten it.
+function voteLength() {
+  try {
+    const q = Number(new URLSearchParams(location.search).get('votems'));
+    if (q >= 200) return q;
+    if (navigator.webdriver) return 250;
+  } catch { /* not in a browser */ }
+  return 12000;
+}
+
 export class Net extends RoomNet {
   constructor(handlers) {
-    super(handlers, { prefix: ROOM_PREFIX, defaults: DEFAULT_SETTINGS, cleanSettings, cleanLook, planMatch, resultsMs: RESULTS_MS });
+    super(handlers, { prefix: ROOM_PREFIX, defaults: DEFAULT_SETTINGS, cleanSettings, cleanLook, planMatch, resultsMs: RESULTS_MS, voteOptions: MAP_IDS, voteMs: voteLength(), voteWonMs: voteLength() < 12000 ? 80 : 1300 });
   }
 
   _resetGame() {
@@ -115,7 +125,7 @@ export class Net extends RoomNet {
     if ((this.frozenUntil.get(by) || 0) > Date.now()) return false;
     if (!this.round.forgers.includes(target) || this.arrested.has(target)) return false;
     const a = this.pos.get(by), b = this.pos.get(target);
-    return !!a && !!b && Math.hypot(a[0] - b[0], a[1] - b[1]) <= range;
+    return !!a && !!b && (a[2] | 0) === (b[2] | 0) && Math.hypot(a[0] - b[0], a[1] - b[1]) <= range;
   }
 
   _caught(id, by, how, what) {
@@ -194,8 +204,8 @@ export class Net extends RoomNet {
     return false;
   }
   aiFoundFake(slot) { return this.role === 'host' && !!this.round && this._foundFake(slot, null); }
-  sendAi(x, z, yaw, moving) {
-    if (this.role === 'host') this._broadcast({ t: 'ai', p: [round2(x), round2(z)], r: round2(yaw), m: moving ? 1 : 0 });
+  sendAi(x, z, yaw, moving, fl = 0) {
+    if (this.role === 'host') this._broadcast({ t: 'ai', p: [round2(x), round2(z), fl | 0], r: round2(yaw), m: moving ? 1 : 0 });
   }
 
   // Calls the guard's client makes.
