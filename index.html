@@ -26,10 +26,10 @@
         <span class="nt-top">Hello, my name is</span>
         <input id="name" class="nt-input" maxlength="14" autocomplete="off" spellcheck="false" />
       </label>
-      <p class="who-note">Everyone in the room sees this above your head.</p>
+      <p class="who-note"><span>Click your tag to change it.</span> <span class="who-sub">Everyone in the room sees it above your head.</span></p>
     </section>
 
-    <section class="play" aria-label="Start or join a room">
+    <section id="play" class="play" aria-label="Start or join a room">
       <button id="btn-host" class="btn primary big" type="button">
         <span>Start a room</span>
         <small>You get a 4-letter code to hand out</small>
@@ -51,6 +51,10 @@
       <div id="tiles" class="tiles" aria-label="Room code"></div>
       <div class="tear" aria-hidden="true"></div>
       <ul id="players" class="players" aria-label="Players in the room"></ul>
+      <button id="btn-lobby" class="btn primary big" type="button">
+        <span id="lobby-main">Ready up</span>
+        <small id="lobby-sub"></small>
+      </button>
       <div class="ticket-actions">
         <button id="btn-copy-code" class="btn small" type="button">Copy code</button>
         <button id="btn-leave" class="btn small ghost" type="button">Leave room</button>
@@ -58,6 +62,16 @@
     </section>
 
     <button id="btn-play" class="btn walk" type="button">Walk around the museum</button>
+
+    <section class="gfx" aria-label="Graphics">
+      <p class="gfx-label">Graphics <span id="gfx-now"></span></p>
+      <div class="seg" role="group" aria-label="Graphics quality">
+        <button class="seg-btn" type="button" data-q="auto" aria-pressed="true">Auto</button>
+        <button class="seg-btn" type="button" data-q="high" aria-pressed="false">High</button>
+        <button class="seg-btn" type="button" data-q="medium" aria-pressed="false">Medium</button>
+        <button class="seg-btn" type="button" data-q="low" aria-pressed="false">Low</button>
+      </div>
+    </section>
 
     <details class="checks-box" open>
       <summary>

@@ -5,7 +5,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Net } from './net.js';
 import { PLAYER_COLORS, colorIndex, hashString, seededRandom } from './config.js';
-import { CHECK_DEFS, initChecks, setCheck, runNetworkChecks, buildReport } from './diag.js';
+import { makePaintingTexture, drawPainting } from './paintings.js';
+import { CHECK_DEFS, initChecks, setCheck, runNetworkChecks, buildReport, setExtraReport } from './diag.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -31,7 +32,23 @@ function saveName(name) {
 
 const nameInput = $('name');
 nameInput.value = loadName();
-const myName = () => (nameInput.value.trim() || 'Player').slice(0, 14);
+const myName = () => (nameInput.value.replace(/\s+/g, ' ').trim() || 'Player').slice(0, 14);
+let committedName = myName();
+
+// Called when the player finishes editing their tag (Enter, or clicking away).
+function commitName() {
+  if (!nameInput.value.trim()) nameInput.value = committedName; // an empty tag is not a name
+  const next = myName();
+  nameInput.value = next;
+  if (next === committedName) return;
+  committedName = next;
+  saveName(next);
+  if (net.role) net.rename(next);
+  renderPlayers();
+}
+nameInput.addEventListener('change', commitName);
+nameInput.addEventListener('blur', commitName);
+nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { commitName(); nameInput.blur(); } });
 
 function setStatus(text, level) {
   const el = $('status');
@@ -64,12 +81,21 @@ function hideRoom() {
 // Players in the room: id -> { name, avatar, x, z, yaw, tx, tz, tyaw, ms }
 const players = new Map();
 
+let meReady = false;
+
+function tagEl(text, cls) {
+  const t = document.createElement('span');
+  t.className = 'tag ' + cls;
+  t.textContent = text;
+  return t;
+}
+
 function renderPlayers() {
   const list = $('players');
   list.replaceChildren();
-  if (!net.role) return;
-  const rows = [{ id: net.myId || 'me', name: myName(), you: true }];
-  for (const [id, p] of players) rows.push({ id, name: p.name, you: false, ms: p.ms });
+  if (!net.role) { updateLobbyButton(); return; }
+  const rows = [{ id: net.myId || 'me', name: myName(), you: true, host: net.role === 'host', ready: net.role === 'host' || meReady }];
+  for (const [id, p] of players) rows.push({ id, name: p.name, you: false, host: id === net.hostId, ready: !!p.ready });
   for (const r of rows) {
     const li = document.createElement('li');
     li.className = 'player';
@@ -83,7 +109,38 @@ function renderPlayers() {
       you.textContent = 'you';
       li.append(you);
     }
+    li.append(r.host ? tagEl('host', 'yes') : r.ready ? tagEl('ready', 'yes') : tagEl('not yet', 'wait'));
     list.appendChild(li);
+  }
+  updateLobbyButton();
+}
+
+// The big button in the ticket: Ready up for guests, Start game for the host, and a way back in once the game is on.
+function updateLobbyButton() {
+  const inRoom = !!net.role;
+  $('play').hidden = inRoom;
+  const b = $('btn-lobby');
+  b.hidden = !inRoom;
+  if (!inRoom) return;
+  const main = $('lobby-main'), sub = $('lobby-sub');
+  b.classList.toggle('ready', net.role === 'client' && meReady && !net.started);
+  if (net.started) {
+    main.textContent = 'Back to the game';
+    sub.textContent = 'The heist is already on';
+    b.disabled = false;
+    return;
+  }
+  if (net.role === 'host') {
+    const others = [...players.values()];
+    const waiting = others.filter((p) => !p.ready).length;
+    main.textContent = 'Start game';
+    if (!others.length) { sub.textContent = 'Waiting for someone to join'; b.disabled = true; }
+    else if (waiting) { sub.textContent = `${others.length - waiting} of ${others.length} ready`; b.disabled = true; }
+    else { sub.textContent = others.length === 1 ? 'Your friend is ready' : 'Everyone is ready'; b.disabled = false; }
+  } else {
+    main.textContent = meReady ? "You're ready" : 'Ready up';
+    sub.textContent = meReady ? 'Tap again to take it back' : 'Tell the host you are set';
+    b.disabled = false;
   }
 }
 
@@ -99,11 +156,19 @@ const net = new Net({
   onLink: (state, detail) => setCheck('link', state, detail),
   onPlayerJoined: (id, name) => addPlayer(id, name),
   onPlayerLeft: (id) => removePlayer(id),
+  onReady: (id, ready) => {
+    const p = players.get(id);
+    if (p) { p.ready = !!ready; renderPlayers(); }
+  },
+  onPlayerRenamed: (id, name) => renamePlayer(id, name),
+  onSeed: (seed) => reseedPaintings(seed),
+  onStart: () => { setStatus('The host started the game.', 'ok'); setMode('play'); renderPlayers(); },
   onState: (id, p, r) => applyState(id, p, r),
   onPing: (ms) => { pingMs = ms; updateHud(); },
   onReset: () => {
     for (const id of [...players.keys()]) removePlayer(id, true);
     pingMs = null;
+    meReady = false;
     hideRoom();
     renderPlayers();
     updateHud();
@@ -115,6 +180,8 @@ $('btn-host').addEventListener('click', async (e) => {
   saveName(myName());
   hideRoom();
   setBusy(button, true);
+  meReady = false;
+  net.seed = paintingSeed;
   await net.host(myName());
   setBusy(button, false);
   renderPlayers();
@@ -125,6 +192,7 @@ $('btn-join').addEventListener('click', async (e) => {
   saveName(myName());
   hideRoom();
   setBusy(button, true);
+  meReady = false;
   await net.join($('code').value, myName());
   setBusy(button, false);
   renderPlayers();
@@ -137,7 +205,19 @@ $('code').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') $('btn-join').click();
 });
 
+$('btn-lobby').addEventListener('click', () => {
+  if (net.started) { enterPlay(); return; }
+  if (net.role === 'host') {
+    if (net.start()) { setStatus('Game started.', 'ok'); enterPlay(); renderPlayers(); }
+  } else if (net.role === 'client') {
+    meReady = !meReady;
+    net.setReady(meReady);
+    renderPlayers();
+  }
+});
+
 $('btn-leave').addEventListener('click', () => {
+  meReady = false;
   net.leave();
   setStatus('You left the room.', 'info');
   setCheck('link', 'idle', 'Not tried yet. Make a room on one device and join it from another.');
@@ -222,6 +302,9 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(72, 1, 0.2, 55);
 camera.rotation.order = 'YXZ';
 const colliders = [];
+let hemiLight = null;
+let moonLight = null;
+const warmLights = [];
 const ROOM = 15; // half the size of the square hall
 const WALL_H = 4.4;
 
@@ -312,35 +395,20 @@ function exitTexture() {
   return t;
 }
 
-const PALETTES = [
-  ['#d9b26f', '#8c4a2f', '#2f4858', '#e8dcc0'],
-  ['#7fb7a4', '#2b5d6b', '#f2c14e', '#f6efe1'],
-  ['#c8553d', '#2e2a3b', '#f2d8a7', '#6a8d92'],
-  ['#9db46a', '#4a5d3a', '#e6c26a', '#f1ead6'],
-  ['#5a7bb5', '#1e2b4a', '#e9a66a', '#efe6d2'],
-];
+// Every painting is a seed. The host's seed is shared so the whole room sees the same walls.
+let paintingSeed = (Math.random() * 0xffffffff) >>> 0;
+const paintingSlots = []; // { mat, aspect }
 
-function paintingTexture(seed) {
-  const c = document.createElement('canvas');
-  c.width = 160; c.height = 120;
-  const g = c.getContext('2d');
-  const r = seededRandom(seed * 7919 + 13);
-  const p = PALETTES[seed % PALETTES.length];
-  g.fillStyle = p[3]; g.fillRect(0, 0, 160, 120);
-  g.fillStyle = p[0]; g.fillRect(0, 0, 160, 58 + r() * 22);
-  g.fillStyle = p[2];
-  g.beginPath(); g.arc(24 + r() * 112, 26 + r() * 16, 11 + r() * 9, 0, Math.PI * 2); g.fill();
-  for (let i = 0; i < 3; i++) {
-    g.fillStyle = p[1 + (i % 2)];
-    g.beginPath(); g.moveTo(0, 120);
-    const y = 66 + i * 17 + r() * 10;
-    g.lineTo(0, y);
-    for (let x = 20; x <= 160; x += 20) g.lineTo(x, y + (r() - 0.5) * 28);
-    g.lineTo(160, 120); g.closePath(); g.fill();
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+function seedFor(slot) { return (Math.imul(paintingSeed ^ 0x9e3779b9, 1) + Math.imul(slot + 1, 2246822519)) >>> 0; }
+
+function reseedPaintings(seed) {
+  paintingSeed = seed >>> 0;
+  if (!renderer) return;
+  paintingSlots.forEach((s, i) => {
+    if (s.mat.map) s.mat.map.dispose();
+    s.mat.map = makePaintingTexture(seedFor(i), s.aspect);
+    s.mat.needsUpdate = true;
+  });
 }
 
 function marbleTexture(rx, rz) {
@@ -441,14 +509,17 @@ function buildRoom() {
   scene.fog = new THREE.Fog(night, 10, 44);
 
   // Key idea: cool moonlight from above, warm pools where the art is. Warm against cool is what stops it looking flat.
-  scene.add(new THREE.HemisphereLight(0x8a94c2, 0x5e4538, 1.05));
+  hemiLight = new THREE.HemisphereLight(0x8a94c2, 0x5e4538, 1.05);
+  scene.add(hemiLight);
   const moon = new THREE.DirectionalLight(0x9db2ff, 0.5);
+  moonLight = moon;
   moon.position.set(-6, 14, 8);
   scene.add(moon);
   for (const [x, z, color, power] of [[-10, -9, 0xffb98a, 34], [0, -9, 0xffd7a0, 38], [10, -9, 0xffc58a, 34], [0, 5, 0xffd9a8, 30]]) {
     const warm = new THREE.PointLight(color, power, 20, 2);
     warm.position.set(x, 3.5, z);
     scene.add(warm);
+    warmLights.push(warm);
   }
 
   // Small helpers so props read as a list of boxes, not a wall of code.
@@ -607,10 +678,12 @@ function buildRoom() {
     wash.position.z = 0.05;
     const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.34, h + 0.34, 0.16), lambert(frameColors[n % frameColors.length]));
     frame.position.z = 0.1;
-    const art = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({
-      map: paintingTexture(n), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
-    }));
-    art.position.z = 0.18;
+    const artMat = new THREE.MeshLambertMaterial({
+      map: makePaintingTexture(seedFor(n - 1), w / h), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+    });
+    paintingSlots.push({ mat: artMat, aspect: w / h });
+    const art = new THREE.Mesh(new THREE.PlaneGeometry(w, h), artMat);
+    art.position.z = 0.2; // the frame's face is at 0.18; stay clear of it
     const label = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.29), labelMats[n % 4]);
     label.position.set(w / 2 + 0.62, -h / 2 + 0.3, 0.06);
     const bar = new THREE.Mesh(new THREE.BoxGeometry(w * 0.5, 0.05, 0.08), brass);
@@ -880,25 +953,29 @@ function nameSprite(name) {
   return s;
 }
 
+const solid = (c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
+
 function makeAvatar(id, name) {
   const r = seededRandom(hashString(id));
   const color = new THREE.Color(PLAYER_COLORS[colorIndex(id)]);
   const h = 1.0 + r() * 0.22;
   const w = 0.3 + r() * 0.07;
   const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.82, w, h, 7), lambert(color));
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.82, w, h, 7), solid(color));
   body.position.y = h / 2 + 0.2;
-  const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.25 + r() * 0.04, 0), lambert(color.clone().offsetHSL(0, 0, 0.08)));
+  const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.25 + r() * 0.04, 0), solid(color.clone().offsetHSL(0, 0, 0.08)));
   head.position.y = h + 0.5;
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.11, 0.14), lambert(0x2b2433));
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.11, 0.14), solid(0x2b2433));
   visor.position.set(0, h + 0.52, -0.2); // the front of a character is -Z
-  const footL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.2, 0.3), lambert(0x2b2433));
-  const footR = footL.clone();
+  const footL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.2, 0.3), solid(0x2b2433));
+  const footR = new THREE.Mesh(footL.geometry, footL.material);
   footL.position.set(-0.14, 0.1, -0.04);
   footR.position.set(0.14, 0.1, -0.04);
   const tag = nameSprite(name);
   tag.position.y = h + 1.05;
   g.add(body, head, visor, footL, footR, tag);
+  g.userData.tag = tag;
+  g.userData.tagY = tag.position.y;
   g.userData.body = body;
   g.userData.baseY = body.position.y;
   scene.add(g);
@@ -910,6 +987,23 @@ function addPlayer(id, name) {
   const avatar = renderer ? makeAvatar(id, name) : null;
   if (avatar) avatar.visible = false; // shown once we know where they are
   players.set(id, { name, avatar, x: 0, z: 0, yaw: 0, tx: 0, tz: 0, tyaw: 0, seen: false, moving: false });
+  renderPlayers();
+}
+
+function renamePlayer(id, name) {
+  const p = players.get(id);
+  if (!p) return;
+  p.name = name;
+  if (p.avatar) {
+    const old = p.avatar.userData.tag;
+    const next = nameSprite(name);
+    next.position.y = p.avatar.userData.tagY;
+    p.avatar.remove(old);
+    old.material.map.dispose();
+    old.material.dispose();
+    p.avatar.add(next);
+    p.avatar.userData.tag = next;
+  }
   renderPlayers();
 }
 
@@ -958,8 +1052,12 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 window.addEventListener('blur', () => keys.clear());
+document.addEventListener('visibilitychange', () => { if (document.hidden) keys.clear(); });
+document.addEventListener('pointerlockerror', () => { /* drag-to-look still works */ });
+// If the browser drops the GPU context, say so instead of freezing on a dead picture.
 
 const canvas = $('game');
+canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); setStatus('The graphics card hiccuped. Reload the page if the picture stays frozen.', 'bad'); setMode('menu'); });
 canvas.addEventListener('click', () => {
   if (mode === 'menu') enterPlay();
   else requestLook();
@@ -1043,12 +1141,63 @@ function stepRemote(dt, now) {
 // Loop, size and the little stats chip
 // ---------------------------------------------------------------------------
 
-// 60 fps is the floor. If a slow machine dips under it, the game quietly renders
-// fewer pixels (blockier but smooth) and creeps back up when there is headroom.
+// 60 fps is the floor. When a machine falls short the game gives things up in an order that
+// costs the picture least: lights first, then the film curve and vignette, and only then pixels.
+// Changes are applied right before a draw, so the canvas never shows a blank frame.
 const baseScale = (parseFloat(params.get('scale')) || 1) * Math.min(window.devicePixelRatio || 1, 1);
-const MIN_SCALE = 0.4;
+const MIN_SCALE = 0.5;
 let renderScale = baseScale;
-let steadySeconds = 0;
+let scaleDirty = false;
+
+const TIERS = ['high', 'medium', 'low'];
+const TIER_NAMES = { high: 'High', medium: 'Medium', low: 'Low' };
+let gfxSetting = 'auto'; // what the player chose: auto, high, medium or low
+let tier = 'high';       // what is actually running
+try {
+  const saved = localStorage.getItem('af-graphics');
+  if (['auto', 'high', 'medium', 'low'].includes(saved)) gfxSetting = saved;
+} catch { /* storage can be blocked */ }
+if (gfxSetting !== 'auto') tier = gfxSetting;
+
+function applyTier(next) {
+  tier = next;
+  if (!renderer) return;
+  // warmLights: 0 west, 1 central, 2 east, 3 hall
+  warmLights.forEach((l, i) => {
+    l.visible = tier === 'high' || (tier === 'medium' && (i === 1 || i === 3));
+  });
+  if (hemiLight) hemiLight.intensity = tier === 'high' ? 1.05 : tier === 'medium' ? 1.25 : 1.6;
+  if (moonLight) moonLight.intensity = tier === 'low' ? 0.7 : 0.5;
+  renderer.toneMapping = tier === 'low' ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.25;
+  $('vignette').hidden = tier === 'low';
+  paintGfxControls();
+}
+
+function paintGfxControls() {
+  for (const btn of document.querySelectorAll('.seg-btn')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.q === gfxSetting));
+  }
+  const now = $('gfx-now');
+  if (now) {
+    now.textContent = gfxSetting === 'auto' ? `Auto, running ${TIER_NAMES[tier]}` : `${TIER_NAMES[tier]}`;
+  }
+}
+
+function setGraphics(choice) {
+  gfxSetting = choice;
+  try { localStorage.setItem('af-graphics', choice); } catch { /* ignore */ }
+  slowSeconds = 0;
+  settleSeconds = 4;
+  gaveUp = false;
+  renderScale = baseScale;
+  scaleDirty = true;
+  applyTier(choice === 'auto' ? 'high' : choice);
+}
+
+for (const btn of document.querySelectorAll('.seg-btn')) {
+  btn.addEventListener('click', () => setGraphics(btn.dataset.q));
+}
 
 function resize() {
   if (!renderer) return;
@@ -1058,8 +1207,10 @@ function resize() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
 }
-window.addEventListener('resize', resize);
+// A window resize also blanks the canvas, so it waits for the next draw too.
+window.addEventListener('resize', () => { scaleDirty = true; });
 resize();
+if (renderer) applyTier(tier);
 
 let fps = 0;
 function updateHud() {
@@ -1067,7 +1218,7 @@ function updateHud() {
   if (!fps && pingMs === null) { hud.hidden = true; return; }
   hud.hidden = false;
   const sharp = Math.round((renderScale / baseScale) * 100);
-  hud.textContent = `${fps} fps` + (sharp < 100 ? ` · ${sharp}% sharp` : '') + (pingMs !== null ? ` · ${pingMs} ms to host` : '');
+  hud.textContent = `${fps} fps · ${TIER_NAMES[tier]}` + (sharp < 100 ? ` · ${sharp}% sharp` : '') + (pingMs !== null ? ` · ${pingMs} ms to host` : '');
 }
 
 let last = performance.now();
@@ -1075,6 +1226,9 @@ let frames = 0;
 let fpsStart = last;
 let sendClock = 0;
 const fpsSamples = [];
+let slowSeconds = 0;
+let settleSeconds = 4; // ignore the first seconds: shaders compile and the numbers are not real yet
+let gaveUp = false;
 
 function frame(now) {
   requestAnimationFrame(frame);
@@ -1090,6 +1244,7 @@ function frame(now) {
     net.sendState(me.x, me.z, me.yaw);
   }
 
+  if (scaleDirty) { scaleDirty = false; resize(); }
   if (renderer) renderer.render(scene, camera);
 
   frames++;
@@ -1099,38 +1254,52 @@ function frame(now) {
       fpsSamples.push(fps);
       if (fpsSamples.length > 5) fpsSamples.shift();
       const avg = Math.round(fpsSamples.reduce((a, b) => a + b, 0) / fpsSamples.length);
+      const sharp = Math.round((renderScale / baseScale) * 100);
       if (fpsSamples.length >= 2) {
-        const sharp = Math.round((renderScale / baseScale) * 100);
         setCheck(
           'fps',
           avg >= 57 ? 'ok' : avg >= 30 ? 'warn' : 'fail',
-          `${avg} frames per second` + (sharp < 100 ? `, picture at ${sharp}% sharpness to keep it smooth` : '') + (avg < 57 ? ' (the goal is 60)' : ''),
+          `${avg} frames per second on ${TIER_NAMES[tier]} graphics` + (sharp < 100 ? `, picture at ${sharp}% sharpness` : '') + (avg < 57 ? ' (the goal is 60)' : ''),
         );
       }
-      // Adapt: drop quickly when under 60, climb back slowly when there is room.
-      if (renderer && !params.has('scale')) {
-        if (fps < 57 && renderScale > MIN_SCALE) {
-          renderScale = Math.max(MIN_SCALE, renderScale * 0.85);
-          steadySeconds = 0;
-          resize();
-        } else if (fps >= 59 && renderScale < baseScale) {
-          steadySeconds++;
-          if (steadySeconds >= 5) {
-            renderScale = Math.min(baseScale, renderScale * 1.1);
-            steadySeconds = 0;
-            resize();
+      // Auto mode only: after a settling period, four slow seconds in a row means give something up.
+      if (renderer && gfxSetting === 'auto' && !params.has('scale') && !gaveUp) {
+        if (settleSeconds > 0) {
+          settleSeconds--;
+        } else if (fps < 55) {
+          slowSeconds++;
+          if (slowSeconds >= 4) {
+            slowSeconds = 0;
+            settleSeconds = 3;
+            const i = TIERS.indexOf(tier);
+            if (i < TIERS.length - 1) {
+              applyTier(TIERS[i + 1]);
+            } else if (renderScale > baseScale * MIN_SCALE + 0.01) {
+              renderScale = Math.max(baseScale * MIN_SCALE, renderScale * 0.8);
+              scaleDirty = true;
+            } else {
+              gaveUp = true; // nothing left to give; the slowness is somewhere else
+            }
           }
         } else {
-          steadySeconds = 0;
+          slowSeconds = 0;
         }
       }
       updateHud();
+      paintGfxControls();
     }
     frames = 0;
     fpsStart = now;
   }
 }
 requestAnimationFrame(frame);
+
+setExtraReport(() => [
+  `Graphics setting: ${gfxSetting}, running ${TIER_NAMES[tier]}`,
+  `Picture sharpness: ${Math.round((renderScale / baseScale) * 100)}%`,
+  `Frame rate right now: ${fps}`,
+  renderer ? `Draw calls per frame: ${renderer.info.render.calls}, triangles: ${renderer.info.render.triangles}` : 'No 3D renderer',
+]);
 
 // Handy for automated checks. Not used by the game.
 window.__af = {
@@ -1141,6 +1310,17 @@ window.__af = {
   place: (x, z, yaw = 0) => { me.x = x; me.z = z; me.yaw = yaw; },
   mode: () => mode,
   setMode,
+  paintingSeed: () => paintingSeed,
+  sheet: (first, count, cols) => {
+    const cw = 256, ch = 190, rows = Math.ceil(count / cols);
+    const c = document.createElement('canvas'); c.width = cw * cols; c.height = ch * rows;
+    const g = c.getContext('2d');
+    for (let i = 0; i < count; i++) {
+      const t = document.createElement('canvas'); t.width = cw; t.height = ch; drawPainting(t, first + i);
+      g.drawImage(t, (i % cols) * cw, Math.floor(i / cols) * ch);
+    }
+    return c.toDataURL('image/png');
+  },
   drawInfo: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
   remote: () => [...players.entries()].map(([id, p]) => ({ id, name: p.name, x: p.x, z: p.z, yaw: p.yaw, seen: p.seen })),
 };

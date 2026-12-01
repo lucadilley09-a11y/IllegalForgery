@@ -9,12 +9,14 @@ import { Peer } from 'peerjs';
 import { CODE_CHARS, ROOM_PREFIX, peerOptions } from './config.js';
 
 const round2 = (n) => Math.round(n * 100) / 100;
+const cleanName = (n) => String(n || '').replace(/\s+/g, ' ').trim().slice(0, 14) || 'Player';
 
 export class Net {
   // handlers: onStatus(text, level), onRoom(code), onLink(state, detail),
   // onPlayerJoined(id, name), onPlayerLeft(id), onState(id, p, r), onPing(ms), onReset()
   constructor(handlers) {
     this.h = handlers;
+    this.seed = 0; // which set of paintings the room is using; the host decides
     this._clear();
   }
 
@@ -28,6 +30,9 @@ export class Net {
     this.names = new Map(); // host only: id -> name
     this.hostConn = null; // client only
     this.connected = false;
+    this.hostId = null;
+    this.ready = new Map(); // host only: id -> true when that player readied up
+    this.started = false;
     this.pingTimer = null;
     this.joinTimer = null;
   }
@@ -111,6 +116,7 @@ export class Net {
     }
 
     this.myId = this.peer.id;
+    this.hostId = this.myId;
     this.names.set(this.myId, name);
     this.peer.on('connection', (conn) => this._hostAccept(conn));
     this.peer.on('error', (err) => this.h.onStatus(this._explain(err), 'fail'));
@@ -134,13 +140,15 @@ export class Net {
   _hostData(conn, d) {
     if (!d || typeof d !== 'object') return;
     if (d.t === 'hello') {
-      const name = String(d.name || 'Player').slice(0, 14);
+      const name = cleanName(d.name);
       this.names.set(conn.peer, name);
       conn.send({
         t: 'welcome',
         id: conn.peer,
         hostId: this.myId,
-        players: [...this.names].map(([id, n]) => ({ id, name: n })),
+        players: [...this.names].map(([id, n]) => ({ id, name: n, ready: !!this.ready.get(id) })),
+        started: this.started,
+        seed: this.seed,
       });
       this._broadcast({ t: 'join', id: conn.peer, name }, conn.peer);
       this.h.onPlayerJoined(conn.peer, name);
@@ -149,12 +157,25 @@ export class Net {
     } else if (d.t === 's') {
       this.h.onState(conn.peer, d.p, d.r);
       this._broadcast({ t: 's', id: conn.peer, p: d.p, r: d.r }, conn.peer);
+    } else if (d.t === 'ready') {
+      if (!this.names.has(conn.peer) || this.started) return;
+      const ready = !!d.ready;
+      this.ready.set(conn.peer, ready);
+      this._broadcast({ t: 'ready', id: conn.peer, ready });
+      this.h.onReady?.(conn.peer, ready);
+    } else if (d.t === 'name') {
+      if (!this.names.has(conn.peer)) return;
+      const name = cleanName(d.name);
+      this.names.set(conn.peer, name);
+      this._broadcast({ t: 'name', id: conn.peer, name }, conn.peer);
+      this.h.onPlayerRenamed?.(conn.peer, name);
     } else if (d.t === 'ping') {
       conn.send({ t: 'pong', ts: d.ts });
     }
   }
 
   _hostDrop(id) {
+    this.ready.delete(id);
     const known = this.conns.delete(id) | this.names.delete(id);
     if (!known) return;
     this._broadcast({ t: 'left', id });
@@ -227,9 +248,18 @@ export class Net {
     if (d.t === 'welcome') {
       this.connected = true;
       clearTimeout(this.joinTimer);
-      for (const p of d.players) if (p.id !== this.myId) this.h.onPlayerJoined(p.id, p.name);
+      this.hostId = d.hostId;
+      this.seed = d.seed || 0;
+      this.started = !!d.started;
+      this.h.onSeed?.(this.seed);
+      for (const p of d.players) {
+        if (p.id === this.myId) continue;
+        this.h.onPlayerJoined(p.id, p.name);
+        if (p.ready) this.h.onReady?.(p.id, true);
+      }
       this.h.onRoom(this.code);
       this.h.onStatus('You are in the room.', 'ok');
+      if (this.started) this.h.onStart?.();
       this.h.onLink('ok', 'Connected to the host');
       this.pingTimer = setInterval(() => {
         if (this.hostConn && this.hostConn.open) this.hostConn.send({ t: 'ping', ts: performance.now() });
@@ -240,8 +270,43 @@ export class Net {
       this.h.onPlayerLeft(d.id);
     } else if (d.t === 's') {
       this.h.onState(d.id, d.p, d.r);
+    } else if (d.t === 'ready') {
+      this.h.onReady?.(d.id, !!d.ready);
+    } else if (d.t === 'name') {
+      this.h.onPlayerRenamed?.(d.id, cleanName(d.name));
+    } else if (d.t === 'start') {
+      this.started = true;
+      this.h.onStart?.();
     } else if (d.t === 'pong') {
       this.h.onPing(Math.round(performance.now() - d.ts));
+    }
+  }
+
+  // ---- Lobby ----
+
+  // A guest tells the host they are ready (or not). The host's own button is "Start game".
+  setReady(ready) {
+    if (this.role === 'client' && this.connected && this.hostConn && this.hostConn.open) {
+      this.hostConn.send({ t: 'ready', ready: !!ready });
+    }
+  }
+
+  // Host only: everyone moves into the museum together.
+  start() {
+    if (this.role !== 'host' || this.started) return false;
+    this.started = true;
+    this._broadcast({ t: 'start' });
+    return true;
+  }
+
+  rename(name) {
+    name = cleanName(name);
+    this.name = name;
+    if (this.role === 'host') {
+      this.names.set(this.myId, name);
+      this._broadcast({ t: 'name', id: this.myId, name });
+    } else if (this.role === 'client' && this.connected && this.hostConn && this.hostConn.open) {
+      this.hostConn.send({ t: 'name', name });
     }
   }
 

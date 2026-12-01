@@ -76,6 +76,9 @@ export function checkStatus(key) {
   return row ? row.status : null;
 }
 
+let extraLines = () => [];
+export function setExtraReport(fn) { extraLines = fn; }
+
 export function buildReport() {
   const mark = { ok: 'OK', warn: 'CAREFUL', fail: 'PROBLEM', pending: 'CHECKING', idle: 'NOT TRIED' };
   const lines = ['Art Forger, Milestone 0 results', new Date().toISOString(), ''];
@@ -88,6 +91,7 @@ export function buildReport() {
     'Browser: ' + navigator.userAgent,
     'Screen: ' + screen.width + 'x' + screen.height + ' at ' + (window.devicePixelRatio || 1) + 'x',
     'Graphics: ' + gpuName,
+    ...extraLines(),
   );
   return lines.join('\n');
 }
