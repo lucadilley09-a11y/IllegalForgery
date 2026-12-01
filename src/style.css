@@ -673,3 +673,59 @@ kbd { font-family: var(--display); font-size: 12px; font-weight: 800; padding: 0
   overflow: hidden;
 }
 #holdfill { display: block; height: 100%; width: 0; background: var(--accent); }
+
+/* ---------------- Game-show moments: stickers that slam in, confetti, a ticking clock ---------------- */
+
+#banner {
+  position: fixed;
+  top: 96px;
+  left: 50%;
+  z-index: 20;
+  padding: 8px 24px 10px;
+  font-family: var(--display);
+  font-size: 36px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--ink);
+  background: var(--card);
+  border: var(--line) solid var(--ink);
+  border-radius: var(--r);
+  box-shadow: 0 6px 0 var(--ink);
+  pointer-events: none;
+  transform: translateX(-50%) rotate(-2deg);
+}
+#banner.hot { background: var(--accent); color: var(--card); }
+#banner.pop { animation: banner-pop 1900ms var(--ease) both; }
+@keyframes banner-pop {
+  0% { transform: translateX(-50%) rotate(-9deg) scale(0.3); opacity: 0; }
+  14% { transform: translateX(-50%) rotate(-2deg) scale(1.22); opacity: 1; }
+  24% { transform: translateX(-50%) rotate(-2deg) scale(1); }
+  82% { transform: translateX(-50%) rotate(-2deg) scale(1); opacity: 1; }
+  100% { transform: translateX(-50%) rotate(-2deg) scale(0.9) translateY(-14px); opacity: 0; }
+}
+
+#confetti { position: fixed; inset: 0; z-index: 19; overflow: hidden; pointer-events: none; }
+#confetti i {
+  position: absolute;
+  top: 38%;
+  width: 10px;
+  height: 14px;
+  border: 2px solid var(--ink);
+  border-radius: 2px;
+  animation: confetti-fall 1300ms cubic-bezier(0.2, 0.7, 0.4, 1) forwards;
+}
+@keyframes confetti-fall {
+  0% { transform: translate(0, 0) rotate(0); opacity: 1; }
+  70% { opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)) rotate(var(--rot)); opacity: 0; }
+}
+
+#roundchip.late { background: var(--accent); color: var(--card); animation: tick 1000ms steps(1) infinite; }
+@keyframes tick { 0%, 100% { transform: translateX(-50%) scale(1); } 8% { transform: translateX(-50%) scale(1.12); } }
+
+@media (prefers-reduced-motion: reduce) {
+  #banner.pop { animation: none; opacity: 1; }
+  #confetti i, #roundchip.late { animation: none; }
+}

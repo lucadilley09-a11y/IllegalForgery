@@ -344,6 +344,7 @@ function startRound(r) {
   const sub = guard
     ? (forgerNames.length ? `Forgers: ${forgerNames.join(', ')}` : '') + (r.guards.length > 1 ? ` \u00b7 Fellow guards: ${r.guards.filter((id) => id !== net.myId).map(nameOf).join(', ')}` : '')
     : `Guard: ${guardNames}` + (forgerNames.length ? ` \u00b7 Fellow forgers: ${forgerNames.join(', ')}` : '');
+  SFX.round();
   showSplash(`Round ${r.n} of ${r.of}`, guard ? "You're the" : "You're a", guard ? 'Guard' : 'Forger', guard ? 'guard' : '', sub.replace(/^ \u00b7 /, ''), false);
   clearTimeout(splashTimer);
   splashTimer = setTimeout(() => { if (phase === 'reveal') { phase = 'play'; hideSplash(); } }, REVEAL_MS);
@@ -377,6 +378,8 @@ function updateRoundChip(now) {
   const text = `Round ${round.n} of ${round.of} \u00b7 ${roleOf(net.myId) === 'guard' ? 'Guard' : 'Forger'} \u00b7 ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
   if (text !== lastChip) { chip.textContent = text; lastChip = text; }
   chip.hidden = false;
+  const late = phase === 'play' && secs <= 30;
+  if (late !== chip.classList.contains('late')) { chip.classList.toggle('late', late); if (late) announce('30 seconds!', true); }
   if (phase === 'play' && net.role === 'host' && now >= roundEndsAt) net.nextRound();
 }
 
@@ -431,6 +434,60 @@ function toast(text, ms = 2600) {
   $('studychip').textContent = text;
   $('studychip').hidden = false;
   toastUntil = performance.now() + ms;
+}
+
+
+// ---- Game-show moments: banners, confetti and little synth sounds (no audio files) ----
+
+let audio = null;
+function beep(notes, gap = 0.08, type = 'square', vol = 0.05) {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === 'suspended') audio.resume();
+    const t0 = audio.currentTime;
+    notes.forEach((f, i) => {
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.type = type; o.frequency.value = f;
+      g.gain.setValueAtTime(vol, t0 + i * gap);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + i * gap + gap * 1.6);
+      o.connect(g); g.connect(audio.destination);
+      o.start(t0 + i * gap); o.stop(t0 + i * gap + gap * 1.7);
+    });
+  } catch { /* sound is a bonus */ }
+}
+const SFX = {
+  take: () => beep([330, 494], 0.07),
+  swap: () => beep([392, 330, 523], 0.07),
+  bank: () => beep([523, 659, 784, 1047], 0.07, 'triangle', 0.07),
+  round: () => beep([262, 330, 392, 523], 0.11, 'triangle', 0.07),
+};
+
+let bannerTimer = 0;
+function announce(text, hot = false) {
+  const b = $('banner');
+  b.textContent = text;
+  b.className = hot ? 'hot' : '';
+  b.hidden = false;
+  void b.offsetWidth; // restart the animation
+  b.classList.add('pop');
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => { b.hidden = true; }, 1950);
+}
+
+function confettiBurst(n = 26) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const box = $('confetti');
+  for (let i = 0; i < n; i++) {
+    const p = document.createElement('i');
+    const a = Math.random() * Math.PI * 2, d = 120 + Math.random() * 260;
+    p.style.left = `calc(50% + ${Math.round((Math.random() - 0.5) * 60)}px)`;
+    p.style.background = PLAYER_COLORS[i % PLAYER_COLORS.length];
+    p.style.setProperty('--dx', Math.round(Math.cos(a) * d) + 'px');
+    p.style.setProperty('--dy', Math.round(Math.sin(a) * d * 0.7 + 160) + 'px');
+    p.style.setProperty('--rot', Math.round((Math.random() - 0.5) * 900) + 'deg');
+    box.append(p);
+    setTimeout(() => p.remove(), 1400);
+  }
 }
 
 // ---- Taking paintings off the wall ----
@@ -494,7 +551,8 @@ function onWall(slot, state, img, by) {
   setWall(slot, state, img);
   if (by && by === myWallId() && state !== 'original') {
     if (!carried.some((c) => c.slot === slot)) carried.push({ slot, concealed: false });
-    toast(state === 'fake' ? 'Swapped. Nobody will notice. Probably.' : 'Got it. Press H to hide one under your coat.');
+    if (state === 'fake') { announce('Swapped!'); SFX.swap(); } else { announce('Nabbed!'); SFX.take(); }
+    toast(state === 'fake' ? 'Nobody will notice. Probably.' : 'Press H to hide one under your coat.');
     updateCarryChip();
   }
 }
@@ -546,7 +604,10 @@ function depositAll() {
   if (net.role === 'host') net.claimBank(net.myId, banked.slice());
   else if (net.role === 'client') net.actBank(banked.slice());
   updateCarryChip();
-  toast(`Loaded ${slots.length} into your van. Banked: ${banked.length}.`);
+  announce(`Banked ${banked.length}!`, true);
+  confettiBurst();
+  SFX.bank();
+  toast(`Loaded ${slots.length} into your van.`);
 }
 
 function actionTarget() {
