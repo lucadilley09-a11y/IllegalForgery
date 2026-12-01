@@ -87,6 +87,7 @@ export function buildReport() {
   }
   lines.push(
     '',
+    'Version: ' + (typeof __VERSION__ === 'undefined' ? 'dev' : __VERSION__),
     'Page: ' + location.origin + location.pathname,
     'Browser: ' + navigator.userAgent,
     'Screen: ' + screen.width + 'x' + screen.height + ' at ' + (window.devicePixelRatio || 1) + 'x',
