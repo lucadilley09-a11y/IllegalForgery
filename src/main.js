@@ -1295,7 +1295,7 @@ $('reopen').addEventListener('click', () => setMode('menu'));
 // ---------------------------------------------------------------------------
 
 // ?copy=1: draw 3D on a hidden canvas and copy each frame onto the visible one, for screens whose GPU path shows the canvas blank.
-const copyMode = params.get('copy') === '1';
+const copyMode = params.get("copy") === "1";
 let glCanvas = null, shown = null;
 let renderer = null;
 const safeMode = params.get('safe') === '1'; // plain display path for screens that show the picture black
@@ -2513,12 +2513,28 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
+// What the browser actually puts on screen over the 3D area: tells a hidden canvas from a covered one.
+function layerCheck() {
+  try {
+    const c = $('game'), r = c.getBoundingClientRect(), cs = getComputedStyle(c);
+    const out = [];
+    for (const [x, y] of [[0.6, 0.5], [0.9, 0.9]]) {
+      const el = document.elementFromPoint(window.innerWidth * x, window.innerHeight * y);
+      out.push(el ? el.tagName + (el.id ? '#' + el.id : '') : 'nothing');
+    }
+    let seen = '';
+    if (shown) { const d = shown.getImageData(Math.floor(c.width * 0.7), Math.floor(c.height * 0.5), 1, 1).data; seen = ` copy-canvas pixel ${d.join(',')};`; }
+    return `canvas ${Math.round(r.width)}x${Math.round(r.height)} at ${Math.round(r.left)},${Math.round(r.top)}, display ${cs.display}, visibility ${cs.visibility}, opacity ${cs.opacity}, size ${c.width}x${c.height};${seen} on top at two spots: ${out.join(' / ')}; page ${document.visibilityState}, mode ${mode}`;
+  } catch (e) { return 'could not read: ' + e.message; }
+}
+
 setExtraReport(() => [
   `Graphics setting: ${gfxSetting}, running ${TIER_NAMES[tier]}`,
   `Picture sharpness: ${Math.round((renderScale / baseScale) * 100)}%`,
   `Frame rate right now: ${fps}`,
   `Picture check: ${probe}`,
   `Map: ${currentMap && currentMap.id}`,
+  `Screen layers: ${layerCheck()}`,
   ...(problems.length ? problems.map((p) => 'Problem: ' + p) : ['No errors seen']),
   renderer ? `Draw calls per frame: ${renderer.info.render.calls}, triangles: ${renderer.info.render.triangles}` : 'No 3D renderer',
 ]);
