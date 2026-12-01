@@ -1729,7 +1729,7 @@ function makeApi() {
   let wallCount = 0;
   const wall = (axis, fixed, a, b, color, openings = [], dado = true, o = {}) => {
     // Each wall is a hair thicker or thinner than the last, so where two walls overlap at a corner their faces never share a plane (that flickers).
-    const Tw = T + (wallCount++ % 11) * 0.0008;
+    const wk = wallCount++, Tw = T + (wk % 11) * 0.0008, jt = (wk % 9) * 0.003, jh = (wk % 7) * 0.002;
     const fl = o.fl | 0, y0 = fl * FH, WH = o.h || WALL_H, cf = o.both ? undefined : fl;
     const body = lambert(color);
     const cuts = [...openings].sort((p, q) => p[0] - q[0]);
@@ -1745,14 +1745,14 @@ function makeApi() {
     for (const [s, e] of segs) {
       const len = e - s, mid = (s + e) / 2;
       put(new THREE.Mesh(size(len, WH, Tw), body), mid, WH / 2);
-      put(new THREE.Mesh(size(len, 0.3, Tw + 0.12), skirting), mid, 0.15);
+      put(new THREE.Mesh(size(len + 0.012 + jt, 0.3 + jh, Tw + 0.12 + jt), skirting), mid, 0.15);
       if (dado) {
-        put(new THREE.Mesh(size(len, 1.0, Tw + 0.04), panel), mid, 0.5);
-        put(new THREE.Mesh(size(len, 0.07, Tw + 0.09), panelRail), mid, 1.04);
+        put(new THREE.Mesh(size(len + 0.006 + jt, 1.0 + jh, Tw + 0.04 + jt), panel), mid, 0.5);
+        put(new THREE.Mesh(size(len + 0.002 + jt, 0.07 + jh, Tw + 0.09 + jt), panelRail), mid, 1.04);
       }
       if (axis === 'x') block(mid, fixed, len / 2, T / 2, cf, true); else block(fixed, mid, T / 2, len / 2, cf, true);
     }
-    put(new THREE.Mesh(size(b - a, 0.2, Tw + 0.16), cornice), (a + b) / 2, WH - 0.1);
+    put(new THREE.Mesh(size(b - a + 0.016 + jt, 0.2, Tw + 0.16 + jt), cornice), (a + b) / 2, WH - 0.104);
     for (const [c, w] of cuts) {
       put(new THREE.Mesh(size(w, WH - DOOR_H, Tw), body), c, DOOR_H + (WH - DOOR_H) / 2);
       // The trim is thicker than the wall and sits slightly inside the opening, so none of its faces lie flat against the wall's.

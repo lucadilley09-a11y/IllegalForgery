@@ -3,6 +3,17 @@
 
 export const NEWS = [
   {
+    version: '1.0.1',
+    date: '2026-12-01',
+    title: 'Flicker fixes',
+    sections: [
+      ['Fixes', [
+        'Walls, skirting boards, panelling, cornices and door trim no longer flicker where they meet at corners and doorways.',
+        'Bookcases and glass cabinets: the base and shelves no longer share a surface with the frame.',
+      ]],
+    ],
+  },
+  {
     version: '1.0.0',
     date: '2026-12-01',
     title: 'Art Forger 1.0: the final version',

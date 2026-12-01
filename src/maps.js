@@ -202,7 +202,7 @@ const wallCase = (api, x, z, dx, dz, fl, kind, rnd) => {
   bx(g, 0.07, H, 0.42, WOOD, -(W / 2 - 0.035), y0 + H / 2, 0);
   bx(g, 0.07, H, 0.42, WOOD, W / 2 - 0.035, y0 + H / 2, 0);
   bx(g, W, 0.08, 0.44, WOOD, 0, y0 + H + 0.0, 0);
-  bx(g, W - 0.02, 0.14, 0.4, 0x2f2016, 0, y0 + 0.07, 0.01);
+  bx(g, W - 0.02, 0.14, 0.36, 0x2f2016, 0, y0 + 0.07, 0.01);
   if (kind === 0) {
     const cols = [0x8c2f39, 0x2f5e5a, 0xb08d4b, 0x3f4f78, 0x6a4a7a, 0xa5683a, 0x4f6f46];
     for (let r = 0; r < 4; r++) {
@@ -212,8 +212,8 @@ const wallCase = (api, x, z, dx, dz, fl, kind, rnd) => {
       while (cx < W / 2 - 0.26) { const bw = 0.07 + rnd() * 0.08, bh = 0.3 + rnd() * 0.14; bx(g, bw, bh, 0.24, cols[Math.floor(rnd() * cols.length)], cx + bw / 2, y0 + sy + 0.02 + bh / 2, -0.04); cx += bw + 0.025; }
     }
   } else {
-    bx(g, W - 0.14, 0.04, 0.36, 0x2f2016, 0, y0 + 0.62, -0.01);
-    bx(g, W - 0.14, 0.04, 0.36, 0x2f2016, 0, y0 + 1.3, -0.01);
+    bx(g, W - 0.14, 0.04, 0.34, 0x2f2016, 0, y0 + 0.62, -0.01);
+    bx(g, W - 0.14, 0.04, 0.34, 0x2f2016, 0, y0 + 1.3, -0.01);
     bx(g, 0.28, 0.4, 0.2, 0xd9c27a, -0.3, y0 + 0.84, -0.02).material = glow(0xd9c27a);
     bx(g, 0.22, 0.3, 0.2, 0x8c2f39, 0.25, y0 + 0.79, -0.02);
     bx(g, 0.3, 0.3, 0.2, 0x5f8a62, -0.1, y0 + 1.5, -0.02);
