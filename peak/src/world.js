@@ -50,9 +50,21 @@ export class World {
   }
   _sky() {
     const mat = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { top: { value: new THREE.Color() }, hor: { value: new THREE.Color() } },
+      uniforms: { top: { value: new THREE.Color() }, hor: { value: new THREE.Color() }, time: { value: 0 }, cloudiness: { value: 0.5 } },
       vertexShader: 'varying vec3 v; void main(){ v = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader: ['uniform vec3 top;', 'uniform vec3 hor;', 'varying vec3 v;', 'void main(){', '  float h = clamp(v.y*1.6+0.08,0.0,1.0);', '  gl_FragColor = vec4(mix(hor, top, pow(h,0.7)), 1.0);', '  #include <colorspace_fragment>', '}'].join('\n') });
+      fragmentShader: ['uniform vec3 top;', 'uniform vec3 hor;', 'uniform float time;', 'uniform float cloudiness;', 'varying vec3 v;',
+        'float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }',
+        'float nz(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(hh(i),hh(i+vec2(1,0)),f.x), mix(hh(i+vec2(0,1)),hh(i+vec2(1,1)),f.x), f.y); }',
+        'void main(){',
+        '  float h = clamp(v.y*1.6+0.08,0.0,1.0);',
+        '  vec3 col = mix(hor, top, pow(h,0.7));',
+        '  vec2 uv = v.xz / (abs(v.y) + 0.32) * 1.5 + vec2(time * 0.006, 0.0);',
+        '  float c = 0.55*nz(uv) + 0.28*nz(uv*2.1+7.0) + 0.14*nz(uv*4.3+3.0);',
+        '  float m = smoothstep(0.62 - cloudiness*0.18, 0.82, c) * smoothstep(0.02, 0.28, v.y);',
+        '  vec3 cc = mix(vec3(1.0,0.98,0.94), hor, 0.35) * (0.86 + 0.14*nz(uv*3.0));',
+        '  col = mix(col, cc, m * 0.82);',
+        '  gl_FragColor = vec4(col, 1.0);',
+        '  #include <colorspace_fragment>', '}'].join('\n') });
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(420, 24, 12), mat); this.sky.renderOrder = -10; this.sky.frustumCulled = false; this.scene.add(this.sky);
   }
   _sea() {
@@ -101,6 +113,8 @@ export class World {
     g.globalCompositeOperation = 'destination-in'; const fade = g.createLinearGradient(0, 0, 0, 256); fade.addColorStop(0, 'rgba(0,0,0,0)'); fade.addColorStop(0.28, 'rgba(0,0,0,1)'); fade.addColorStop(0.78, 'rgba(0,0,0,1)'); fade.addColorStop(1, 'rgba(0,0,0,0.25)'); g.fillStyle = fade; g.fillRect(0, 0, 512, 256); g.globalCompositeOperation = 'source-over';
     const t = new THREE.CanvasTexture(cv); t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping; t.repeat.set(3, 1); t.colorSpace = THREE.SRGBColorSpace; return t;
   }
+  // True when no tree, rock or bush collider is within r of the spot (used so crates, items and lava never spawn inside them).
+  spotFree(x, z, r) { let ok = true; this.props.near(x, z, r + 4, (c) => { if (Math.hypot(c.x - x, c.z - z) < c.r + r) ok = false; }); return ok; }
   nearestCamp(p, maxD = 1e9) { let best = null, bd = maxD; for (const c of this.camps) { const d = Math.hypot(p.x - c.x, p.z - c.z); if (d < bd) { bd = d; best = c; } } return best ? { camp: best, d: bd } : null; }
   lightCamp(c) { c.lit = true; c.flame.visible = true; if (c.wall) c.opening = true; if (c.id !== 'base') this.checkpoint = c; }
   fogWallBlocks(z) { // the first closed wall ahead: you cannot pass it until its camp's fire is lit
@@ -115,7 +129,7 @@ export class World {
     const t0 = 0.64, t1 = 0.8; let tries = 0;
     while (this.lava.length < 16 && tries++ < 400) {
       const t = t0 + rnd() * (t1 - t0), z = 40 - t * 1000, x = (rnd() - 0.5) * 190, r = 2 + rnd() * 3.6;
-      if (Math.abs(x) > 100) continue; if (this.camps.some((c) => Math.hypot(c.x - x, c.z - z) < r + 22)) continue;
+      if (Math.abs(x) > 100) continue; if (this.camps.some((c) => Math.hypot(c.x - x, c.z - z) < r + 22)) continue; if (!this.spotFree(x, z, r + 1.2)) continue;
       T.normalAt(x, z, _n); if (_n.y < 0.9) continue;
       let flat = true; for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r]]) if (Math.abs(T.heightAt(x + dx, z + dz) - T.heightAt(x, z)) > 0.7) flat = false; if (!flat) continue;
       const y = T.heightAt(x, z) + 0.06;
@@ -141,17 +155,18 @@ export class World {
       const b = BIOMES[bi]; let n = bi === 0 ? 5 : 8, tries = 0;
       while (n > 0 && tries++ < 300) {
         const t = b.t0 + 0.03 + rnd() * (b.t1 - b.t0 - 0.07), z = 40 - t * 1000, x = (rnd() - 0.5) * 170; T.normalAt(x, z, _n);
-        if (_n.y < 0.9 || near(x, z, this.camps)) continue; place(x, z, b.id); n--;
+        if (_n.y < 0.9 || near(x, z, this.camps) || !this.spotFree(x, z, 1.1)) continue; place(x, z, b.id); n--;
       }
     }
     // luggage at each camp, so a rest always means supplies
-    for (const c of this.camps) place(c.x + 4.2 + (rnd() - 0.5), c.z + 3.4, c.id === 'base' ? 'shore' : c.id === 'summit' ? 'crown' : c.id, c.id === 'ember' ? 'flare' : c.id === 'summit' ? 'flare' : null);
+    const free = (x, z, r) => { for (let k = 0; k < 12; k++) { const a = k * 0.9, d = k * 0.35; if (this.spotFree(x + Math.cos(a) * d, z + Math.sin(a) * d, r)) return [x + Math.cos(a) * d, z + Math.sin(a) * d]; } return [x, z]; };
+    for (const c of this.camps) place(...free(c.x + 4.2 + (rnd() - 0.5), c.z + 3.4, 1.1), c.id === 'base' ? 'shore' : c.id === 'summit' ? 'crown' : c.id, c.id === 'ember' ? 'flare' : c.id === 'summit' ? 'flare' : null);
     // the first backpack and a little food lie near the start
     const b0 = this.camps[0];
     this.dropItem(makeItem('backpack'), b0.x - 2.6, b0.z + 2.6, true); this.dropItem(makeItem('trailberry'), b0.x - 1.2, b0.z + 3.4, true); this.dropItem(makeItem('bandage'), b0.x - 3.6, b0.z + 3.8, true);
     // loose food lying about
     for (const b of BIOMES.slice(0, 3)) for (let i = 0; i < 6; i++) {
-      const t = b.t0 + rnd() * (b.t1 - b.t0), z = 40 - t * 1000, x = (rnd() - 0.5) * 160; T.normalAt(x, z, _n); if (_n.y < 0.92 || near(x, z, this.camps)) continue;
+      const t = b.t0 + rnd() * (b.t1 - b.t0), z = 40 - t * 1000, x = (rnd() - 0.5) * 160; T.normalAt(x, z, _n); if (_n.y < 0.92 || near(x, z, this.camps) || !this.spotFree(x, z, 0.5)) continue;
       this.dropItem(makeItem(pick(rnd, b.id === 'shore' ? [['trailberry', 3], ['sunfruit', 2]] : b.id === 'canopy' ? [['trailberry', 3], ['sourberry', 3], ['glowcap', 2]] : [['marshmallow', 2], ['sunfruit', 1]])), x, z, true);
     }
     this._lootRnd = rnd;
@@ -270,7 +285,7 @@ export class World {
     this.sky.material.uniforms.hor.value.copy(this.scene.fog.color); this.sky.material.uniforms.top.value.setRGB(...e.skyF).convertSRGBToLinear();
     this.hemi.color.setRGB(...e.hemiSkyF).convertSRGBToLinear(); this.hemi.groundColor.setRGB(...e.hemiGroundF).convertSRGBToLinear(); this.hemi.intensity = e.hemiI * wetDim;
     this.sun.color.setRGB(...e.sunF).convertSRGBToLinear(); this.sun.intensity = e.sunI * wetDim;
-    this.sky.position.copy(cam.position);
+    this.sky.position.copy(cam.position); this.sky.material.uniforms.time.value = this.time; this.sky.material.uniforms.cloudiness.value = 0.35 + this.weather.rain * 0.5 + this.weather.snow * 0.4;
     // shadow follows the player, snapped so it does not shimmer
     const sx = Math.round(p.x / 4) * 4, sy = Math.round(p.y / 4) * 4, sz = Math.round(p.z / 4) * 4;
     if (sx !== this._sx || sy !== this._sy || sz !== this._sz) { this._sx = sx; this._sy = sy; this._sz = sz; this.shadowDirty = true; }
@@ -299,7 +314,7 @@ export class World {
     if (lightFire) { this.fireLight.position.set(lightFire.x, lightFire.y + 1.4, lightFire.z); this.fireLight.intensity = (3.2 + Math.sin(this.time * 17) * 0.5 + Math.sin(this.time * 7.3) * 0.4) * (1 - ld / 40); } else this.fireLight.intensity = 0;
     // distance culling for the many small objects: camps keep their flag and flame visible from afar so the route reads
     for (const c of this.camps) { const d = Math.hypot(p.x - c.x, p.z - c.z); c.stat.visible = d < 150; c.flame.visible = c.lit && d < 300; if (c.beacon) c.beacon.group.visible = d < 300; }
-    for (const cr of this.crates) cr.group.visible = Math.hypot(p.x - cr.x, p.z - cr.z) < 110;
+    for (const cr of this.crates) cr.group.visible = !cr.hidden && Math.hypot(p.x - cr.x, p.z - cr.z) < 110;
     for (const l of this.lava) l.mesh.visible = Math.hypot(p.x - l.x, p.z - l.z) < 260;
     // lava shimmer
     for (const l of this.lava) l.mesh.material.color.setRGB(1, 0.35 + 0.12 * Math.sin(this.time * 2), 0.08);
@@ -307,7 +322,7 @@ export class World {
     for (const it of this.items) {
       it.age += dt; it.spin += dt * 1.2;
       if (!it.rest) { it.vy -= 18 * dt; it.x += it.vx * dt; it.z += it.vz * dt; it.y += it.vy * dt; const g = this.terrain.heightAt(it.x, it.z) + 0.06; if (it.y <= g) { it.y = g; it.rest = true; it.vx = it.vz = it.vy = 0; } }
-      it.mesh.visible = Math.hypot(p.x - it.x, p.z - it.z) < 90;
+      it.mesh.visible = !it.hidden && Math.hypot(p.x - it.x, p.z - it.z) < 90;
       it.mesh.position.set(it.x, it.y + (it.rest ? 0.04 + Math.sin(this.time * 2 + it.spin) * 0.015 : 0), it.z); it.mesh.rotation.y = it.spin;
     }
     for (const c of this.crates) if (c.opened && c.openT < 1) { c.openT = Math.min(1, c.openT + dt * 3); c.lid.rotation.x = -c.openT * 1.9; }

@@ -30,4 +30,5 @@ export class Badges {
   add(counter, n, at, badge) { this.count[counter] = (this.count[counter] || 0) + n; if (this.count[counter] >= at) this.award(badge); }
   html() { return LIST.map(([id, name, d]) => `<li class="${this.have.has(id) ? 'got' : ''}" title="${d}"><b>${this.have.has(id) ? '★' : '☆'}</b> ${name}<small>${d}</small></li>`).join(''); }
   get total() { return LIST.length; }
+  list() { return LIST.map(([id, name, desc], i) => ({ id, name, desc, have: this.have.has(id), hue: (i * 47 + 20) % 360 })); }
 }

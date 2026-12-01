@@ -21,9 +21,17 @@ Legend: **done and tested in the running game** / *built, not play-tested* / not
 - Performance: terrain LOD with skirts, distance culling, merged props, shadow map reused between refreshes, static matrices frozen,
   adaptive quality ladder (resolution, shadows, view distance). Normal frame ~130-200 draw calls, 170-210k tris, 0.17 ms of game logic.
 
+## Added in the look / menu pass
+- Painted look: one post pass with depth outlines (arms and silhouettes), teal shadows, vignette, paper grain; smooth rounded props with painted grain;
+  palette retuned to the reference screenshots; moss on rocks; procedural painted clouds.
+- 3D signboard main menu (hover and click), rough title, daily-seed countdown tag, note, join-by-code dialog, accolades strip.
+- Quality ladder protects resolution: it sheds shadows, view distance and the painted pass before it ever lowers the pixel ratio.
+- Audit: zero prop overlaps (3,100 colliders, 3 seeds), crates/items/lava never spawn inside trees or rocks, HUD overlap-free at 9 window sizes,
+  6.5 minute random-input fuzz with no NaN, no falling through the ground, no exceptions.
+
 ## Not started (be honest about these)
-- **Multiplayer / co-op** (lobbies, sync, helping teammates, voice). Largest missing piece.
-- Third-person character, customisation, emotes, other animations (reach, wave, point, celebrate).
+- **Multiplayer / co-op** (lobbies, sync, helping teammates, voice) and the airport lobby with the invite kiosk. Largest missing piece; the Host / Join signs currently start a solo run.
+- Third-person character (redo in progress queue), customisation / passport, emotes, other animations (reach, wave, point, celebrate).
 - Wildlife / enemies (bees, snakes...), geysers, falling rocks, random environmental events.
 - Keybind remapping UI, graphics presets beyond shadows, gamepad, touch.
 - Ragdoll bodies; the player is not visible to themselves except the arms.

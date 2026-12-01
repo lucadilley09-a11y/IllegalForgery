@@ -12,11 +12,11 @@ const col = (hex) => new THREE.Color().setRGB(((hex >> 16) & 255) / 255, ((hex >
 
 // ---- template building ---------------------------------------------------------------------------------------------
 class Tpl {
-  constructor() { this.pos = []; this.col = []; this.sway = []; }
+  constructor() { this.pos = []; this.col = []; this.sway = []; this.nrm = []; }
   add(geo, color, { x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1, sway = 0, jitter = 0, seed = 1, shade = 0.18 } = {}) {
-    let g = geo.index ? geo.toNonIndexed() : geo.clone();
+    let g = geo.index ? geo.toNonIndexed() : geo.clone(); if (!g.attributes.normal) g.computeVertexNormals();
     E.set(rx, ry, rz); Q.setFromEuler(E); M4.compose(V.set(x, y, z), Q, S.set(sx, sy, sz)); g.applyMatrix4(M4);
-    const p = g.attributes.position, rnd = mulberry32(seed * 7919 + 3);
+    const p = g.attributes.position, nm = g.attributes.normal, rnd = mulberry32(seed * 7919 + 3); jitter *= 0.45;
     const c = color.clone();
     let minY = 1e9, maxY = -1e9; for (let i = 0; i < p.count; i++) { minY = Math.min(minY, p.getY(i)); maxY = Math.max(maxY, p.getY(i)); }
     for (let i = 0; i < p.count; i += 3) { // per-triangle shade variation gives the faceted, hand-painted look
@@ -24,16 +24,16 @@ class Tpl {
       for (let k = 0; k < 3; k++) {
         const idx = i + k, y = p.getY(idx), f = (y - minY) / Math.max(0.001, maxY - minY);
         const v = s * (1 - shade + shade * 2 * f * 0.5 + shade * 0.5);
-        this.pos.push(p.getX(idx), y, p.getZ(idx)); this.col.push(c.r * v, c.g * v, c.b * v); this.sway.push(sway * (0.4 + 0.6 * f));
+        this.pos.push(p.getX(idx), y, p.getZ(idx)); this.col.push(c.r * v, c.g * v, c.b * v); this.sway.push(sway * (0.4 + 0.6 * f)); this.nrm.push(nm.getX(idx), nm.getY(idx), nm.getZ(idx));
       }
     }
     return this;
   }
-  done() { return { pos: new Float32Array(this.pos), col: new Float32Array(this.col), sway: new Float32Array(this.sway), n: this.pos.length / 3 }; }
+  done() { return { pos: new Float32Array(this.pos), col: new Float32Array(this.col), sway: new Float32Array(this.sway), nrm: new Float32Array(this.nrm), n: this.pos.length / 3 }; }
 }
-const cyl = (r0, r1, h, seg = 6) => new THREE.CylinderGeometry(r1, r0, h, seg, 1).translate(0, h / 2, 0);
-const cone = (r, h, seg = 6) => new THREE.ConeGeometry(r, h, seg, 1, true).translate(0, h / 2, 0);
-const ico = (r, d = 0) => new THREE.IcosahedronGeometry(r, d);
+const cyl = (r0, r1, h, seg = 9) => new THREE.CylinderGeometry(r1, r0, h, seg, 1).translate(0, h / 2, 0);
+const cone = (r, h, seg = 8) => new THREE.ConeGeometry(r, h, seg, 1, true).translate(0, h / 2, 0);
+const ico = (r, d = 1) => new THREE.IcosahedronGeometry(r, d);
 function lump(geo, amt, seed) { const p = geo.attributes.position, rnd = mulberry32(seed); const seen = new Map();
   for (let i = 0; i < p.count; i++) { const k = p.getX(i).toFixed(3) + p.getY(i).toFixed(3) + p.getZ(i).toFixed(3); if (!seen.has(k)) seen.set(k, 1 + (rnd() - 0.5) * amt); const f = seen.get(k); p.setXYZ(i, p.getX(i) * f, p.getY(i) * (1 + (f - 1) * 0.6), p.getZ(i) * f); } return geo; }
 
@@ -53,7 +53,7 @@ function build() {
     const t = new Tpl(), H = 10 + v * 2.5;
     t.add(cyl(0.62, 0.42, H, 7), BARK, { jitter: 0.1, seed: v });
     for (let r = 0; r < 4; r++) { const a = r * 1.57 + v; t.add(cone(0.4, 2.4, 3), BARK2, { x: Math.cos(a) * 0.42, z: Math.sin(a) * 0.42, rx: Math.sin(a) * 0.5, rz: -Math.cos(a) * 0.5, y: -0.1 }); }
-    for (let c = 0; c < 4; c++) { const a = c * 1.9 + v; t.add(lump(ico(3.1 - c * 0.2, 0), 0.25, v * 9 + c), c % 2 ? LEAF2 : LEAF, { x: Math.cos(a) * 1.9, z: Math.sin(a) * 1.9, y: H - 0.5 + c * 0.7, sy: 0.75, sway: 1, jitter: 0.25, seed: c + v }); }
+    for (let c = 0; c < 4; c++) { const a = c * 1.9 + v; t.add(lump(ico(3.1 - c * 0.2, 1), 0.22, v * 9 + c), c % 2 ? LEAF2 : LEAF, { x: Math.cos(a) * 1.9, z: Math.sin(a) * 1.9, y: H - 0.5 + c * 0.7, sy: 0.75, sway: 1, jitter: 0.25, seed: c + v }); }
     T['jungle' + v] = { tpl: t.done(), coll: { type: 'cyl', r: 0.55, h: H } };
   }
   // pines (snow on the boughs)
@@ -88,7 +88,7 @@ function build() {
   // small plants
   { const t = new Tpl(); for (let i = 0; i < 4; i++) t.add(cone(0.12, 0.8, 3), i % 2 ? LEAF : PALM, { x: (i - 1.5) * 0.12, rx: (i - 1.5) * 0.25, rz: (i % 2 - 0.5) * 0.5, sway: 1, seed: i }); T.grass = { tpl: t.done() }; }
   { const t = new Tpl(); for (let i = 0; i < 6; i++) { const a = i * 1.05; t.add(cone(0.22, 1.7, 3), i % 2 ? LEAF2 : LEAF, { rx: Math.cos(a) * 1.0, rz: -Math.sin(a) * 1.0, ry: a, sway: 1, seed: i }); } T.fern = { tpl: t.done() }; }
-  { const t = new Tpl(); t.add(lump(ico(0.9, 0), 0.3, 4), LEAF2, { sy: 0.8, y: 0.5, sway: 0.5, jitter: 0.3 }); t.add(lump(ico(0.6, 0), 0.3, 5), LEAF, { x: 0.7, y: 0.35, sway: 0.5 }); T.bush = { tpl: t.done() }; }
+  { const t = new Tpl(); t.add(lump(ico(0.9, 1), 0.3, 4), LEAF2, { sy: 0.8, y: 0.5, sway: 0.5, jitter: 0.3 }); t.add(lump(ico(0.6, 1), 0.3, 5), LEAF, { x: 0.7, y: 0.35, sway: 0.5 }); T.bush = { tpl: t.done() }; }
   { const t = new Tpl(), TH = col(0x6a3a5a); t.add(lump(ico(0.8, 0), 0.2, 9), col(0x3f2f3a), { sy: 0.7, y: 0.5 });
     for (let i = 0; i < 9; i++) { const a = i * 0.7; t.add(cone(0.07, 0.9, 3), TH, { y: 0.4, rx: Math.cos(a) * 1.0, rz: -Math.sin(a) * 1.0, ry: a * 1.7 }); }
     T.thorn = { tpl: t.done(), coll: { type: 'sph', r: 0.85, yo: 0.5 }, hazard: 'thorn' }; }
@@ -111,7 +111,7 @@ const MATERIAL_TINT = { frost: 1 };
 let _detail = null;
 // Reuses the terrain grain on props too (the flat-shaded rocks gain a stone-like grit); trunks and leaves get a lighter touch.
 function addGrainHook(mat) {
-  const tmp = { onBeforeCompile: null }; addGrain(tmp, _detail || (_detail = makeDetailTexture()), 0.55, true); const f = tmp.onBeforeCompile;
+  const tmp = { onBeforeCompile: null }; addGrain(tmp, _detail || (_detail = makeDetailTexture()), 0.7, false); const f = tmp.onBeforeCompile;
   return (sh) => { f(sh); };
 }
 
@@ -122,7 +122,7 @@ export class Props {
     this.hazards = [];          // thorn bushes (hurt on touch)
     this.meshes = [];
     this.uniforms = { uTime: { value: 0 }, uWind: { value: 0.3 } };
-    this.material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    this.material = new THREE.MeshLambertMaterial({ vertexColors: true });
     const grainCompile = addGrainHook(this.material);
     this.material.onBeforeCompile = (sh) => {
       grainCompile(sh);
@@ -152,6 +152,12 @@ export class Props {
         const t = tOfZ(z0 + CHUNK / 2), bi = biomeIndex(t), id = BIOMES[bi].id, table = TABLES[id];
         const tot = table.reduce((s, e) => s + e[1], 0), placed = [];
         const dens = DENSITY[id] * (0.6 + 0.8 * rnd());
+        const reg = (name, x, y, z, sc) => { // collider record for a prop, registered immediately
+          const c = T[name].coll; if (!c) return null;
+          const rec = c.type === 'cyl' ? { type: 'cyl', x, z, y0: y - 0.2, y1: y + c.h * sc, r: c.r * sc } : { type: 'sph', x, y: y + c.yo * sc, z, r: c.r * sc };
+          if (T[name].hazard) { rec.hazard = T[name].hazard; this.hazards.push(rec); } this.addCollider(rec); return rec;
+        };
+        const clear = (x, z, r) => { let ok = true; this.near(x, z, r + 4, (c) => { if (Math.hypot(c.x - x, c.z - z) < c.r + r + 0.25) ok = false; }); return ok; };
         for (let a = 0; a < dens; a++) {
           const x = x0 + rnd() * CHUNK, z = z0 + rnd() * CHUNK;
           if (Math.abs(x) > 112) continue;
@@ -163,7 +169,10 @@ export class Props {
           const isRock = name.startsWith('rock') || name.startsWith('spire');
           if (nrm.y < (isRock ? 0.5 : 0.82)) continue;
           if (Math.abs(x) > 98 && !isRock) continue;
-          placed.push({ name, x, y: y - (isRock ? 0.15 : 0.05), z, rot: rnd() * 6.283, sc: 0.8 + rnd() * 0.55, tint: 0.88 + rnd() * 0.22 });
+          const sc = 0.8 + rnd() * 0.55, co = T[name].coll, rr = co ? co.r * sc : 0.4 * sc;
+          if (!clear(x, z, rr)) continue;          // never grow into another tree or rock
+          const q = { name, x, y: y - (isRock ? 0.15 : 0.05), z, rot: rnd() * 6.283, sc, tint: 0.88 + rnd() * 0.22 };
+          placed.push(q); reg(name, q.x, q.y, q.z, q.sc); q.reg = true;
         }
         // rock outcrops studding the steep faces: they break up the cliff silhouette and give the hands something to hold
         const rid = 'rock_' + id, outs = id === 'shore' ? 3 : 14 + ((rnd() * 8) | 0);
@@ -171,27 +180,26 @@ export class Props {
           const x = x0 + rnd() * CHUNK, z = z0 + rnd() * CHUNK; if (Math.abs(x) > 108) continue;
           tr.normalAt(x, z, nrm); if (nrm.y > 0.55) continue;
           const v = 1 + ((rnd() * 2) | 0), sc = 0.8 + rnd() * 0.9, R = (1 + v * 0.55) * sc, y = tr.heightAt(x, z);
-          placed.push({ name: rid + v, x: x + nrm.x * R * 0.4, y: y + nrm.y * R * 0.4 - R * 0.3, z: z + nrm.z * R * 0.4, rot: rnd() * 6.283, sc, tint: 0.85 + rnd() * 0.25, out: true });
+          const ox = x + nrm.x * R * 0.4, oz = z + nrm.z * R * 0.4; if (!clear(ox, oz, R * 0.8) || tr.camps.some((c) => Math.hypot(ox - c.x, oz - c.z) < 14)) continue;
+          const q = { name: rid + v, x: ox, y: y + nrm.y * R * 0.4 - R * 0.3, z: oz, rot: rnd() * 6.283, sc, tint: 0.85 + rnd() * 0.25, out: true }; placed.push(q); reg(q.name, q.x, q.y, q.z, q.sc); q.reg = true;
         }
         if (!placed.length) continue;
         for (const small of [false, true]) {
           const list = placed.filter((q) => SMALL.has(q.name) === small); if (!list.length) continue;
           let total = 0; for (const q of list) total += T[q.name].tpl.n;
-          const pos = new Float32Array(total * 3), cl = new Float32Array(total * 3), sw = new Float32Array(total); let o = 0;
+          const pos = new Float32Array(total * 3), cl = new Float32Array(total * 3), sw = new Float32Array(total), nr = new Float32Array(total * 3); let o = 0;
           for (const q of list) {
-            const tp = T[q.name].tpl, cs = Math.cos(q.rot) * q.sc, sn = Math.sin(q.rot) * q.sc, sy = q.sc;
+            const tp = T[q.name].tpl, cr = Math.cos(q.rot), sr = Math.sin(q.rot), cs = cr * q.sc, sn = sr * q.sc, sy = q.sc;
             for (let i = 0; i < tp.n; i++) {
-              const x = tp.pos[i * 3], y = tp.pos[i * 3 + 1], z = tp.pos[i * 3 + 2];
+              const x = tp.pos[i * 3], y = tp.pos[i * 3 + 1], z = tp.pos[i * 3 + 2], nx = tp.nrm[i * 3], nz = tp.nrm[i * 3 + 2];
               pos[(o + i) * 3] = q.x + x * cs + z * sn; pos[(o + i) * 3 + 1] = q.y + y * sy; pos[(o + i) * 3 + 2] = q.z - x * sn + z * cs;
+              nr[(o + i) * 3] = nx * cr + nz * sr; nr[(o + i) * 3 + 1] = tp.nrm[i * 3 + 1]; nr[(o + i) * 3 + 2] = -nx * sr + nz * cr;
               cl[(o + i) * 3] = tp.col[i * 3] * q.tint; cl[(o + i) * 3 + 1] = tp.col[i * 3 + 1] * q.tint; cl[(o + i) * 3 + 2] = tp.col[i * 3 + 2] * q.tint; sw[o + i] = tp.sway[i];
             }
             o += tp.n; count++;
-            const c = T[q.name].coll;
-            if (c) { const rec = c.type === 'cyl' ? { type: 'cyl', x: q.x, z: q.z, y0: q.y - 0.2, y1: q.y + c.h * q.sc, r: c.r * q.sc } : { type: 'sph', x: q.x, y: q.y + c.yo * q.sc, z: q.z, r: c.r * q.sc };
-              if (T[q.name].hazard) { rec.hazard = T[q.name].hazard; this.hazards.push(rec); } this.addCollider(rec); }
           }
           const g = new THREE.BufferGeometry();
-          g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(cl, 3)); g.setAttribute('sway', new THREE.BufferAttribute(sw, 1));
+          g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nr, 3)); g.setAttribute('color', new THREE.BufferAttribute(cl, 3)); g.setAttribute('sway', new THREE.BufferAttribute(sw, 1));
           g.computeBoundingSphere();
           const m = new THREE.Mesh(g, this.material); m.castShadow = !small; m.receiveShadow = true; m.matrixAutoUpdate = false; m.userData.small = small; m.userData.c = new THREE.Vector3(x0 + CHUNK / 2, 0, z0 + CHUNK / 2);
           scene.add(m); this.meshes.push(m);

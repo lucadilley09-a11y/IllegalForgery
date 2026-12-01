@@ -13,7 +13,7 @@
     body.menu #hud, body.menu #slots, body.menu #alt, body.menu #cross { display:none; }
     .shadowtext { text-shadow: 0 2px 0 #1d2318, 0 0 8px #1d2318aa; }
     /* HUD matched to the reference screenshots. Everything is sized from a 1920x1080 grid (--u) so it scales with the window. */
-    :root { --u: calc(min(100vw, 177.78vh) / 1920); --cream: #efe7cf; --ink2: #18200f; --hand: 'Fredoka Variable', 'Nunito Variable', system-ui, sans-serif; }
+    :root { --u: max(calc(min(100vw, 177.78vh) / 1920), 0.44px); --cream: #efe7cf; --ink2: #18200f; --hand: 'Fredoka Variable', 'Nunito Variable', system-ui, sans-serif; }
     .outline { paint-order: stroke fill; -webkit-text-stroke: calc(var(--u) * 6) var(--ink2); }
     #cross { position:fixed; left:50%; top:50%; width:calc(var(--u)*7); height:calc(var(--u)*7); margin:calc(var(--u)*-3.5) 0 0 calc(var(--u)*-3.5); border-radius:50%; background:#fff; opacity:.8; box-shadow:0 0 0 calc(var(--u)*1.5) #0006; pointer-events:none; }
     .vig { position:fixed; inset:0; pointer-events:none; opacity:0; transition:opacity 220ms ease-out; }
@@ -60,7 +60,7 @@
     #pack { display:none; }
 
     /* right edge: what the buttons do right now, in the hand-lettered style */
-    #acts { position:fixed; right:calc(var(--u)*34); bottom:calc(var(--u)*262); display:flex; flex-direction:column; align-items:flex-end; gap:calc(var(--u)*10); font-family:var(--hand); pointer-events:none; }
+    #acts { position:fixed; right:calc(var(--u)*34); bottom:calc(var(--u)*270); display:flex; flex-direction:column; align-items:flex-end; gap:calc(var(--u)*10); font-family:var(--hand); pointer-events:none; }
     .act { display:flex; align-items:center; gap:calc(var(--u)*10); font-size:calc(var(--u)*29); font-weight:600; color:#fff; paint-order:stroke fill; -webkit-text-stroke:calc(var(--u)*5) var(--ink2); }
     .act small { display:block; font-size:calc(var(--u)*14); text-align:center; margin-top:calc(var(--u)*-2); -webkit-text-stroke:calc(var(--u)*3) var(--ink2); }
     .key { display:inline-grid; place-items:center; min-width:calc(var(--u)*30); height:calc(var(--u)*30); padding:0 calc(var(--u)*6); border-radius:calc(var(--u)*8); background:var(--cream); color:#3a3426; font-size:calc(var(--u)*21); font-weight:700; -webkit-text-stroke:0; box-shadow:0 calc(var(--u)*2) 0 #0007; }
@@ -71,12 +71,14 @@
     #prompt.on { opacity:1; }
     #prompt .nm { font-size:calc(var(--u)*40); font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--cream); paint-order:stroke fill; -webkit-text-stroke:calc(var(--u)*7) var(--ink2); }
     #prompt .ac { margin-top:calc(var(--u)*6); display:flex; gap:calc(var(--u)*10); justify-content:center; align-items:center; font-size:calc(var(--u)*29); font-weight:600; color:var(--cream); paint-order:stroke fill; -webkit-text-stroke:calc(var(--u)*5) var(--ink2); }
-    #toasts { position:fixed; left:50%; top:14vh; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:calc(var(--u)*8); pointer-events:none; font-family:var(--hand); }
+    #toasts { position:fixed; left:50%; top:6vh; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:calc(var(--u)*8); pointer-events:none; font-family:var(--hand); }
     .toast { padding:calc(var(--u)*7) calc(var(--u)*18); border-radius:calc(var(--u)*10); background:#18200fcc; border:calc(var(--u)*2) solid #efe7cf66; font-size:calc(var(--u)*24); font-weight:600; animation:toast 3.6s ease-out forwards; }
     @keyframes toast { 0% { opacity:0; transform:translateY(8px); } 8%, 80% { opacity:1; transform:none; } 100% { opacity:0; } }
-    #banner { position:fixed; left:0; right:0; top:26vh; text-align:center; font-family:var(--hand); font-size:calc(var(--u)*84); font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--cream); opacity:0; pointer-events:none; paint-order:stroke fill; -webkit-text-stroke:calc(var(--u)*10) var(--ink2); }
+    #banner { position:fixed; left:0; right:0; top:25vh; text-align:center; font-family:var(--hand); font-size:calc(var(--u)*84); font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--cream); opacity:0; pointer-events:none; paint-order:stroke fill; -webkit-text-stroke:calc(var(--u)*10) var(--ink2); }
     #banner.on { animation:banner 4.2s ease-out forwards; } #banner small { display:block; font-size:calc(var(--u)*28); letter-spacing:.16em; margin-top:calc(var(--u)*6); -webkit-text-stroke:calc(var(--u)*5) var(--ink2); }
     @keyframes banner { 0% { opacity:0; transform:scale(.96); } 14%, 70% { opacity:1; transform:none; } 100% { opacity:0; } }
+    /* tall, narrow windows (phones held upright): stack the item slots above the bars instead of beside them */
+    @media (max-aspect-ratio: 1/1) { #slots { bottom:calc(var(--u)*230); } #acts { bottom:calc(var(--u)*430); } }
     #alt, #place { display:none; }
     body.menu #hud, body.menu #slots, body.menu #acts, body.menu #cross { display:none; }
     #stats { position:fixed; left:8px; top:8px; font:12px ui-monospace, monospace; background:#000a; padding:6px 8px; border-radius:6px; display:none; white-space:pre; }
@@ -99,6 +101,28 @@
     .row { display:flex; align-items:center; gap:12px; margin:8px 0; font-size:14px; font-weight:700; } .row label { width:130px; text-align:left; } .row input[type=range] { flex:1; accent-color:var(--accent); }
     #badges { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:1fr 1fr; gap:4px 18px; text-align:left; font-size:13px; font-weight:800; max-height:30vh; overflow:auto; }
     #badges li small { display:block; font-weight:600; color:var(--muted); font-size:11px; margin-left:20px; } #badges li b { color:#6c7468; display:inline-block; width:18px; } #badges li.got b { color:var(--accent); }
+
+    /* ---- main menu overlay (the signs themselves are 3D) ---- */
+    #menuui { position:fixed; inset:0; display:none; pointer-events:none; font-family:var(--hand); z-index:4; }
+    body.inmenu #menuui { display:block; }
+    #title { position:absolute; left:calc(var(--u)*150); top:calc(var(--u)*130); font-size:calc(var(--u)*330); line-height:.9; font-weight:700; letter-spacing:.02em; color:#f1eadb; filter:url(#rough); text-shadow:0 calc(var(--u)*6) 0 #0003; }
+    #ver { position:absolute; left:calc(var(--u)*165); top:calc(var(--u)*118); font-size:calc(var(--u)*20); font-weight:600; color:#f1eadb; opacity:.8; }
+    #newtag { position:absolute; right:0; top:calc(var(--u)*255); padding:calc(var(--u)*22) calc(var(--u)*34) calc(var(--u)*22) calc(var(--u)*70); background:#c8a375; border:calc(var(--u)*5) solid #3a2a16; border-right:0; clip-path:polygon(calc(var(--u)*34) 0, 100% 0, 100% 100%, calc(var(--u)*34) 100%, 0 50%); text-align:center; font-weight:700; font-size:calc(var(--u)*26); color:#3a2a16; line-height:1.1; letter-spacing:.04em; }
+    #newtag b { display:block; font-size:calc(var(--u)*44); letter-spacing:.02em; }
+    #note { position:absolute; right:calc(var(--u)*48); bottom:calc(var(--u)*140); width:calc(var(--u)*455); padding:calc(var(--u)*24) calc(var(--u)*28); background:#f3dc5a; color:#4a3a14; font-weight:600; font-size:calc(var(--u)*29); line-height:1.3; text-align:center; border-radius:calc(var(--u)*6); filter:url(#rough); box-shadow:0 calc(var(--u)*5) 0 #0003; }
+    #note::after { content:''; position:absolute; right:calc(var(--u)*70); bottom:calc(var(--u)*-26); border:calc(var(--u)*18) solid transparent; border-top-color:#f3dc5a; border-bottom:0; }
+    #joinbox, #badgescr { position:fixed; inset:0; display:none; place-items:center; background:#0d120ad9; z-index:7; font-family:var(--hand); text-align:center; }
+    #joinbox.on, #badgescr.on { display:grid; }
+    #joinbox .card { max-width:none; }
+    #joinbox input { font:inherit; font-size:calc(var(--u)*80); font-weight:700; width:calc(var(--u)*420); text-align:center; letter-spacing:.3em; text-transform:uppercase; padding:calc(var(--u)*10); border:calc(var(--u)*6) solid #efe7cf; border-radius:calc(var(--u)*16); background:#1b2412; color:#efe7cf; }
+    #joinbox p { font-size:calc(var(--u)*26); color:#cfd6c4; margin:calc(var(--u)*12) 0 calc(var(--u)*22); }
+    #badgescr h2 { margin:0; font-size:calc(var(--u)*92); font-weight:700; letter-spacing:.05em; color:#f1eadb; }
+    #badgescr .prog { font-size:calc(var(--u)*34); font-weight:600; color:#cfd6c4; margin:calc(var(--u)*6) 0 calc(var(--u)*40); }
+    #bstrip { display:flex; gap:calc(var(--u)*26); padding:calc(var(--u)*30) calc(var(--u)*40); max-width:94vw; overflow-x:auto; }
+    .bdg { flex:none; width:calc(var(--u)*150); text-align:center; font-size:calc(var(--u)*20); font-weight:600; color:#efe7cf; }
+    .bdg i { display:grid; place-items:center; width:calc(var(--u)*130); height:calc(var(--u)*130); margin:0 auto calc(var(--u)*10); border-radius:50%; border:calc(var(--u)*6) solid #18200f; box-shadow:inset 0 calc(var(--u)*-8) 0 #0003, 0 calc(var(--u)*5) 0 #0005; }
+    .bdg i svg { width:55%; height:55%; } .bdg.lock i { filter:grayscale(1) brightness(.45); }
+    .bdg small { display:block; font-size:calc(var(--u)*16); opacity:.75; }
     #load { background:#a9c4d4; color:var(--ink); align-items:center; justify-content:center; padding:0; text-align:center; z-index:9; }
     #load .lb { width:300px; height:10px; background:#fff6; border-radius:5px; overflow:hidden; margin:14px auto 0; } #load .lb i { display:block; height:100%; width:0; background:#4a7a3a; transition:width 100ms; }
     #load h1 { margin:0; font-size:46px; font-weight:900; }
@@ -124,6 +148,10 @@
 
   <div class="screen center on" id="load"><div><h1>PEAK</h1><div id="loadmsg" style="margin-top:8px;font-weight:700">Shaping today's mountain…</div><div class="lb"><i></i></div></div></div>
 
+  <svg width="0" height="0" style="position:absolute"><filter id="rough"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="9"/></filter></svg>
+  <div id="menuui"><div id="ver"></div><div id="title">PEAK</div><div id="newtag">NEW MOUNTAIN IN<b id="cd">--</b></div><div id="note"></div></div>
+  <div id="joinbox"><div class="card"><h2>Join a game</h2><p>Type the 4-letter code from your friend's kiosk.</p><input id="joincode" maxlength="4" autocomplete="off" spellcheck="false"><p id="joinmsg"></p><button class="btn" id="joingo">Join</button><button class="btn alt" id="joinback">Back</button></div></div>
+  <div id="badgescr"><div><h2>ACCOLADES</h2><div class="prog" id="bprog"></div><div id="bstrip"></div><button class="btn" id="bback">Back</button></div></div>
   <div class="screen" id="start"><div class="card">
     <h1 class="shadowtext">PEAK</h1>
     <p class="tag" id="seedline">Climb the mountain. Rest at camps. Light the summit beacon.</p>

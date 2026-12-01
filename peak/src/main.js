@@ -13,6 +13,8 @@ import { Hud } from './hud.js';
 import { AudioSys } from './audio.js';
 import { Input } from './input.js';
 import { Badges } from './badges.js';
+import { Post } from './post.js';
+import { Menu } from './menu.js';
 
 const params = new URLSearchParams(location.search);
 const seedName = params.get('seed') || dailySeedName();
@@ -20,13 +22,19 @@ const DEBUG = params.has('debug');
 const $ = (id) => document.getElementById(id);
 const store = { get(k, d) { try { const v = localStorage.getItem('peak.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem('peak.' + k, JSON.stringify(v)); } catch { /* storage may be blocked */ } } };
 
-const QUALITY = [ // [pixel ratio cap, shadows, view distance scale]
-  [1.25, true, 1], [1, true, 1], [0.85, true, 0.9], [0.85, false, 0.8], [0.7, false, 0.65], [0.55, false, 0.5],
+const QUALITY = [ // [pixel ratio cap, shadows, view distance scale, painted post pass]. Resolution is the LAST thing to give.
+  [1.25, true, 1, true],      // 0 full
+  [1.25, true, 0.85, true],   // 1 a little less far
+  [1.25, false, 0.85, true],  // 2 no shadows
+  [1.25, false, 0.7, true],   // 3 nearer horizon
+  [1.25, false, 0.7, false],  // 4 no painted pass
+  [1, false, 0.6, false],     // 5 only now: resolution
+  [0.8, false, 0.5, false],
 ];
 
 class Game {
   _applyQuality() {
-    const [pr, sh, view] = QUALITY[this.qLevel], dpr = devicePixelRatio || 1;
+    const [pr, sh, view, painted] = QUALITY[this.qLevel], dpr = devicePixelRatio || 1; this.post.enabled = painted && !params.has('flat');
     this.pixelRatio = Math.min(dpr, pr); this._resize();
     this.world.setShadows(sh && this.settings.shadows); this.world.viewScale = view;
   }
@@ -36,7 +44,7 @@ class Game {
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.pixelRatio = Math.min(devicePixelRatio || 1, 1.25); r.setPixelRatio(this.pixelRatio); r.autoClear = false;
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false; // re-rendered only when the sun's view moves (see World.update)
-    this.scene = new THREE.Scene(); this.handScene = new THREE.Scene();
+    this.scene = new THREE.Scene(); this.handScene = new THREE.Scene(); this.post = new Post(r); this.post.enabled = !params.has('flat');
     this.camera = new THREE.PerspectiveCamera(75, 1, 0.08, 420); this.camera.position.set(0, 3, 30);
     this.settings = Object.assign({ sens: 1, fov: 75, vol: 0.8, mus: 0.5, shadows: true, invert: false }, store.get('settings', {}));
     this.seedName = seedName; this.seed = hashString(seedName);
@@ -55,24 +63,61 @@ class Game {
     this.qLevel = 0; this.running = false; this.paused = false; this.won = false; this.winT = 0; this.downT = 0; this.target = null; this.fps = { frames: 0, t: 0, ms: 16 };
     this.respawn(true); this.world.update(0.001, this); this._bindUI(); this._settings();
     $('seedline').textContent = `Today's mountain: ${seedName}. Climb it. Rest at camps. Light the summit beacon.`;
-    $('load').classList.remove('on'); $('start').classList.add('on'); this._resize(); addEventListener('resize', () => this._resize());
-    this.last = performance.now(); this.camera.rotation.order = 'YXZ';
-    if (DEBUG) this.start();
+    $('load').classList.remove('on'); this._resize(); addEventListener('resize', () => this._resize());
+    this.last = performance.now(); this.camera.rotation.order = 'YXZ'; this.mode = 'run';
+    if (DEBUG) this.start(); else this.enterMenu();
     requestAnimationFrame((t) => this.frame(t));
   }
+
+  // ---- main menu ------------------------------------------------------------------------------------------------------
+  enterMenu() {
+    this.mode = 'menu'; this.running = false; document.body.classList.add('menu', 'inmenu'); $('start').classList.remove('on');
+    const c = this.world.camps[0]; this.menuCam = { pos: new THREE.Vector3(c.x - 0.6, c.y + 1.7, c.z + 8.5), yaw: 0.08 };
+    this.menu = new Menu(this, [
+      { label: 'HOST GAME', big: true, icons: 4, go: () => this.enterLobby('host') },
+      { label: 'PLAY OFFLINE', go: () => this.enterLobby('offline') },
+      { label: 'JOIN GAME', go: () => this.showJoin(true) },
+      { label: 'SETTINGS', go: () => this.openSettings() },
+      { label: 'ACCOLADES', go: () => this.showBadges(true) },
+      { label: 'ALL GAMES', go: () => { location.href = '../'; } },
+    ]);
+    this.menu.place({ yaw: this.menuCam.yaw }, this.menuCam.pos); this.menu.show(true);
+    this.hands.arms.forEach((a) => { a.group.visible = false; }); this.hands.heldGroup.visible = false; this.camera.fov = 60; this.camera.updateProjectionMatrix();
+    $('ver').textContent = 'v' + __VERSION__ + '  ·  ' + seedName; $('note').textContent = `Today's mountain is ready. Climb it, rest at camps, and light the summit beacon.`;
+    const tick = () => { const n = new Date(), next = Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate() + 1), s = Math.max(0, Math.floor((next - n) / 1000)); $('cd').textContent = `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m ${s % 60}s`; };
+    tick(); this._cd = setInterval(tick, 1000);
+  }
+  menuTick(dt) {
+    const t = (this.menuT = (this.menuT || 0) + dt), mc = this.menuCam, cam = this.camera;
+    cam.position.set(mc.pos.x + Math.sin(t * 0.21) * 0.22, mc.pos.y + Math.sin(t * 0.33) * 0.04, mc.pos.z); cam.rotation.set(0.1 + Math.sin(t * 0.17) * 0.008, mc.yaw + Math.sin(t * 0.13) * 0.015, 0, 'YXZ');
+    this.world.update(dt, this); this.menu.update(dt, cam);
+  }
+  leaveMenu() { this.menu?.show(false); clearInterval(this._cd); document.body.classList.remove('menu', 'inmenu'); this.camera.fov = this.settings.fov; this.camera.updateProjectionMatrix(); }
+  enterLobby(kind, code) { this.beginRun(); }
+  beginRun() { this.leaveMenu(); this.mode = 'run'; this.canvas.requestPointerLock?.(); this.start(); }
+  showJoin(on) { $('joinbox').classList.toggle('on', on); if (on) { $('joinmsg').textContent = ''; $('joincode').value = ''; $('joincode').focus(); } }
+  showBadges(on) {
+    $('badgescr').classList.toggle('on', on); if (!on) return;
+    $('bprog').textContent = `${this.badges.have.size} / ${this.badges.total}`;
+    $('bstrip').innerHTML = this.badges.list().map((b) => `<div class="bdg ${b.have ? '' : 'lock'}" title="${b.desc}"><i style="background:hsl(${b.hue} 72% 56%)"><svg viewBox="0 0 24 24"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z" fill="#fff8e2" stroke="#18200f" stroke-width="1.6" stroke-linejoin="round"/></svg></i>${b.name}<small>${b.desc}</small></div>`).join('');
+  }
+  openSettings() { $('pause').classList.add('on'); this._syncSettingsUI(); $('toCamp').style.display = this.mode === 'menu' ? 'none' : ''; $('resume').textContent = this.mode === 'menu' ? 'Back' : 'Resume'; }
 
   _resize() { const w = innerWidth, h = innerHeight; this.renderer.setPixelRatio(this.pixelRatio); this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
   _bindUI() {
     const lock = () => { if (DEBUG) { this.start(); return; } this.canvas.requestPointerLock?.(); };
     $('play').addEventListener('click', () => { this.audio.init(); lock(); this.start(); });
-    $('resume').addEventListener('click', () => { lock(); });
+    $('resume').addEventListener('click', () => { if (this.mode === 'menu') { $('pause').classList.remove('on'); return; } lock(); });
+    $('joinback').addEventListener('click', () => this.showJoin(false)); $('bback').addEventListener('click', () => this.showBadges(false));
+    $('joingo').addEventListener('click', () => { const c = $('joincode').value.trim().toUpperCase(); if (c.length !== 4) { $('joinmsg').textContent = 'Codes have 4 letters.'; return; } this.showJoin(false); this.enterLobby('join', c); });
+    $('joincode').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') $('joingo').click(); });
     $('toCamp').addEventListener('click', () => { this.respawn(false); lock(); });
     $('again').addEventListener('click', () => location.reload());
     this.canvas.addEventListener('click', () => { if (this.running && !this.paused && !DEBUG && document.pointerLockElement !== this.canvas) this.canvas.requestPointerLock?.(); });
     document.addEventListener('pointerlockchange', () => {
       const on = document.pointerLockElement === this.canvas; this.input.locked = on;
       if (on) { this.running = true; this.paused = false; $('start').classList.remove('on'); $('pause').classList.remove('on'); }
-      else if (this.running && !this.won && !DEBUG) { this.paused = true; $('pause').classList.add('on'); this._syncSettingsUI(); $('badges').innerHTML = this.badges.html(); $('badgecount').textContent = this.badges.have.size + ' / ' + this.badges.total; }
+      else if (this.running && !this.won && !DEBUG) { this.paused = true; this.openSettings(); $('badges').innerHTML = this.badges.html(); $('badgecount').textContent = this.badges.have.size + ' / ' + this.badges.total; }
     });
   }
   start() { this.running = true; document.body.classList.remove('menu'); $('start').classList.remove('on'); this.audio.init(); this.hud.banner(this.world.env.biome?.name || 'Driftwood Shore', 'Reach the summit beacon'); this.hud.toast('Find the backpack by the fire. Open luggage with E.'); }
@@ -163,6 +208,7 @@ class Game {
   // ---- per-frame --------------------------------------------------------------------------------------------------------
   update(dt) {
     const W = this.world, P = this.player, sv = this.survival, inp = this.input.frame(), F = P.flags;
+    if (this.mode === 'menu') { this.menuTick(dt); return inp; }
     if (inp.debug) { this.hud.el.stats.style.display = this.hud.el.stats.style.display === 'block' ? 'none' : 'block'; }
     if (this.paused || !this.running) { W.update(dt * 0.0, this); return inp; }
     this.stats.time += dt;
@@ -243,7 +289,8 @@ class Game {
     const dt = Math.max(0, Math.min(0.033, (now - this.last) / 1000)); this.last = now; // never negative: the first frame can predate boot
     this.update(dt);
     const r = this.renderer; if (this.world.shadowDirty) { r.shadowMap.needsUpdate = true; this.world.shadowDirty = false; }
-    r.clear(); r.render(this.scene, this.camera); r.clearDepth(); r.render(this.handScene, this.camera);
+    if (this.post.enabled) this.post.render(this.scene, this.handScene, this.camera, this.world.time);
+    else { r.setRenderTarget(null); r.clear(); r.render(this.scene, this.camera); r.clearDepth(); r.render(this.handScene, this.camera); }
     // Keep the frame rate smooth. If frames run long, step down a quality ladder (resolution, then shadows, then view distance);
     // when there is plenty of room again, step back up. Two slow windows to go down, three fast ones to go up, so it never flaps.
     const f = this.fps; f.frames++; f.t += dt; if (f.t > 1.2) {

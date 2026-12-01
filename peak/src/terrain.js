@@ -234,7 +234,7 @@ export class Terrain {
     const patch = smoothstep(0.4, 0.62, n.fbm(x / 22 + 9, z / 22 + 3, 3));
     let r = lerp(g1[0], g2[0], patch), g = lerp(g1[1], g2[1], patch), bl = lerp(g1[2], g2[2], patch);
     const rockMix = smoothstep(0.86, 0.6, ny);
-    const strata = 0.9 + 0.1 * Math.sin(h * 2.3 + n.n2(x / 5, z / 5) * 4);
+    const strata = 0.86 + 0.14 * Math.sin(h * 2.3 + n.n2(x / 5, z / 5) * 4);
     const rv = n.n2(x / 3.2, z / 3.2);
     let rr = lerp(r1[0], r2[0], rv) * strata, rg = lerp(r1[1], r2[1], rv) * strata, rb = lerp(r1[2], r2[2], rv) * strata;
     const bid = (bi < 4 && k > 0.5) ? bi + 1 : bi;
@@ -243,6 +243,11 @@ export class Terrain {
     }
     if (bid === 0 && h < 1.4) { const wet = smoothstep(1.4, 0.2, h); r *= 1 - wet * 0.3; g *= 1 - wet * 0.28; bl *= 1 - wet * 0.2; }
     if (bid === 0 && h > 3 && patch > 0.5) { g = Math.min(1, g * 1.05); }
+    // moss: soft green growing on the gentler parts of the rock (not on snow or ash)
+    if (bid !== 2 && bid !== 3 && bid !== 4) {
+      const moss = smoothstep(0.5, 0.78, n.fbm(x / 9 + 3, z / 9 - 5, 3)) * smoothstep(0.62, 0.88, ny) * rockMix;
+      rr = lerp(rr, 0.20, moss * 0.75); rg = lerp(rg, 0.46, moss * 0.75); rb = lerp(rb, 0.26, moss * 0.75);
+    }
     out.setRGB(lerp(r, rr, rockMix), lerp(g, rg, rockMix), lerp(bl, rb, rockMix), THREE.SRGBColorSpace);
     const j = 0.93 + 0.1 * n.n2(x * 0.9, z * 0.9);
     out.r *= j; out.g *= j; out.b *= j;

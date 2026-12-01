@@ -17,13 +17,13 @@ backpack, item models) is our own; no logos, lettering or assets from the refere
 | Arms | thick orange sausage arms | thick orange arms, our own shapes |
 
 ## Not done yet (be clear about these)
-- Main menu as 3D wooden signboards with a rough hand-cut title (priority 3); the start screen is still a flat overlay.
+- Main menu: DONE as a 3D signpost (hover yellow, click), rough title, countdown tag and note. The reference's exact lettering and logos are not copied.
 - Airport invite kiosk and lobby (needs multiplayer, which is not built).
 - Controls screen with key icons and rebinding (priority 4); the pause menu has sliders only.
-- Accolades strip (priority 5). The reference link for it returned 404, so there is no evidence to match; ours is a text list.
+- Accolades: strip of round colourful badges with a Back control. The reference link returned 404, so this is our own restrained approximation.
 - Passport / cosmetics screen and customisable character.
-- The world render style (painterly shading, dark outlines at silhouettes, halftone detail, teal shadows) seen in the screenshots.
-  Not yet applied; the world is still plain flat-lit low-poly.
+- World render style: pass one applied (outlines at silhouettes, teal shadows, smooth painted shapes, moss, clouds). Still missing: halftone detail on items,
+  brush-stroke rock textures, and PEAK's larger broad-leaf jungle plants.
 - Typeface: the references use a hand-drawn rounded face; we use Fredoka (bundled, free). Close in feel, not identical.
 
 ## Assumptions (not visible in the references)
