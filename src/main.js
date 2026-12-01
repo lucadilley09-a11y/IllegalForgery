@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Net } from './net.js';
 import { PLAYER_COLORS, HAT_NAMES, FACE_NAMES, SKIN_TONES, cleanLook, cleanSettings, DEFAULT_SETTINGS, colorIndex, hashString, seededRandom } from './config.js';
-import { AiGuard } from './ai.js';
+import { AiGuard, NODES as AI_NODES, EDGES as AI_EDGES } from './ai.js';
 import { buildCharacter, poseCharacter, drawLook, setCarry } from './character.js';
 import { makePaintingTexture, drawPainting, paintingTitle, paintingCanvasSize } from './paintings.js';
 import { SketchPad, similarity } from './sketch.js';
@@ -2349,9 +2349,24 @@ window.__af = {
   out: () => out,
   frozen: () => performance.now() < freezeUntil,
   guardTarget: () => guardTarget,
-  ai: () => ({ x: ai.brain.x, z: ai.brain.z, mode: ai.brain.mode, avatar: !!ai.avatar, ax: ai.x, az: ai.z }),
+  ai: () => ({ x: ai.brain.x, z: ai.brain.z, mode: ai.brain.mode, path: ai.brain.path.slice(0,3), goal: ai.brain.goal, dwell: ai.brain.dwell, hold: ai.brain.hold, avatar: !!ai.avatar, ax: ai.x, az: ai.z }),
   aiPlace: (x, z, yaw) => { ai.brain.x = x; ai.brain.z = z; ai.brain.yaw = yaw; },
   giveCarry: (slot, concealed) => { carried.push({ slot, concealed: !!concealed, fake: false }); },
+  aiEdgeCheck: () => {
+    const bad = [];
+    for (const [a, b] of AI_EDGES) for (const [f, t] of [[a, b], [b, a]]) {
+      const p = { x: AI_NODES[f][0], z: AI_NODES[f][1] }, [tx, tz] = AI_NODES[t];
+      let ok = false;
+      for (let i = 0; i < 600; i++) {
+        const dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz);
+        if (d < 0.1) { ok = true; break; }
+        const s = Math.min(d, 0.1);
+        p.x += dx / d * s; p.z += dz / d * s; resolveCollisions(p);
+      }
+      if (!ok) bad.push(f + '>' + t + '@' + p.x.toFixed(1) + ',' + p.z.toFixed(1));
+    }
+    return bad;
+  },
   placeMe: (x, z, yaw) => { me.x = x; me.z = z; me.yaw = yaw; },
   pressKey: (k, on) => { on ? keys.add(k) : keys.delete(k); },
   vans: () => vans.map((v) => ({ x: v.x, z: v.restZ })),

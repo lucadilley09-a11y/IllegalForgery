@@ -3,15 +3,15 @@
 // It knows nothing it could not see: no through-wall sight, no peeking at hidden paintings.
 // Pure logic. The caller supplies what the guard can see and applies what it decides.
 
-const NODES = {
+export const NODES = {
   a1: [-10, -1.9], a2: [0, -1.9], a3: [10, -1.9],
   b1: [-10.5, 1.9], b2: [0, 1.9], b3: [10.5, 1.9],
-  w0: [-10, -5], w1: [-10, -9], w2: [-10, -12.5], w4: [-5, -9],
+  w0: [-8.6, -5], w1: [-8, -9], w2: [-8.6, -12.5], w4: [-5, -9],
   c0: [0, -5], cw: [-3.6, -5.8], ce: [3.6, -5.8], cw3: [-3.6, -9], ce3: [3.6, -9], cw2: [-3.6, -12.2], ce2: [3.6, -12.2], cs: [0, -12.8],
-  e0: [10, -5], e1: [10, -9], e2: [10, -12.5], e4: [5, -9],
+  e0: [8.6, -5], e1: [8, -9], e2: [8.6, -12.5], e4: [5, -9],
   l0: [0, 5], l1: [0, 8], l2: [0, 12.5],
 };
-const EDGES = [
+export const EDGES = [
   ['a1', 'a2'], ['a2', 'a3'], ['b1', 'b2'], ['b2', 'b3'], ['a2', 'b2'], ['a1', 'b1'], ['a3', 'b3'],
   ['a1', 'w0'], ['w0', 'w1'], ['w1', 'w2'], ['w1', 'w4'],
   ['a2', 'c0'], ['c0', 'cw'], ['c0', 'ce'], ['cw', 'w4'], ['ce', 'e4'], ['w4', 'cw3'], ['cw3', 'cw'], ['cw3', 'cw2'], ['cw2', 'cs'], ['cs', 'ce2'], ['ce2', 'ce3'], ['ce3', 'e4'], ['ce3', 'ce'],
@@ -202,6 +202,10 @@ export class AiGuard {
   }
 
   follow(speed, dt, ctx) {
+    // Safety net: if something blocks the way for a while, drop the plan and pick a new one.
+    if (this.lastX !== undefined && Math.hypot(this.x - this.lastX, this.z - this.lastZ) < speed * dt * 0.2) this.stuck = (this.stuck || 0) + dt; else this.stuck = 0;
+    this.lastX = this.x; this.lastZ = this.z;
+    if (this.stuck > 1.2) { this.path = []; this.goal = null; this.faceSlot = null; this.stuck = 0; this.dwell = 0.3; return; }
     if (this.path.length) {
       const p = NODES[this.path[0]];
       if (this.walkToward(p[0], p[1], speed, dt)) this.path.shift();
