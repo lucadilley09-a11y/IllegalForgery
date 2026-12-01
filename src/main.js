@@ -10,7 +10,7 @@ import { NEWS, CURRENT_VERSION } from './news.js';
 import { makeSfx, announceBanner, confetti } from './core/fx.js';
 import { mergeScene, outlineScene, outlineChar, makeOutlineMaterial } from './core/render.js';
 import { AiGuard } from './ai.js';
-import { MAPS, MAP_LIST } from './maps.js';
+import { MAPS, MAP_LIST, scatterDecor } from './maps.js';
 import { heightAt, settle, stairAt } from './floors.js';
 import { buildCharacter, poseCharacter, drawLook, setCarry } from './character.js';
 import { makePaintingTexture, drawPainting, paintingTitle, paintingCanvasSize } from './paintings.js';
@@ -362,7 +362,7 @@ function showSplash(kicker, title, accentWord, accentClass, sub, button) {
   $('splash-btn').hidden = !button;
   $('splash').hidden = false;
 }
-function hideSplash() { clearTimeout(splashTimer); $('splash').hidden = true; $('splash-copies').hidden = true; $('splash-board').hidden = true; }
+function hideSplash() { $('splash-skip').hidden = true; clearTimeout(splashTimer); $('splash').hidden = true; $('splash-copies').hidden = true; $('splash-board').hidden = true; }
 
 function renderCopies() {
   const box = $('splash-copies');
@@ -499,6 +499,7 @@ function showResults(res) {
   $('splash-copies').hidden = true;
   showSplash(`Round ${res.n} of ${res.of}`, 'Round', 'over', '', res.last ? 'Final scores next.' : 'Next round starts in a moment.', false);
   renderBoard(res.rows, res.awards, 'round');
+  $('splash-skip').hidden = net.role !== 'host' || !!res.last;
   SFX.bank();
   clearTimeout(splashTimer);
 }
@@ -542,6 +543,7 @@ function updateRoundChip(now) {
 }
 
 $('splash-btn').addEventListener('click', () => net.backToLobby());
+$('splash-skip').addEventListener('click', () => { $('splash-skip').hidden = true; net.skipResults(); });
 
 // ---- Studying and sketching ----
 
@@ -616,7 +618,7 @@ let out = false;        // arrested for this round
 let freezeUntil = 0;    // searched, or a guard who tagged the wrong person
 const HOLD_LOAD = 1.2, HOLD_CHANGE = 1.4;
 const HINT_FORGER = 'W A S D walk \u00b7 Shift run \u00b7 Q sketchpad \u00b7 E hold to take \u00b7 H hide \u00b7 M sound \u00b7 Esc menu';
-const HINT_GUARD = 'W A S D walk \u00b7 Shift run \u00b7 F arrest \u00b7 hold R search \u00b7 hold E inspect a painting \u00b7 M sound \u00b7 Esc menu';
+const HINT_GUARD = 'W A S D walk \u00b7 Shift run \u00b7 F arrest \u00b7 L flashlight \u00b7 hold R search \u00b7 hold E inspect a painting \u00b7 M sound \u00b7 Esc menu';
 const HOLD_TAKE = 2.5, HOLD_SWAP = 4, ACT_RANGE = 3.2;
 let emptyTex = null;
 
@@ -826,10 +828,11 @@ function onFound() {
 
 // ---- Paint cans: kick one over and everybody hears it ----
 
-const cans = [];       // { x, z, down }
+const cans = [];       // { x, z, fl, down }
 const canGeo = new THREE.CylinderGeometry(0.17, 0.17, 0.32, 8);
 const canLid = new THREE.CylinderGeometry(0.15, 0.15, 0.02, 8);
 const spillGeo = new THREE.CircleGeometry(0.55, 9).rotateX(-Math.PI / 2);
+const CAN_SOUNDS = [[196, 147, 110, 131, 98], [330, 262, 392, 196, 247, 147], [523, 392, 330, 262]]; // a can, a bucket and a tin tray each clatter differently
 const CAN_COLORS = [0xc0392b, 0x2e86c1, 0xd4ac0d, 0x229954, 0x8e44ad, 0xe67e22];
 // All the cans are three instanced meshes (bodies, lids, spills): three draw calls however many there are.
 let canMeshes = null;
@@ -838,12 +841,13 @@ const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vect
 function setCanMatrices(i, c) {
   const lay = c.down ? Math.PI / 2 : 0;
   _q.setFromEuler(_e.set(0, 0, lay));
-  _m.compose(_p.set(c.x + (c.down ? 0.1 : 0), c.down ? 0.17 : 0.16, c.z), _q, _s);
+  const by = (c.fl || 0) * FH;
+  _m.compose(_p.set(c.x + (c.down ? 0.1 : 0), by + (c.down ? 0.17 : 0.16), c.z), _q, _s);
   canMeshes.body.setMatrixAt(i, _m);
-  _m.compose(_p.set(c.x + (c.down ? 0.27 : 0), c.down ? 0.17 : 0.33, c.z), _q, _s);
+  _m.compose(_p.set(c.x + (c.down ? 0.27 : 0), by + (c.down ? 0.17 : 0.33), c.z), _q, _s);
   canMeshes.lid.setMatrixAt(i, _m);
   const k = c.down ? 1 : 0.0001;
-  _m.compose(_p.set(c.x + 0.35, 0.012, c.z), _q.identity(), _s.set(k, 1, k));
+  _m.compose(_p.set(c.x + 0.35, by + 0.012, c.z), _q.identity(), _s.set(k, 1, k));
   _s.set(1, 1, 1);
   canMeshes.spill.setMatrixAt(i, _m);
   for (const m of [canMeshes.body, canMeshes.lid, canMeshes.spill]) m.instanceMatrix.needsUpdate = true;
@@ -869,12 +873,23 @@ function buildCans(seed) {
   if (!renderer) return;
   const rand = seededRandom(seed >>> 0);
   let tries = 0;
-  while (cans.length < 8 && tries++ < 400) {
-    const x = (rand() * 2 - 1) * (ROOM - 2), z = (rand() * 2 - 1) * (ROOM - 2);
-    if (!pointFree(x, z, 0.9)) continue;
-    if (cans.some((c) => Math.hypot(c.x - x, c.z - z) < 3)) continue;
-    if (Math.hypot(x, z - 12) < 4) continue; // keep the spawn clear
-    cans.push({ x, z, down: false });
+  const mp = currentMap || MAPS.museum;
+  const upNodes = Object.values(mp.nodes || {}).filter((n) => n[2] === 1);
+  // 12 cans: most on the ground floor, a few upstairs on the maps that have one (placed beside the guard's route so they are reachable).
+  const want = upNodes.length ? 12 : 10, upWant = upNodes.length ? 4 : 0;
+  while (cans.length < want && tries++ < 800) {
+    const up = cans.filter((c) => c.fl).length < upWant && tries > 0 && (tries % 3 === 0);
+    let x, z, fl = 0;
+    if (up) {
+      const n = upNodes[Math.floor(rand() * upNodes.length)];
+      x = n[0] + (rand() * 2 - 1) * 1.6; z = n[1] + (rand() * 2 - 1) * 1.6; fl = 1;
+    } else {
+      x = (rand() * 2 - 1) * (ROOM - 2); z = (rand() * 2 - 1) * (ROOM - 2);
+    }
+    if (!pointFree(x, z, 0.9, fl)) continue;
+    if (cans.some((c) => c.fl === fl && Math.hypot(c.x - x, c.z - z) < 3)) continue;
+    if (!fl && Math.hypot(x, z - 12) < 4) continue; // keep the spawn clear
+    cans.push({ x, z, fl, down: false });
   }
   const white = lambert(0xffffff);
   canMeshes = {
@@ -896,15 +911,15 @@ function onCan(i, x, z) {
   if (!c || c.down) return;
   c.down = true;
   setCanMatrices(i, c);
-  const d = Math.hypot(x - me.x, z - me.z);
-  if (d < 22) beep([196, 147, 110, 131, 98], 0.045, 'sawtooth', Math.max(0.01, 0.06 * (1 - d / 22)));
-  if (net.role === 'host' && round && round.guards.length === 0) ai.brain.hear(x, z, 0);
+  const d = Math.hypot(x - me.x, z - me.z) + ((c.fl | 0) === (me.fl | 0) ? 0 : 8);
+  if (d < 22) beep(CAN_SOUNDS[i % CAN_SOUNDS.length], 0.045, i % 3 === 1 ? 'square' : 'sawtooth', Math.max(0.01, 0.06 * (1 - d / 22)));
+  if (net.role === 'host' && round && round.guards.length === 0) ai.brain.hear(x, z, c.fl | 0);
   if (round && roleOf(net.myId) === 'guard' && phase === 'play') {
     const a = Math.atan2(-(x - me.x), -(z - me.z)) - me.yaw;
     const rel = Math.atan2(Math.sin(a), Math.cos(a));
     const where = Math.abs(rel) < 0.6 ? 'ahead' : Math.abs(rel) > 2.5 ? 'behind you' : rel > 0 ? 'to your left' : 'to your right';
     announce('Noise!', true);
-    toast(`A paint can went over, ${where}.`, 3500);
+    toast(`Something clattered over, ${where}${(c.fl | 0) !== (me.fl | 0) ? ((c.fl | 0) > (me.fl | 0) ? ' upstairs' : ' downstairs') : ''}.`, 3500);
   }
 }
 
@@ -914,7 +929,7 @@ function stepCans() {
   for (let i = 0; i < cans.length; i++) {
     const c = cans[i];
     if (c.down) continue;
-    if (!me.fl && Math.hypot(me.x - c.x, me.z - c.z) < 0.55) { onCanLocal(i, c); }
+    if ((me.fl | 0) === (c.fl | 0) && Math.hypot(me.x - c.x, me.z - c.z) < 0.55) { onCanLocal(i, c); }
   }
 }
 function onCanLocal(i, c) { net.knockCan(i, c.x, c.z); if (net.role !== 'host') onCan(i, c.x, c.z); }
@@ -969,6 +984,7 @@ function stepAi(dt, now) {
     if (aiClock >= 1 / 15) { aiClock = 0; net.sendAi(ai.x, ai.z, ai.yaw, ai.moving, ai.fl); }
   } else if (net.role === 'host' && ai.avatar && !aiActive() && !(round && round.guards.length === 0)) ai.hide();
   if (!ai.avatar) return;
+  if (ai.avatar.userData.beam) ai.avatar.userData.beam.visible = phase === 'play';
   const a = ai.avatar, k = 1 - Math.exp(-12 * dt);
   if (net.role !== 'host') {
     ai.x += (ai.tx - ai.x) * k; ai.z += (ai.tz - ai.z) * k;
@@ -1665,6 +1681,7 @@ function makeApi() {
     f.rotation.x = -Math.PI / 2;
     f.position.set((x1 + x2) / 2, fl * FH + (fl ? 0.012 : 0), (z1 + z2) / 2);
     world.add(f);
+    floorRects.push({ x1, z1, x2, z2, fl });
     if (fl) {   // the slab under an upper floor is the ceiling of the room below
       const slab = new THREE.Mesh(new THREE.BoxGeometry(w, 0.4, d), lambert(0xb4aabd));
       slab.position.set((x1 + x2) / 2, fl * FH - 0.2, (z1 + z2) / 2);
@@ -2177,11 +2194,12 @@ function disposeWorld() {
   });
   for (const s of paintingSlots) { if (s.origMap) s.origMap.dispose(); if (s.fakeTex) s.fakeTex.dispose(); }
   world.clear();
-  colliders.length = 0; paintingSlots.length = 0; stations.length = 0; vans.length = 0; warmLights.length = 0; stairsNow.length = 0;
+  floorRects.length = 0; colliders.length = 0; paintingSlots.length = 0; stations.length = 0; vans.length = 0; warmLights.length = 0; stairsNow.length = 0;
   banked.length = 0;
 }
 
 let currentMap = null;
+const floorRects = [];
 function buildRoom(mapId = 'museum') {
   disposeWorld();
   const m = MAPS[mapId] || MAPS.museum;
@@ -2204,6 +2222,7 @@ function buildRoom(mapId = 'museum') {
   const api = makeApi();
   if (m.id === 'museum') buildMuseum(api); else m.build(api, buildBooths);
   buildYard(api);
+  if (params.get('decor') !== '0') scatterDecor(api, { free: (x, z, pad, fl) => pointFree(x, z, pad, fl), rects: floorRects, nodes: m.nodes || {}, edges: m.edges || [], slots: paintingSlots, floors: m.floors || 1, seed: m.id.split('').reduce((a, c) => a * 31 + c.charCodeAt(0), 7) });
   if (params.has('floatcheck')) { window.__floaters = findFloaters(); window.__zfights = findZFights(); }
   mergeStatic();
   outlineWorld();
@@ -2306,6 +2325,24 @@ function nameSprite(name) {
   return s;
 }
 
+// Flashlight beam: one cheap see-through cone per guard, so everyone can see where a guard is looking from across a gallery.
+const BEAM_GEO = new THREE.ConeGeometry(2.2, 10, 14, 1, true).translate(0, -5, 0).rotateX(Math.PI / 2);
+const BEAM_MAT = new THREE.MeshBasicMaterial({ color: 0xfff1c4, transparent: true, opacity: 0.09, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+let flashOn = true, flashLight = null;
+function ensureFlashLight() {
+  if (flashLight || !renderer || safeMode || tier === 'low') return;
+  flashLight = new THREE.SpotLight(0xfff0cf, 0, 20, 0.5, 0.55, 1.6);
+  flashLight.position.set(0.15, -0.1, 0);
+  flashLight.target.position.set(0, 0, -1);
+  camera.add(flashLight, flashLight.target);
+  if (!camera.parent) scene.add(camera);
+}
+function stepFlash() {
+  const guard = round && roleOf(net.myId) === 'guard' && mode === 'play';
+  if (guard) ensureFlashLight();
+  if (flashLight) flashLight.intensity = guard && flashOn && phase === 'play' ? 40 : 0;
+}
+
 function makeAvatar(id, name, look, role) {
   const g = buildCharacter(look, role);
   outlineCharacter(g);
@@ -2313,6 +2350,7 @@ function makeAvatar(id, name, look, role) {
   tag.position.y = g.userData.tagY;
   g.add(tag);
   g.userData.tag = tag;
+  if (role === 'guard') { const cone = new THREE.Mesh(BEAM_GEO, BEAM_MAT); cone.position.set(0, 1.35, -0.25); cone.visible = false; cone.renderOrder = 2; g.add(cone); g.userData.beam = cone; }
   g.userData.phase = 0;
   g.userData.amount = 0;
   scene.add(g);
@@ -2392,6 +2430,7 @@ function applyState(id, p, r, f, c) {
   pl.acting = ((Number(f) || 0) & 2) === 2;
   pl.carry = Array.isArray(c) ? c.slice(0, 6).map((n) => Math.floor(Number(n))).filter((n) => n >= 0 && n < 200) : [];
   pl.pad = ((Number(f) || 0) & 1) === 1;
+  pl.flash = ((Number(f) || 0) & 4) === 4;
   pl.tx = Number(p[0]) || 0;
   pl.tz = Number(p[1]) || 0;
   pl.fl = (Number(p[2]) | 0) === 1 ? 1 : 0;
@@ -2424,6 +2463,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyM' && !e.repeat && mode === 'play') { toast(toggleMute() ? 'Sound off (M)' : 'Sound on (M)', 1500); return; }
   if (e.code === 'KeyH' && !e.repeat) { toggleConceal(); return; }
   if (e.code === 'KeyF' && !e.repeat) { guardArrest(); return; }
+  if (e.code === 'KeyL' && !e.repeat && mode === 'play' && round && roleOf(net.myId) === 'guard') { flashOn = !flashOn; toast(flashOn ? 'Flashlight on (L)' : 'Flashlight off (L)', 1200); return; }
   keys.add(e.code);
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
 });
@@ -2538,9 +2578,12 @@ function stepRemote(dt, now) {
       p.carryKey = ck;
       setCarry(p.avatar, (p.carry || []).map((n) => paintingSlots[n] && paintingSlots[n].origMap).filter(Boolean));
     }
-    let dy = p.tyaw - p.yaw;
+    // A visitor's body turns toward where it walks, slowly. A forger seen by a guard does the same instead of snapping to where the camera looks.
+    const disg = round && roleOf(net.myId) === 'guard' && p.role === 'forger';
+    if (disg) { if (p.moving) p.dYaw = Math.atan2(-dx, -dz); } else p.dYaw = undefined;
+    let dy = (p.dYaw === undefined ? p.tyaw : p.dYaw) - p.yaw;
     dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-    p.yaw += dy * k;
+    p.yaw += dy * (disg ? Math.min(1, dt * 5) : k);
     p.avatar.position.set(p.x, heightAt(stairsNow, FH, p.x, p.z, p.fl), p.z);
     p.avatar.rotation.y = p.yaw;
     const u = p.avatar.userData;
@@ -2550,6 +2593,7 @@ function stepRemote(dt, now) {
     if (p.moving) u.phase += dt * 11;
     if (disguised && p.moving) p.avatar.position.y += Math.abs(Math.sin(now / 1000 * 9 + p.x)) * 0.035;
     if (u.tag) u.tag.visible = !(round && roleOf(net.myId) === 'guard' && p.role === 'forger');
+    if (u.beam) u.beam.visible = !!p.flash && round && phase === 'play';
     u.rig = u.rig || p.avatar.userData.rig;
     u.rig.pad.visible = !!p.pad;
     poseCharacter(p.avatar, u.phase, u.amount);
@@ -2679,6 +2723,7 @@ function frame(now) {
     stepCrowd(now);
     stepVanMark(now);
     stepStamina(dt);
+    stepFlash();
     updateRoundChip(now);
     stepRemote(dt, now);
   } catch (e) { noteProblem('frame: ' + (e && e.stack ? e.stack.split('\n').slice(0, 2).join(' | ') : e)); }
@@ -2686,7 +2731,7 @@ function frame(now) {
   sendClock += dt;
   if (sendClock >= 1 / 15) {
     sendClock = 0;
-    net.sendState(me.x, me.z, me.yaw, (padOpen ? 1 : 0) | (performance.now() < actUntil ? 2 : 0), carried.filter((c) => !c.concealed).map((c) => c.slot), carried.filter((c) => c.concealed).length, me.fl);
+    net.sendState(me.x, me.z, me.yaw, (padOpen ? 1 : 0) | (performance.now() < actUntil ? 2 : 0) | (flashOn && roleOf(net.myId) === 'guard' ? 4 : 0), carried.filter((c) => !c.concealed).map((c) => c.slot), carried.filter((c) => c.concealed).length, me.fl);
   }
 
   if (scaleDirty) { scaleDirty = false; resize(); }

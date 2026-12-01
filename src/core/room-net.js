@@ -407,14 +407,23 @@ export class RoomNet {
     this._broadcast({ t: 'results', ...res });
     this.h.onResults?.(res);
     clearTimeout(this.endTimer);
+    this.inResults = true;
     this.endTimer = setTimeout(() => this.nextRound(), this.cfg.resultsMs);
     return true;
+  }
+
+  // Host only: skip the rest of the round-results screen.
+  skipResults() {
+    if (this.role !== 'host' || !this.inResults) return false;
+    clearTimeout(this.endTimer);
+    return this.nextRound();
   }
 
   // Host only: the next round, or the end of the game after the last one.
   nextRound() {
     const m = this.match;
     if (this.role !== 'host' || !m) return false;
+    this.inResults = false;
     if (m.n >= m.of) {
       this.round = null;
       this.match = null;

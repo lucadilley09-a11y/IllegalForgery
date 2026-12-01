@@ -1,5 +1,12 @@
 # Art Forger patch notes
 
+## v0.5.0
+- Guard flashlight (L), with a beam everyone can see.
+- Results screen Skip button for the host.
+- 12 knockable props (cans, buckets, trays) with different sounds, upstairs too.
+- Corner decor on all maps: plants, floor lamps, vases, glass cases.
+- Disguised forgers turn like visitors.
+
 ## v0.4.0
 **New**
 - Public lobbies with a lobby list on the main menu; the lobby lists everyone with ready tags.

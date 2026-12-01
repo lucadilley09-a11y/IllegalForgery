@@ -170,6 +170,65 @@ const lampPost = (api, x, z, fl = 0) => {
   round(x, z, 0.2, fl);
 };
 
+
+// A vase on a slim stand and a glass case with a jewel inside: small things for a visitor to stop and look at.
+const vase = (api, x, z, fl = 0, color = 0x4f7aa8) => {
+  const { THREE, FH, at, bx, part, lambert, round } = api;
+  const y0 = fl * FH, g = at(x, z);
+  bx(g, 0.5, 0.95, 0.5, 0xcfc8b8, 0, y0 + 0.48, 0);
+  part(g, new THREE.CylinderGeometry(0.2, 0.14, 0.42, 8), lambert(color), 0, y0 + 1.16, 0);
+  part(g, new THREE.CylinderGeometry(0.1, 0.2, 0.2, 8), lambert(color), 0, y0 + 1.47, 0);
+  round(x, z, 0.38, fl);
+};
+const showcase = (api, x, z, ry = 0, fl = 0) => {
+  const { THREE, FH, at, bx, part, lambert, glow, block } = api;
+  const y0 = fl * FH, g = at(x, z, ry);
+  bx(g, 0.9, 0.85, 0.9, 0x3a2f2a, 0, y0 + 0.43, 0);
+  bx(g, 0.78, 0.7, 0.78, 0xa8c8d8, 0, y0 + 1.2, 0).material = glow(0x9bbad0);
+  part(g, new THREE.OctahedronGeometry(0.16, 0), glow(0xd9c27a), 0, y0 + 1.2, 0);
+  bx(g, 0.96, 0.06, 0.96, 0x2a2a32, 0, y0 + 1.58, 0);
+  block(x, z, 0.5, 0.5, fl);
+};
+
+// Decorate the corners of rooms on every map: plants, lamps, vases, glass cases, little benches.
+// Only spots that are clear all round, tucked in a corner, off the guard's routes and away from paintings are used, so nothing ever blocks a door or a painting.
+export function scatterDecor(api, ctx) {
+  const { free, rects, nodes, edges, slots, floors, seed } = ctx;
+  let st = seed >>> 0;
+  const rnd = () => { st = (st * 1664525 + 1013904223) >>> 0; return st / 4294967296; };
+  const segs = [];
+  for (const [a, b] of edges) { const A = nodes[a], B = nodes[b]; if (A && B) segs.push([A[0], A[1], B[0], B[1], A[2] | 0, B[2] | 0]); }
+  const nearRoute = (x, z, fl) => {
+    for (const [ax, az, bx2, bz, fa, fb] of segs) {
+      if (fa !== fl && fb !== fl) continue;
+      const dx = bx2 - ax, dz = bz - az, L = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L));
+      if (Math.hypot(x - (ax + dx * t), z - (az + dz * t)) < 1.7) return true;
+    }
+    return false;
+  };
+  const onFloor = (x, z, fl) => rects.some((r) => r.fl === fl && x > r.x1 + 0.7 && x < r.x2 - 0.7 && z > r.z1 + 0.7 && z < r.z2 - 0.7);
+  const placed = [];
+  const kinds = [(x, z, fl) => plant(api, x, z, fl, 1 + rnd() * 0.3), (x, z, fl) => lampPost(api, x, z, fl), (x, z, fl) => vase(api, x, z, fl, [0x4f7aa8, 0xa8503a, 0x5f8a62, 0x8a6aa8][Math.floor(rnd() * 4)]), (x, z, fl) => showcase(api, x, z, rnd() * 3, fl)];
+  let n = 0;
+  for (let fl = 0; fl < floors; fl++) {
+    let tries = 0, got = 0;
+    while (got < 30 && tries++ < 3000) {
+      const x = Math.round((rnd() * 29 - 14.5) * 2) / 2, z = Math.round((rnd() * 29 - 14.5) * 2) / 2;
+      if (!onFloor(x, z, fl) || !free(x, z, 0.8, fl)) continue;
+      const cx = !free(x - 2.0, z, 0.2, fl) || !free(x + 2.0, z, 0.2, fl), cz = !free(x, z - 2.0, 0.2, fl) || !free(x, z + 2.0, 0.2, fl);
+      if (!(cx && cz)) continue;                      // a corner: blocked on one side in x and one in z
+      if (nearRoute(x, z, fl)) continue;
+      if (placed.some((p) => p.fl === fl && Math.hypot(p.x - x, p.z - z) < 3.0)) continue;
+      if (slots.some((s) => (s.fl | 0) === fl && Math.hypot(s.x - x, s.z - z) < 2.3)) continue;
+      placed.push({ x, z, fl });
+      kinds[Math.floor(rnd() * kinds.length)](x, z, fl);
+      got++; n++;
+    }
+  }
+  return n;
+}
+
 const cornerCam = (api, cx, cz, tx, tz, fl = 0) => {
   const { THREE, FH, WALL_H, lambert } = api;
   const mat = lambert(0x20222a), g = new THREE.Group();

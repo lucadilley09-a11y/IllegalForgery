@@ -3,6 +3,24 @@
 
 export const NEWS = [
   {
+    version: '0.5.0',
+    date: '2026-12-01',
+    title: 'Flashlights, noisy props and a lot more furniture',
+    sections: [
+      ['New', [
+        'Guard flashlight: press L to turn it on or off. Everyone can see a guard\'s beam, so forgers can spot one coming.',
+        'Skip button on the round results screen (host only) to jump straight to the next round.',
+        'Twelve knockable props (cans, buckets, tin trays) that each clatter differently, now upstairs too. Guards hear them on the right floor.',
+      ]],
+      ['Maps', [
+        'Plants, floor lamps, vases on stands and glass display cases tucked into room corners on all three maps. They never block doors, routes or paintings.',
+      ]],
+      ['Guards and forgers', [
+        'A forger seen by a guard now turns like a visitor: the body slowly turns toward where it walks instead of snapping to where the camera looks.',
+      ]],
+    ],
+  },
+  {
     version: '0.4.0',
     date: '2026-12-01',
     title: 'Public lobbies, a smarter crowd and a lot of polish',
