@@ -6,7 +6,7 @@
 // talk to each other directly.
 
 import { Peer } from 'peerjs';
-import { CODE_CHARS, ROOM_PREFIX, peerOptions, cleanLook, cleanSettings, DEFAULT_SETTINGS } from './config.js';
+import { CODE_CHARS, ROOM_PREFIX, peerOptions, planMatch, cleanLook, cleanSettings, DEFAULT_SETTINGS } from './config.js';
 
 const round2 = (n) => Math.round(n * 100) / 100;
 const cleanName = (n) => String(n || '').replace(/\s+/g, ' ').trim().slice(0, 14) || 'Player';
@@ -34,6 +34,8 @@ export class Net {
     this.hostId = null;
     this.ready = new Map(); // host only: id -> true when that player readied up
     this.started = false;
+    this.match = null; // host only: { n, of, guardsOf }
+    this.round = null; // the round in play: { n, of, guards, forgers, secs }
     this.looks = new Map(); // host only: id -> look
     this.settings = { ...DEFAULT_SETTINGS };
     this.pingTimer = null;
@@ -156,6 +158,7 @@ export class Net {
         started: this.started,
         seed: this.seed,
         settings: this.settings,
+        round: this.round,
       });
       this._broadcast({ t: 'join', id: conn.peer, name, look }, conn.peer);
       this.h.onPlayerJoined(conn.peer, name, look);
@@ -190,6 +193,7 @@ export class Net {
   _hostDrop(id) {
     this.ready.delete(id);
     this.looks.delete(id);
+    if (this.round) this.round = { ...this.round, guards: this.round.guards.filter((g) => g !== id), forgers: this.round.forgers.filter((g) => g !== id) };
     const known = this.conns.delete(id) | this.names.delete(id);
     if (!known) return;
     this._broadcast({ t: 'left', id });
@@ -276,6 +280,8 @@ export class Net {
       this.h.onRoom(this.code);
       this.h.onStatus('You are in the room.', 'ok');
       if (this.started) this.h.onStart?.();
+      this.round = d.round || null;
+      if (this.round) this.h.onRound?.(this.round);
       this.h.onLink('ok', 'Connected to the host');
       this.pingTimer = setInterval(() => {
         if (this.hostConn && this.hostConn.open) this.hostConn.send({ t: 'ping', ts: performance.now() });
@@ -295,6 +301,16 @@ export class Net {
       this.h.onReady?.(d.id, !!d.ready);
     } else if (d.t === 'name') {
       this.h.onPlayerRenamed?.(d.id, cleanName(d.name));
+    } else if (d.t === 'round') {
+      this.round = { n: d.n, of: d.of, guards: d.guards || [], forgers: d.forgers || [], secs: d.secs };
+      this.h.onRound?.(this.round);
+    } else if (d.t === 'over') {
+      this.round = null;
+      this.h.onOver?.();
+    } else if (d.t === 'lobby') {
+      this.started = false;
+      this.round = null;
+      this.h.onLobby?.();
     } else if (d.t === 'start') {
       this.started = true;
       this.h.onStart?.();
@@ -318,6 +334,45 @@ export class Net {
     this.started = true;
     this._broadcast({ t: 'start' });
     return true;
+  }
+
+  // Host only: work out who guards when, then open round one.
+  startMatch() {
+    if (this.role !== 'host') return false;
+    const plan = planMatch([...this.names.keys()], this.settings);
+    this.match = { n: 0, of: plan.of, guardsOf: plan.guardsOf };
+    return this.nextRound();
+  }
+
+  // Host only: the next round, or the end of the game after the last one.
+  nextRound() {
+    const m = this.match;
+    if (this.role !== 'host' || !m) return false;
+    if (m.n >= m.of) {
+      this.round = null;
+      this.match = null;
+      this._broadcast({ t: 'over' });
+      this.h.onOver?.();
+      return false;
+    }
+    const guards = m.guardsOf(m.n);
+    m.n++;
+    const forgers = [...this.names.keys()].filter((id) => !guards.includes(id));
+    this.round = { n: m.n, of: m.of, guards, forgers, secs: this.settings.minutes * 60 };
+    this._broadcast({ t: 'round', ...this.round });
+    this.h.onRound?.(this.round);
+    return true;
+  }
+
+  // Host only: after the last round, back to the lobby for another go.
+  backToLobby() {
+    if (this.role !== 'host') return;
+    this.started = false;
+    this.round = null;
+    this.match = null;
+    this.ready.clear();
+    this._broadcast({ t: 'lobby' });
+    this.h.onLobby?.();
   }
 
   // Host only: change the rules. Everyone else sees the new rules straight away.

@@ -100,6 +100,14 @@ function addHat(head, h, cap) {
     const band = new THREE.Mesh(new THREE.CylinderGeometry(0.225, 0.227, 0.045, 10), mat('#2b2433'));
     band.position.y = top + 0.065;
     hat.add(brim, crown, band);
+  } else if (h === 6) { // guard's peaked cap
+    const cr = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.29, 0.13, 8), mat('#1f2a44'));
+    cr.position.y = top + 0.065;
+    const bill = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.03, 0.2), mat('#141a2b'));
+    bill.position.set(0, top + 0.015, -0.33);
+    const badge = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.03), mat('#e0b33c'));
+    badge.position.set(0, top + 0.07, -0.285);
+    hat.add(cr, bill, badge);
   } else if (h === 5) { // party cone
     const cone = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.38, 7), mat(col));
     cone.position.y = top + 0.19;
@@ -112,9 +120,10 @@ function addHat(head, h, cap) {
   head.add(hat);
 }
 
-export function buildCharacter(lookIn) {
+export function buildCharacter(lookIn, role) {
   const look = cleanLook(lookIn);
-  const shirt = PLAYER_COLORS[look.c];
+  const guard = role === 'guard';
+  const shirt = guard ? '#2f3f5e' : PLAYER_COLORS[look.c]; // guards wear the uniform
   const skin = SKIN_TONES[look.s];
   const pants = '#2f3a52';
 
@@ -171,11 +180,12 @@ export function buildCharacter(lookIn) {
   face.position.set(0, -0.01, -0.225); // front is -Z; the plane faces +Z by default
   face.rotation.y = Math.PI;
   head.add(skull, earL, earR, face);
-  if (look.h > 0) addHat(head, look.h);
+  if (guard) addHat(head, 6);
+  else if (look.h > 0) addHat(head, look.h);
   model.add(head);
 
   root.userData.rig = { armL, armR, legL, legR, torso, head };
-  root.userData.tagY = look.h === 2 || look.h === 5 ? 2.55 : 2.25; // clear of the hat
+  root.userData.tagY = !guard && (look.h === 2 || look.h === 5) ? 2.55 : 2.25; // clear of the hat
   root.userData.look = look;
   return root;
 }

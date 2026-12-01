@@ -268,6 +268,95 @@ function renderRules() {
   }
 }
 
+// ---- Rounds ----
+
+let round = null;       // { n, of, guards, forgers, secs } while a game is on
+let phase = 'idle';     // idle | reveal | play | over
+let roundEndsAt = 0;
+let splashTimer = 0;
+const REVEAL_MS = 3500;
+
+const roleOf = (id) => (round ? (round.guards.includes(id) ? 'guard' : 'forger') : null);
+const nameOf = (id) => (id === net.myId ? 'You' : (players.get(id) && players.get(id).name) || 'Someone');
+
+function applyRoles() {
+  for (const [id, p] of players) {
+    const role = roleOf(id);
+    if (p.role !== role) { p.role = role; rebuildAvatar(id); }
+  }
+}
+
+function spawnMe() {
+  if (!round) return;
+  if (roleOf(net.myId) === 'guard') {
+    const i = round.guards.indexOf(net.myId);
+    me.x = 8 + i * 1.2; me.z = 10.5; me.yaw = Math.PI / 2;
+  } else {
+    const i = Math.max(0, round.forgers.indexOf(net.myId));
+    me.x = (i - (round.forgers.length - 1) / 2) * 1.0; me.z = 13; me.yaw = 0;
+  }
+  me.pitch = 0;
+}
+
+function showSplash(kicker, title, accentWord, accentClass, sub, button) {
+  $('splash-kicker').textContent = kicker;
+  const t = $('splash-title');
+  t.replaceChildren(document.createTextNode(title + ' '));
+  if (accentWord) { const em = document.createElement('em'); em.className = accentClass || ''; em.textContent = accentWord; t.append(em); }
+  $('splash-sub').textContent = sub;
+  $('splash-btn').hidden = !button;
+  $('splash').hidden = false;
+}
+function hideSplash() { clearTimeout(splashTimer); $('splash').hidden = true; }
+
+function startRound(r) {
+  round = r;
+  applyRoles();
+  spawnMe();
+  phase = 'reveal';
+  roundEndsAt = performance.now() + REVEAL_MS + r.secs * 1000;
+  if (mode !== 'play') setMode('play');
+  const guard = roleOf(net.myId) === 'guard';
+  const guardNames = r.guards.length ? r.guards.map(nameOf).join(', ') : 'the AI';
+  const forgerNames = r.forgers.filter((id) => id !== net.myId).map(nameOf);
+  const sub = guard
+    ? (forgerNames.length ? `Forgers: ${forgerNames.join(', ')}` : '') + (r.guards.length > 1 ? ` \u00b7 Fellow guards: ${r.guards.filter((id) => id !== net.myId).map(nameOf).join(', ')}` : '')
+    : `Guard: ${guardNames}` + (forgerNames.length ? ` \u00b7 Fellow forgers: ${forgerNames.join(', ')}` : '');
+  showSplash(`Round ${r.n} of ${r.of}`, guard ? "You're the" : "You're a", guard ? 'Guard' : 'Forger', guard ? 'guard' : '', sub.replace(/^ \u00b7 /, ''), false);
+  clearTimeout(splashTimer);
+  splashTimer = setTimeout(() => { if (phase === 'reveal') { phase = 'play'; hideSplash(); } }, REVEAL_MS);
+  renderPlayers();
+}
+
+function showOver() {
+  phase = 'over';
+  if (document.pointerLockElement) document.exitPointerLock(); // the mouse has to be free to press the button
+  const host = net.role === 'host';
+  showSplash("That's the game", 'Everyone has guarded.', '', '', host ? 'Scoring comes in a later update. For now, head back to the lobby to go again.' : 'Waiting for the host to head back to the lobby.', host);
+}
+
+function leaveGame() {
+  round = null;
+  phase = 'idle';
+  hideSplash();
+  $('roundchip').hidden = true;
+  applyRoles();
+}
+
+let lastChip = '';
+function updateRoundChip(now) {
+  const chip = $('roundchip');
+  if (!round || mode !== 'play' || phase === 'over') { if (!chip.hidden) chip.hidden = true; return; }
+  const left = Math.max(0, Math.ceil((roundEndsAt - now) / 1000) - (phase === 'reveal' ? 0 : 0));
+  const secs = Math.min(left, round.secs);
+  const text = `Round ${round.n} of ${round.of} \u00b7 ${roleOf(net.myId) === 'guard' ? 'Guard' : 'Forger'} \u00b7 ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+  if (text !== lastChip) { chip.textContent = text; lastChip = text; }
+  chip.hidden = false;
+  if (phase === 'play' && net.role === 'host' && now >= roundEndsAt) net.nextRound();
+}
+
+$('splash-btn').addEventListener('click', () => net.backToLobby());
+
 // ---------------------------------------------------------------------------
 // Networking
 // ---------------------------------------------------------------------------
@@ -281,6 +370,16 @@ const net = new Net({
   onPlayerJoined: (id, name, look) => addPlayer(id, name, look),
   onPlayerLooked: (id, look) => relookPlayer(id, look),
   onSettings: () => renderPlayers(),
+  onRound: (r) => startRound(r),
+  onOver: () => showOver(),
+  onLobby: () => {
+    meReady = false;
+    for (const p of players.values()) p.ready = false;
+    leaveGame();
+    setMode('menu');
+    setStatus('Back in the lobby.', 'info');
+    renderPlayers();
+  },
   onPlayerLeft: (id) => removePlayer(id),
   onReady: (id, ready) => {
     const p = players.get(id);
@@ -295,6 +394,7 @@ const net = new Net({
     for (const id of [...players.keys()]) removePlayer(id, true);
     pingMs = null;
     meReady = false;
+    leaveGame();
     hideRoom();
     renderPlayers();
     updateHud();
@@ -337,7 +437,7 @@ $('code').addEventListener('keydown', (e) => {
 $('btn-lobby').addEventListener('click', () => {
   if (net.started) { enterPlay(); return; }
   if (net.role === 'host') {
-    if (net.start()) { setStatus('Game started.', 'ok'); enterPlay(); renderPlayers(); }
+    if (net.start()) { setStatus('Game started.', 'ok'); enterPlay(); net.startMatch(); renderPlayers(); }
   } else if (net.role === 'client') {
     meReady = !meReady;
     net.setReady(meReady);
@@ -1082,8 +1182,8 @@ function nameSprite(name) {
   return s;
 }
 
-function makeAvatar(id, name, look) {
-  const g = buildCharacter(look);
+function makeAvatar(id, name, look, role) {
+  const g = buildCharacter(look, role);
   const tag = nameSprite(name);
   tag.position.y = g.userData.tagY;
   g.add(tag);
@@ -1109,25 +1209,29 @@ function disposeAvatar(avatar) {
 function addPlayer(id, name, look) {
   if (players.has(id)) return;
   look = cleanLook(look);
-  const avatar = renderer ? makeAvatar(id, name, look) : null;
+  const role = roleOf(id);
+  const avatar = renderer ? makeAvatar(id, name, look, role) : null;
   if (avatar) avatar.visible = false; // shown once we know where they are
-  players.set(id, { name, look, avatar, x: 0, z: 0, yaw: 0, tx: 0, tz: 0, tyaw: 0, seen: false, moving: false });
+  players.set(id, { name, look, role, avatar, x: 0, z: 0, yaw: 0, tx: 0, tz: 0, tyaw: 0, seen: false, moving: false });
   renderPlayers();
+}
+
+function rebuildAvatar(id) {
+  const p = players.get(id);
+  if (!p || !p.avatar) return;
+  const old = p.avatar;
+  p.avatar = makeAvatar(id, p.name, p.look, p.role);
+  p.avatar.visible = old.visible;
+  p.avatar.position.copy(old.position);
+  p.avatar.rotation.y = old.rotation.y;
+  disposeAvatar(old);
 }
 
 function relookPlayer(id, look) {
   const p = players.get(id);
   if (!p) return;
   p.look = cleanLook(look);
-  if (p.avatar) {
-    const old = p.avatar;
-    const wasVisible = old.visible;
-    p.avatar = makeAvatar(id, p.name, p.look);
-    p.avatar.visible = wasVisible;
-    p.avatar.position.copy(old.position);
-    p.avatar.rotation.y = old.rotation.y;
-    disposeAvatar(old);
-  }
+  rebuildAvatar(id);
   renderPlayers();
 }
 
@@ -1201,7 +1305,7 @@ canvas.addEventListener('mousedown', () => { if (mode === 'play') dragging = tru
 window.addEventListener('mouseup', () => { dragging = false; });
 // Esc while the mouse is captured: the browser releases it, so bring the menu back.
 document.addEventListener('pointerlockchange', () => {
-  if (!document.pointerLockElement && mode === 'play') setMode('menu');
+  if (!document.pointerLockElement && mode === 'play' && phase !== 'over') setMode('menu');
 });
 window.addEventListener('mousemove', (e) => {
   if (mode !== 'play') return;
@@ -1239,8 +1343,9 @@ function stepMe(dt) {
     camera.rotation.set(me.pitch * 0.5, me.yaw + Math.sin(t * 0.18) * 0.5, 0);
     return;
   }
-  const f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
-  const s = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+  const frozen = phase === 'reveal' || phase === 'over';
+  const f = frozen ? 0 : (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
+  const s = frozen ? 0 : (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
   if (f || s) {
     const len = Math.hypot(f, s);
     const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 6.2 : 3.8;
@@ -1373,6 +1478,7 @@ function frame(now) {
   last = now;
 
   stepMe(dt);
+  updateRoundChip(now);
   stepRemote(dt, now);
 
   sendClock += dt;
@@ -1445,6 +1551,8 @@ window.__af = {
   me,
   where: () => ({ x: me.x, z: me.z, yaw: me.yaw }),
   place: (x, z, yaw = 0) => { me.x = x; me.z = z; me.yaw = yaw; },
+  round: () => round,
+  phase: () => phase,
   mode: () => mode,
   setMode,
   paintingSeed: () => paintingSeed,
@@ -1464,5 +1572,5 @@ window.__af = {
     return c.toDataURL('image/png');
   },
   drawInfo: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
-  remote: () => [...players.entries()].map(([id, p]) => ({ id, look: p.look, name: p.name, x: p.x, z: p.z, yaw: p.yaw, seen: p.seen })),
+  remote: () => [...players.entries()].map(([id, p]) => ({ id, role: p.role, look: p.look, name: p.name, x: p.x, z: p.z, yaw: p.yaw, seen: p.seen })),
 };
