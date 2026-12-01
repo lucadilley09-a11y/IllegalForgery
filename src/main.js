@@ -354,6 +354,7 @@ function startRound(r) {
   applyRoles();
   setStationsVisible();
   buildCrowd((net.settings || DEFAULT_SETTINGS).crowd, paintingSeed ^ (r.n * 7919));
+  buildCans(paintingSeed ^ (r.n * 104729));
   ai.hide(); ai.tx = ai.x = 8; ai.tz = ai.z = 10.5;
   if (net.role === 'host' && r.guards.length === 0) ai.brain.reset([8, 10.5]);
   colorVans();
@@ -425,6 +426,7 @@ function showOver(board) {
 }
 
 function leaveGame() {
+  clearCans();
   ai.hide();
   if (padOpen) pad.close();
   round = null;
@@ -506,7 +508,10 @@ function toast(text, ms = 2600) {
 // ---- Game-show moments: banners, confetti and little synth sounds (no audio files) ----
 
 let audio = null;
+let muted = false;
+try { muted = localStorage.getItem('af-muted') === '1'; } catch { /* fine */ }
 function beep(notes, gap = 0.08, type = 'square', vol = 0.05) {
+  if (muted) return;
   try {
     audio = audio || new (window.AudioContext || window.webkitAudioContext)();
     if (audio.state === 'suspended') audio.resume();
@@ -526,6 +531,7 @@ const SFX = {
   swap: () => beep([392, 330, 523], 0.07),
   bank: () => beep([523, 659, 784, 1047], 0.07, 'triangle', 0.07),
   round: () => beep([262, 330, 392, 523], 0.11, 'triangle', 0.07),
+  can: () => beep([196, 147, 110, 131, 98], 0.045, 'sawtooth', 0.05),
 };
 
 let bannerTimer = 0;
@@ -567,8 +573,8 @@ let actUntil = 0;       // while this is in the future, other players can see yo
 let out = false;        // arrested for this round
 let freezeUntil = 0;    // searched, or a guard who tagged the wrong person
 const HOLD_LOAD = 1.2, HOLD_CHANGE = 1.4;
-const HINT_FORGER = 'W A S D walk \u00b7 Shift run \u00b7 Q sketchpad \u00b7 E hold to take \u00b7 H hide \u00b7 Esc menu';
-const HINT_GUARD = 'W A S D walk \u00b7 Shift run \u00b7 F arrest \u00b7 hold R search \u00b7 hold E inspect a painting \u00b7 Esc menu';
+const HINT_FORGER = 'W A S D walk \u00b7 Shift run \u00b7 Q sketchpad \u00b7 E hold to take \u00b7 H hide \u00b7 M sound \u00b7 Esc menu';
+const HINT_GUARD = 'W A S D walk \u00b7 Shift run \u00b7 F arrest \u00b7 hold R search \u00b7 hold E inspect a painting \u00b7 M sound \u00b7 Esc menu';
 const HOLD_TAKE = 2.5, HOLD_SWAP = 4, ACT_RANGE = 3.2;
 let emptyTex = null;
 
@@ -774,6 +780,82 @@ function onFound() {
   announce('A fake was found!', true);
   SFX.take();
 }
+
+// ---- Paint cans: kick one over and everybody hears it ----
+
+const cans = [];
+const canGeo = new THREE.CylinderGeometry(0.17, 0.17, 0.32, 8);
+const canLid = new THREE.CylinderGeometry(0.15, 0.15, 0.02, 8);
+const spillGeo = new THREE.CircleGeometry(0.55, 9);
+const CAN_COLORS = [0xc0392b, 0x2e86c1, 0xd4ac0d, 0x229954, 0x8e44ad, 0xe67e22];
+
+function clearCans() {
+  for (const c of cans) scene.remove(c.group);
+  cans.length = 0;
+}
+
+function pointFree(x, z, pad) {
+  for (const c of colliders) {
+    if (c.circle) { if (Math.hypot(x - c.x, z - c.z) < c.r + pad) return false; }
+    else if (Math.abs(x - c.x) < c.hw + pad && Math.abs(z - c.z) < c.hd + pad) return false;
+  }
+  return true;
+}
+
+function buildCans(seed) {
+  clearCans();
+  if (!renderer) return;
+  const rand = seededRandom(seed >>> 0);
+  let tries = 0;
+  while (cans.length < 8 && tries++ < 400) {
+    const x = (rand() * 2 - 1) * (ROOM - 2), z = (rand() * 2 - 1) * (ROOM - 2);
+    if (!pointFree(x, z, 0.9)) continue;
+    if (cans.some((c) => Math.hypot(c.x - x, c.z - z) < 3)) continue;
+    if (Math.hypot(x, z - 12) < 4) continue; // keep the spawn clear
+    const g = new THREE.Group();
+    const color = CAN_COLORS[cans.length % CAN_COLORS.length];
+    const body = new THREE.Mesh(canGeo, lambert(0xb8bcc2));
+    body.position.y = 0.16;
+    const lid = new THREE.Mesh(canLid, lambert(color));
+    lid.position.y = 0.33;
+    const spill = new THREE.Mesh(spillGeo, lambert(color));
+    spill.rotation.x = -Math.PI / 2; spill.position.set(0.35, 0.012, 0); spill.visible = false;
+    g.add(body, lid, spill);
+    g.position.set(x, 0, z);
+    scene.add(g);
+    cans.push({ x, z, group: g, body, lid, spill, down: false });
+  }
+}
+
+function onCan(i, x, z) {
+  const c = cans[i];
+  if (!c || c.down) return;
+  c.down = true;
+  c.body.rotation.z = Math.PI / 2; c.body.position.set(0.1, 0.17, 0);
+  c.lid.rotation.z = Math.PI / 2; c.lid.position.set(0.27, 0.17, 0);
+  c.spill.visible = true;
+  const d = Math.hypot(x - me.x, z - me.z);
+  if (d < 22) beep([196, 147, 110, 131, 98], 0.045, 'sawtooth', Math.max(0.01, 0.06 * (1 - d / 22)));
+  if (net.role === 'host' && round && round.guards.length === 0) ai.brain.hear(x, z);
+  if (round && roleOf(net.myId) === 'guard' && phase === 'play') {
+    const a = Math.atan2(-(x - me.x), -(z - me.z)) - me.yaw;
+    const rel = Math.atan2(Math.sin(a), Math.cos(a));
+    const where = Math.abs(rel) < 0.6 ? 'ahead' : Math.abs(rel) > 2.5 ? 'behind you' : rel > 0 ? 'to your left' : 'to your right';
+    announce('Noise!', true);
+    toast(`A paint can went over, ${where}.`, 3500);
+  }
+}
+
+function stepCans() {
+  if (!cans.length || !round || phase === 'over' || mode !== 'play' || out) return;
+  if (roleOf(net.myId) === 'guard') return;
+  for (let i = 0; i < cans.length; i++) {
+    const c = cans[i];
+    if (c.down) continue;
+    if (Math.hypot(me.x - c.x, me.z - c.z) < 0.55) { onCanLocal(i, c); }
+  }
+}
+function onCanLocal(i, c) { if (net.role === 'host') net.knockCan(i, c.x, c.z); else { net.knockCan(i, c.x, c.z); onCan(i, c.x, c.z); } }
 
 // ---- The AI guard (the host plays it; everyone sees it) ----
 
@@ -1036,6 +1118,7 @@ const net = new Net({
   onWall: (slot, state, img, by) => onWall(slot, state, img, by),
   onBanked: () => {},
   onCaught: (id, by, how, what) => onCaught(id, by, how, what),
+  onCan: (i, x, z) => onCan(i, x, z),
   onAi: (p, r, m) => { ai.tx = p[0]; ai.tz = p[1]; ai.tyaw = r; ai.moving = !!m; if (!ai.avatar) ai.show(); },
   onWrong: (by, ms) => onWrong(by, ms),
   onClean: (id, by) => onClean(id, by),
@@ -2089,6 +2172,7 @@ window.addEventListener('keydown', (e) => {
   if (mode !== 'play') return;
   if (e.code === 'Escape') { setMode('menu'); return; }
   if (e.code === 'KeyQ' && !e.repeat) { openPad(); return; }
+  if (e.code === 'KeyM' && !e.repeat && mode === 'play') { muted = !muted; try { localStorage.setItem('af-muted', muted ? '1' : '0'); } catch { /* fine */ } toast(muted ? 'Sound off (M)' : 'Sound on (M)', 1500); return; }
   if (e.code === 'KeyH' && !e.repeat) { toggleConceal(); return; }
   if (e.code === 'KeyF' && !e.repeat) { guardArrest(); return; }
   keys.add(e.code);
@@ -2300,6 +2384,7 @@ function frame(now) {
   stepAction(dt);
   stepGuard(dt, now);
   stepAi(dt, now);
+  stepCans();
   stepCrowd(now);
   updateRoundChip(now);
   stepRemote(dt, now);
@@ -2408,6 +2493,7 @@ window.__af = {
     }
     return bad;
   },
+  cans: () => cans.map((c) => ({ x: c.x, z: c.z, down: c.down })),
   placeMe: (x, z, yaw) => { me.x = x; me.z = z; me.yaw = yaw; },
   pressKey: (k, on) => { on ? keys.add(k) : keys.delete(k); },
   vans: () => vans.map((v) => ({ x: v.x, z: v.restZ })),

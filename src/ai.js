@@ -63,6 +63,8 @@ export class AiGuard {
     this.lastPost = null;
   }
 
+  hear(x, z) { if (this.mode === 'patrol') this.noise = { x, z }; }
+
   reset(spawn = [8, 10.5]) {
     this.x = spawn[0]; this.z = spawn[1]; this.yaw = Math.PI / 2;
     this.mode = 'patrol'; this.path = []; this.goal = null; this.dwell = 1; this.seeing.clear();
@@ -169,6 +171,11 @@ export class AiGuard {
         this.yaw = Math.atan2(-(f.x - this.x), -(f.z - this.z));
         return;
       }
+    }
+    if (this.noise) {
+      const n = this.noise; this.noise = null;
+      this.goTo(this.nearestNodeTo(n.x, n.z, ctx), ctx, [n.x, n.z]);
+      this.faceSlot = null; this.dwell = 0; this.listening = 2.5;
     }
     if (this.dwell > 0) {
       this.dwell -= dt;

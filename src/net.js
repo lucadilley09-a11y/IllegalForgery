@@ -38,6 +38,7 @@ export class Net {
     this.scores = new Map();   // host only: id -> total points
     this.gstat = new Map();    // host only: this round, guard id -> { catches, fakes }
     this.ending = false; this.endTimer = null;
+    this.cans = new Set();     // host only: knocked-over cans this round
     this.round = null; // the round in play: { n, of, guards, forgers, secs }
     this.pos = new Map(); this.evid = new Map(); this.hidden = new Map(); this.frozenUntil = new Map(); this.arrested = new Set(); // host only: the referee's notes
     this.bank = new Map(); // host only: player id -> painting slots loaded into their van
@@ -151,6 +152,10 @@ export class Net {
 
   _hostData(conn, d) {
     if (!d || typeof d !== 'object') return;
+    if (d.t === 'can') {
+      if (this.names.has(conn.peer)) this._can(Number(d.i), Number(d.x), Number(d.z));
+      return;
+    }
     if (d.t === 'hello') {
       const name = cleanName(d.name);
       const look = cleanLook(d.look);
@@ -339,6 +344,8 @@ export class Net {
     } else if (d.t === 'round') {
       this.round = { n: d.n, of: d.of, guards: d.guards || [], forgers: d.forgers || [], secs: d.secs };
       this.h.onRound?.(this.round);
+    } else if (d.t === 'canned') {
+      this.h.onCan?.(d.i, d.x, d.z);
     } else if (d.t === 'results') {
       this.h.onResults?.(d);
     } else if (d.t === 'over') {
@@ -437,7 +444,7 @@ export class Net {
     const forgers = [...this.names.keys()].filter((id) => !guards.includes(id));
     this.walls.clear(); // a fresh museum every round
     this.arrested.clear(); this.evid.clear(); this.hidden.clear(); this.frozenUntil.clear(); this.pos.clear();
-    this.bank.clear(); this.gstat.clear(); this.ending = false;
+    this.bank.clear(); this.gstat.clear(); this.cans.clear(); this.ending = false;
     this.round = { n: m.n, of: m.of, guards, forgers, secs: this.settings.minutes * 60 };
     this._broadcast({ t: 'round', ...this.round });
     this.h.onRound?.(this.round);
@@ -522,6 +529,20 @@ export class Net {
     this._broadcast({ t: 'found', slot });
     this.h.onWall?.(slot, 'missing', null, null);
     this.h.onFound?.(slot);
+    return true;
+  }
+
+  // A paint can gets kicked over. Everyone hears it; the host decides it counts once.
+  knockCan(i, x, z) {
+    if (this.role === 'host') return this._can(i, x, z);
+    if (this.role === 'client' && this.connected && this.hostConn && this.hostConn.open) this.hostConn.send({ t: 'can', i, x, z });
+    return false;
+  }
+  _can(i, x, z) {
+    if (!this.round || this.cans.has(i) || !(i >= 0 && i < 40) || !Number.isFinite(x) || !Number.isFinite(z)) return false;
+    this.cans.add(i);
+    this._broadcast({ t: 'canned', i, x, z });
+    this.h.onCan?.(i, x, z);
     return true;
   }
 
