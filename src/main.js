@@ -328,7 +328,7 @@ function showSplash(kicker, title, accentWord, accentClass, sub, button) {
   $('splash-btn').hidden = !button;
   $('splash').hidden = false;
 }
-function hideSplash() { clearTimeout(splashTimer); $('splash').hidden = true; $('splash-copies').hidden = true; }
+function hideSplash() { clearTimeout(splashTimer); $('splash').hidden = true; $('splash-copies').hidden = true; $('splash-board').hidden = true; }
 
 function renderCopies() {
   const box = $('splash-copies');
@@ -375,13 +375,53 @@ function startRound(r) {
   renderPlayers();
 }
 
-function showOver() {
+function renderBoard(rows, awards, mode) {
+  const box = $('splash-board');
+  box.replaceChildren();
+  box.hidden = false;
+  if (awards && awards.length) {
+    const aw = elt('div', 'awards');
+    for (const a of awards) {
+      const c = elt('div', 'award');
+      c.append(elt('span', 'award-title', a.title), elt('b', '', a.name), elt('small', '', a.note));
+      aw.append(c);
+    }
+    box.append(aw);
+  }
+  const tb = elt('div', 'rows');
+  rows.forEach((r, i) => {
+    const row = elt('div', 'brow' + (r.id === net.myId ? ' me' : '') + (mode === 'final' && i === 0 ? ' win' : ''));
+    let detail = '';
+    if (mode === 'round') detail = r.role === 'guard' ? `Guard · ${r.catches} caught · ${r.fakes} fake${r.fakes === 1 ? '' : 's'} found` : `${r.banked} in the van${r.caught ? ' · caught' : ''}`;
+    row.append(elt('span', 'bpos', String(i + 1)), elt('span', 'bname', r.name), elt('span', 'bdetail', detail), elt('b', 'bpts', mode === 'round' ? `+${r.gained}` : String(r.total)));
+    if (mode === 'round') row.append(elt('span', 'btotal', String(r.total)));
+    tb.append(row);
+  });
+  box.append(tb);
+}
+
+function showResults(res) {
+  phase = 'over';
+  ai.hide();
+  if (document.pointerLockElement) document.exitPointerLock();
+  if (padOpen) pad.close();
+  $('splash-copies').hidden = true;
+  showSplash(`Round ${res.n} of ${res.of}`, 'Round', 'over', '', res.last ? 'Final scores next.' : 'Next round starts in a moment.', false);
+  renderBoard(res.rows, res.awards, 'round');
+  SFX.bank();
+  clearTimeout(splashTimer);
+}
+
+function showOver(board) {
   phase = 'over';
   ai.hide();
   if (document.pointerLockElement) document.exitPointerLock(); // the mouse has to be free to press the button
   const host = net.role === 'host';
   renderCopies();
-  showSplash("That's the game", 'Everyone has guarded.', '', '', host ? 'Scoring comes in a later update. For now, head back to the lobby to go again.' : 'Waiting for the host to head back to the lobby.', host);
+  const top = board && board[0];
+  showSplash("That's the game", top ? `${top.name}` : 'Everyone has guarded.', top ? 'wins' : '', '', host ? 'Head back to the lobby to go again.' : 'Waiting for the host to head back to the lobby.', host);
+  if (board && board.length) renderBoard(board, [], 'final');
+  confettiBurst();
 }
 
 function leaveGame() {
@@ -406,7 +446,7 @@ function updateRoundChip(now) {
   chip.hidden = false;
   const late = phase === 'play' && secs <= 30;
   if (late !== chip.classList.contains('late')) { chip.classList.toggle('late', late); if (late) announce('30 seconds!', true); }
-  if (phase === 'play' && net.role === 'host' && now >= roundEndsAt) net.nextRound();
+  if (phase === 'play' && net.role === 'host' && now >= roundEndsAt) net.endRound();
 }
 
 $('splash-btn').addEventListener('click', () => net.backToLobby());
@@ -974,7 +1014,8 @@ const net = new Net({
   onPlayerLooked: (id, look) => relookPlayer(id, look),
   onSettings: () => renderPlayers(),
   onRound: (r) => startRound(r),
-  onOver: () => showOver(),
+  onOver: (board) => showOver(board),
+  onResults: (res) => showResults(res),
   onLobby: () => {
     meReady = false;
     for (const p of players.values()) p.ready = false;

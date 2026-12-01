@@ -6,7 +6,7 @@
 // talk to each other directly.
 
 import { Peer } from 'peerjs';
-import { CODE_CHARS, ROOM_PREFIX, peerOptions, planMatch, cleanLook, cleanSettings, DEFAULT_SETTINGS } from './config.js';
+import { CODE_CHARS, ROOM_PREFIX, peerOptions, planMatch, cleanLook, cleanSettings, DEFAULT_SETTINGS, SCORE, RESULTS_MS } from './config.js';
 
 const round2 = (n) => Math.round(n * 100) / 100;
 const cleanName = (n) => String(n || '').replace(/\s+/g, ' ').trim().slice(0, 14) || 'Player';
@@ -35,6 +35,9 @@ export class Net {
     this.ready = new Map(); // host only: id -> true when that player readied up
     this.started = false;
     this.match = null; // host only: { n, of, guardsOf }
+    this.scores = new Map();   // host only: id -> total points
+    this.gstat = new Map();    // host only: this round, guard id -> { catches, fakes }
+    this.ending = false; this.endTimer = null;
     this.round = null; // the round in play: { n, of, guards, forgers, secs }
     this.pos = new Map(); this.evid = new Map(); this.hidden = new Map(); this.frozenUntil = new Map(); this.arrested = new Set(); // host only: the referee's notes
     this.bank = new Map(); // host only: player id -> painting slots loaded into their van
@@ -336,9 +339,11 @@ export class Net {
     } else if (d.t === 'round') {
       this.round = { n: d.n, of: d.of, guards: d.guards || [], forgers: d.forgers || [], secs: d.secs };
       this.h.onRound?.(this.round);
+    } else if (d.t === 'results') {
+      this.h.onResults?.(d);
     } else if (d.t === 'over') {
       this.round = null;
-      this.h.onOver?.();
+      this.h.onOver?.(d.board || []);
     } else if (d.t === 'lobby') {
       this.started = false;
       this.round = null;
@@ -373,7 +378,46 @@ export class Net {
     if (this.role !== 'host') return false;
     const plan = planMatch([...this.names.keys()], this.settings);
     this.match = { n: 0, of: plan.of, guardsOf: plan.guardsOf };
+    this.scores = new Map([...this.names.keys()].map((id) => [id, 0]));
     return this.nextRound();
+  }
+
+  _board() {
+    return [...this.scores].map(([id, total]) => ({ id, name: this.names.get(id) || 'Player', total })).sort((a, b) => b.total - a.total);
+  }
+
+  // Host only: the round is over. Score it, show everyone the results, then move on.
+  endRound() {
+    if (this.role !== 'host' || !this.round || this.ending) return false;
+    this.ending = true;
+    const r = this.round;
+    const rows = [];
+    for (const id of r.forgers) {
+      const banked = (this.bank.get(id) || []).length;
+      const gained = banked * SCORE.paint;
+      rows.push({ id, name: this.names.get(id) || 'Player', role: 'forger', banked, caught: this.arrested.has(id), gained });
+    }
+    for (const id of r.guards) {
+      const g = this.gstat.get(id) || { catches: 0, fakes: 0 };
+      rows.push({ id, name: this.names.get(id) || 'Player', role: 'guard', catches: g.catches, fakes: g.fakes, gained: g.catches * SCORE.catch + g.fakes * SCORE.fake });
+    }
+    for (const row of rows) this.scores.set(row.id, (this.scores.get(row.id) || 0) + row.gained);
+    for (const row of rows) row.total = this.scores.get(row.id);
+    rows.sort((a, b) => b.gained - a.gained);
+    const awards = [];
+    const fs = rows.filter((x) => x.role === 'forger');
+    const top = fs.slice().sort((a, b) => b.banked - a.banked)[0];
+    if (top && top.banked > 0) awards.push({ title: 'Master Thief', name: top.name, note: `${top.banked} ${top.banked === 1 ? 'painting' : 'paintings'} in the van` });
+    const gs = rows.filter((x) => x.role === 'guard').sort((a, b) => b.gained - a.gained)[0];
+    if (gs && gs.gained > 0) awards.push({ title: 'Eagle Eyes', name: gs.name, note: `${gs.catches} caught, ${gs.fakes} fake${gs.fakes === 1 ? '' : 's'} found` });
+    if (!r.guards.length && [...this.arrested].length) awards.push({ title: 'Eagle Eyes', name: 'The AI guard', note: `${this.arrested.size} caught` });
+    if (fs.length && fs.every((x) => !x.caught) && fs.some((x) => x.banked > 0)) awards.push({ title: 'Ghosts', name: 'The forgers', note: 'Nobody was caught' });
+    const res = { n: r.n, of: r.of, rows, awards, last: !this.match || this.match.n >= this.match.of, ms: RESULTS_MS };
+    this._broadcast({ t: 'results', ...res });
+    this.h.onResults?.(res);
+    clearTimeout(this.endTimer);
+    this.endTimer = setTimeout(() => this.nextRound(), RESULTS_MS);
+    return true;
   }
 
   // Host only: the next round, or the end of the game after the last one.
@@ -383,8 +427,9 @@ export class Net {
     if (m.n >= m.of) {
       this.round = null;
       this.match = null;
-      this._broadcast({ t: 'over' });
-      this.h.onOver?.();
+      const board = this._board();
+      this._broadcast({ t: 'over', board });
+      this.h.onOver?.(board);
       return false;
     }
     const guards = m.guardsOf(m.n);
@@ -392,7 +437,7 @@ export class Net {
     const forgers = [...this.names.keys()].filter((id) => !guards.includes(id));
     this.walls.clear(); // a fresh museum every round
     this.arrested.clear(); this.evid.clear(); this.hidden.clear(); this.frozenUntil.clear(); this.pos.clear();
-    this.bank.clear();
+    this.bank.clear(); this.gstat.clear(); this.ending = false;
     this.round = { n: m.n, of: m.of, guards, forgers, secs: this.settings.minutes * 60 };
     this._broadcast({ t: 'round', ...this.round });
     this.h.onRound?.(this.round);
@@ -434,8 +479,11 @@ export class Net {
 
   _caught(id, by, how, what) {
     this.arrested.add(id);
+    if (by !== 'ai') { const g = this.gstat.get(by) || { catches: 0, fakes: 0 }; g.catches++; this.gstat.set(by, g); }
     this._broadcast({ t: 'caught', id, by, how, what });
     this.h.onCaught?.(id, by, how, what);
+    // Everyone is out: no point waiting for the clock.
+    if (this.round && this.round.forgers.every((f) => this.arrested.has(f)) && !this.ending) setTimeout(() => this.endRound(), 3000);
   }
 
   // The guard tags someone. It only counts if that forger was doing something in the last few seconds.
@@ -462,13 +510,14 @@ export class Net {
   // The guard studies a painting on the wall. A fake comes down, and nobody is told who hung it.
   inspectAttempt(by, slot) {
     if (this.role !== 'host' || !this.round || !this.round.guards.includes(by)) return false;
-    return this._foundFake(slot);
+    return this._foundFake(slot, by);
   }
 
-  _foundFake(slot) {
+  _foundFake(slot, by) {
     const w = this.walls.get(slot);
     if (!w || w.state !== 'fake') return false;
     this.walls.set(slot, { state: 'missing', img: null });
+    if (by) { const g = this.gstat.get(by) || { catches: 0, fakes: 0 }; g.fakes++; this.gstat.set(by, g); }
     this._broadcast({ t: 'wall', slot, state: 'missing', img: null, by: null });
     this._broadcast({ t: 'found', slot });
     this.h.onWall?.(slot, 'missing', null, null);
@@ -489,7 +538,7 @@ export class Net {
     this.h.onClean?.(id, 'ai');
     return false;
   }
-  aiFoundFake(slot) { return this.role === 'host' && !!this.round && this._foundFake(slot); }
+  aiFoundFake(slot) { return this.role === 'host' && !!this.round && this._foundFake(slot, null); }
   sendAi(x, z, yaw, moving) {
     if (this.role === 'host') this._broadcast({ t: 'ai', p: [round2(x), round2(z)], r: round2(yaw), m: moving ? 1 : 0 });
   }
@@ -530,6 +579,7 @@ export class Net {
     this.started = false;
     this.round = null;
     this.match = null;
+    clearTimeout(this.endTimer); this.ending = false;
     this.ready.clear();
     this._broadcast({ t: 'lobby' });
     this.h.onLobby?.();
@@ -580,6 +630,7 @@ export class Net {
   }
 
   leave() {
+    clearTimeout(this.endTimer);
     clearInterval(this.pingTimer);
     clearTimeout(this.joinTimer);
     const hadRoom = this.role !== null;

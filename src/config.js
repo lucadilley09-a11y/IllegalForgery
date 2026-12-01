@@ -22,6 +22,9 @@ export function cleanLook(l) {
   return { c: n(l.c, PLAYER_COLORS.length), h: n(l.h, HAT_NAMES.length), f: n(l.f, FACE_NAMES.length), s: n(l.s, SKIN_TONES.length) };
 }
 
+export const SCORE = { paint: 100, catch: 150, fake: 100 };
+export const RESULTS_MS = 9000;
+
 export const DEFAULT_SETTINGS = { guard: 'player', forgers: 3, guards: 1, minutes: 5, crowd: 8, ai: 'normal' };
 
 export function cleanSettings(s) {
