@@ -3,6 +3,7 @@
 // joined) and the boarding gate (the host takes everyone to the mountain).
 import * as THREE from 'three';
 import { toonMat } from './toon.js';
+import { buildScoutmaster, animateScoutmaster, buildPlush } from './avatar.js';
 import { mulberry32 } from './rng.js';
 
 const mat = (c, o = {}) => toonMat({ color: c, ...o });
@@ -64,7 +65,7 @@ export class Lobby {
     const dep = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 2.4), basic(0xffffff, { map: (() => { const [c, g] = canvas(420, 240); g.fillStyle = '#1d4fc4'; g.fillRect(0, 0, 420, 240); g.fillStyle = '#cfe0ff'; g.font = "400 26px 'Darumadrop One', sans-serif"; g.fillText('DEPARTURES', 16, 36); const r = mulberry32(4); for (let i = 0; i < 6; i++) { g.fillStyle = i === 0 ? '#ffd84a' : '#9fc0ff'; g.fillRect(16, 56 + i * 28, 120 + r() * 160, 12); g.fillRect(330, 56 + i * 28, 70, 12); } return tex(c); })() })); dep.position.set(-17.7, 3.4, -6); dep.rotation.y = Math.PI / 2; s.add(dep);
     // conveyor walkway (decor)
     const belt = box(2, 0.25, 9, mat(0x2b2f36)); belt.position.set(5.5, 0.12, 4); s.add(belt); const rail = box(0.12, 1, 9, mat(0x8a8f99)); for (const dx of [-1.05, 1.05]) { const r2 = rail.clone(); r2.position.set(5.5 + dx, 0.6, 4); s.add(r2); } this._solid(5.5, 4, 2.4, 9);
-    this._kiosk(); this._gate();
+    this._kiosk(); this._gate(); this._characters();
   }
   _kiosk() {
     const s = this.scene, g = new THREE.Group(); g.position.set(0, 0, -2);
@@ -94,6 +95,10 @@ export class Lobby {
     const desk = box(2.8, 1.1, 0.9, mat(0xefe9d9)); desk.position.set(-3.2, 0.55, 3); g.add(desk); const dtop = box(3, 0.1, 1.1, mat(0x2f62a6)); dtop.position.set(-3.2, 1.15, 3); g.add(dtop);
     s.add(g); this.gate = g; this._solid(7.3, -10.5, 2.9, 1.1);
   }
+  _characters() {
+    this.meyers = buildScoutmaster(); this.meyers.position.set(13.4, 0, -9.6); this.meyers.rotation.y = -0.5; this.meyers.scale.setScalar(0.9); this.scene.add(this.meyers); this._solid(13.4, -9.6, 1, 1);
+    this.plush = buildPlush(); this.plush.position.set(-8.4, 0.62, 11.7); this.plush.rotation.y = Math.PI + 0.3; this.plush.scale.setScalar(0.8); this.scene.add(this.plush);
+  }
   // The kiosk screen: gate title, who is here, the code to share.
   redraw() {
     const c = this.screen, g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height); g.fillStyle = '#f7f2e6'; g.fillRect(0, 0, c.width, c.height);
@@ -122,6 +127,7 @@ export class Lobby {
     P.pos.x = nx; P.pos.z = nz; P.pos.y = 0;
     if (P.flags.moving) { P.stepDist += Math.hypot(P.vel.x, P.vel.z) * dt; if (P.stepDist > (P.flags.sprinting ? 2.6 : 1.9)) { P.stepDist = 0; this.g.audio.step('stone', P.flags.sprinting); } }
     this.door.material.color.setRGB(1, 0.93 + Math.sin(this.t * 2) * 0.03, 0.78);
+    animateScoutmaster(this.meyers, this.t); this.plush.userData.head.rotation.set(Math.sin(this.t * 0.8) * 0.06, Math.sin(this.t * 0.5) * 0.25, Math.sin(this.t * 0.6) * 0.05);
   }
   target() { // what the player is looking at, if close enough
     const P = this.player, look = new THREE.Vector3(-Math.sin(P.yaw) * Math.cos(P.pitch), Math.sin(P.pitch), -Math.cos(P.yaw) * Math.cos(P.pitch)), eye = new THREE.Vector3(P.pos.x, 1.6, P.pos.z), v = new THREE.Vector3();

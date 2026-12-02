@@ -59,8 +59,14 @@ Legend: **done and tested in the running game** / *built, not play-tested* / not
   cold ice-blue, heat orange, weight grey-brown); stamina bar pulses when nearly empty, reserve bar outline flashes when low;
   sticker-style accolade badges with bouncy hover, pressed-in buttons.
 
+## Restyle, step 3 of 6: scouts (done, our own design)
+- Faces change with state: strained (out of breath), drowsy, sick (green), screaming (falling), eyes closed (passed out); badge sash with a disc per
+  badge earned; squash and spring-back on landing; countdown over a passed-out teammate; two special characters (a skeletal scoutmaster and a plush
+  mascot) standing in the airport lobby. The supplied PEAK character model was NOT used.
+- Filter: aerial perspective (far things soften and fade to the stage's haze colour), lifted blacks.
+
 ## Restyle, steps still to do (see chat)
-- 3: scout faces by state, badge sash, squash/stretch, Meyers and Bing Bong;
+- (3 done above) 3: scout faces by state, badge sash, squash/stretch, Meyers and Bing Bong;
   4: Roots, Mesa, Gloom, Kiln, Citadel, urchins, spiders, arrow traps, rising fog + palettes (needs reference screenshots);
   5: frost / poison / drowsy / heat screen effects and flat-shape particles; 6: polish.
 

@@ -147,9 +147,11 @@ class Game {
     this.leaveMenu(); this.mode = 'run'; this.party?.setScene(this.scene); this.respawn(true); this.player.pos.x += (this.net?.idx || 0) * 1.4;
     this.world.resolveBody(this.player.pos, this.player.c); this._lock(); this.start();
   }
+  // How the scout's face looks right now, from how they are doing.
+  faceCode() { const P = this.player, a = this.survival.aff; return P.mode === 'down' ? 'out' : P.mode === 'air' && P.vel.y < -9 ? 'scream' : this.survival.exhausted ? 'strain' : a.poison > 8 ? 'sick' : a.drowsy > 12 ? 'drowsy' : ''; }
   netTick(dt, s) { // report where we are about twelve times a second, and move teammates
     if (!this.net) return; this._nt = (this._nt || 0) + dt;
-    if (this._nt > 1 / 12) { this._nt = 0; const h = this.inv.held(); this.net.send({ t: 's', x: +s.x.toFixed(2), y: +s.y.toFixed(2), z: +s.z.toFixed(2), yaw: +s.yaw.toFixed(2), mode: s.mode, held: h ? h.id : '' }); }
+    if (this._nt > 1 / 12) { this._nt = 0; const h = this.inv.held(); this.net.send({ t: 's', x: +s.x.toFixed(2), y: +s.y.toFixed(2), z: +s.z.toFixed(2), yaw: +s.yaw.toFixed(2), mode: s.mode, held: h ? h.id : '', f: this.faceCode(), bd: this.badges.have.size }); }
   }
   onNet(m) {
     if (m.t === 's') this.party?.state(m);
@@ -322,6 +324,7 @@ class Game {
     // player events -> sound and feedback
     for (const e of P.events) {
       const a = this.audio;
+      if (e.type === 'land' || e.type === 'hardLanding') this.selfAv?.land(Math.min(1, 0.3 + e.fall * 0.07));   // squash your own body (third-person view)
       if (e.type === 'step') a.step(W.surfaceAt(P.pos.x, P.pos.z), e.sprint);
       else if (e.type === 'jump') a.jump(); else if (e.type === 'land') a.land(e.fall);
       else if (e.type === 'hardLanding') { a.hard(e.fall); this.hud.flash('vigRed', 0.9, 700); this.shake = Math.min(1, 0.4 + e.fall * 0.05); this.stats.falls++; this.badges.award('fall'); this.hud.toast('Ouch: injury'); }
@@ -351,7 +354,8 @@ class Game {
     if (!this.thirdPerson) { if (av) av.root.visible = false; return; }
     const a = this.selfAv ||= (() => { const n = new Avatar(this.net?.idx || 0, 'You'); n.label.visible = false; this.scene.add(n.root); return n; })();
     a.root.visible = true; if (a.root.parent !== this.scene) this.scene.add(a.root);
-    if (P.mode === 'tumble' || P.mode === 'down') { if (!a.ragdoll) { a.root.position.copy(P.pos); a.root.rotation.y = P.yaw; a.startRagdoll(P.vel); } a.ragdollStep(dt, this.world, P.pos); return; }
+    if (P.mode === 'tumble' || P.mode === 'down') { a.setFace(this.faceCode() || 'scream'); if (!a.ragdoll) { a.root.position.copy(P.pos); a.root.rotation.y = P.yaw; a.startRagdoll(P.vel); } a.ragdollStep(dt, this.world, P.pos); return; }
+    a.setFace(this.faceCode()); a.setBadges(this.badges.have.size);
     a.root.position.copy(P.pos); a.root.rotation.y = P.yaw; a.pose(dt, Math.hypot(P.vel.x, P.vel.z), P.mode === 'climb' || P.mode === 'rope' || P.mode === 'mantle' ? 'climb' : P.mode === 'air' ? 'air' : 'ground');
   }
   updateCamera(dt, inp) {

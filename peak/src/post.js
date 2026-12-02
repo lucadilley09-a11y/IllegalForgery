@@ -8,14 +8,18 @@ import * as THREE from 'three';
 const FRAG = `
 precision highp float;
 uniform sampler2D tColor; uniform sampler2D tDepth;
-uniform vec2 uPx; uniform float uNear; uniform float uFar; uniform float uThick; uniform float uTime; uniform float uLine; uniform float uCell; uniform float uBloom; uniform float uBloomR;
+uniform vec2 uPx; uniform float uNear; uniform float uFar; uniform float uThick; uniform float uTime; uniform float uLine; uniform float uCell; uniform float uBloom; uniform float uBloomR; uniform vec3 uFog;
 varying vec2 vUv;
 float lin(float d) { return uNear * uFar / (uFar - d * (uFar - uNear)); }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y); }
 void main() {
   vec3 c = texture2D(tColor, vUv).rgb;
-  float z0 = lin(texture2D(tDepth, vUv).x);
+  float dep = texture2D(tDepth, vUv).x; float z0 = lin(dep); float notSky = 1.0 - step(0.99995, dep);
+  // ---- aerial perspective: far things go soft and fade toward the stage's haze colour, like looking through damp air
+  float farK = smoothstep(45.0, 250.0, z0) * notSky;
+  if (farK > 0.01) { vec3 s = (texture2D(tColor, vUv + vec2(uPx.x * 3.0, 0.0)).rgb + texture2D(tColor, vUv - vec2(uPx.x * 3.0, 0.0)).rgb + texture2D(tColor, vUv + vec2(0.0, uPx.y * 3.0)).rgb + texture2D(tColor, vUv - vec2(0.0, uPx.y * 3.0)).rgb) * 0.25; c = mix(c, s, farK * 0.65); }
+  c = mix(c, uFog, farK * 0.20);
   // ---- outlines: silhouettes where depth jumps (a little thicker up close) ...
   float th = uThick * mix(2.2, 0.9, clamp(z0 / 80.0, 0.0, 1.0));
   vec2 o = uPx * th;
@@ -28,6 +32,7 @@ void main() {
   float crease = smoothstep(0.010, 0.032, abs(lap)) * (1.0 - smoothstep(22.0, 60.0, z0)) * 0.5;
   e = max(e, crease * 0.0);
   // ---- colour: ink-blue shadows, warm lights, richer colour, soft contrast
+  c = c * 0.95 + vec3(0.010, 0.020, 0.024);   // lifted blacks: the darkest tone is a teal-grey, not black
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   float sh = 1.0 - smoothstep(0.02, 0.32, l);
   c = mix(c, c * vec3(0.78, 0.96, 1.12) + vec3(0.0, 0.012, 0.028), sh * 0.8);
@@ -59,7 +64,7 @@ export class Post {
   constructor(renderer) {
     this.r = renderer; this.enabled = true; this.rt = null;
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { tColor: { value: null }, tDepth: { value: null }, uPx: { value: new THREE.Vector2() }, uNear: { value: 0.08 }, uFar: { value: 420 }, uThick: { value: 1 }, uTime: { value: 0 }, uLine: { value: 0.22 }, uCell: { value: 4.6 }, uBloom: { value: 1.0 }, uBloomR: { value: 7.0 } },
+      uniforms: { tColor: { value: null }, tDepth: { value: null }, uPx: { value: new THREE.Vector2() }, uNear: { value: 0.08 }, uFar: { value: 420 }, uThick: { value: 1 }, uTime: { value: 0 }, uLine: { value: 0.22 }, uCell: { value: 4.6 }, uBloom: { value: 1.0 }, uBloomR: { value: 7.0 }, uFog: { value: new THREE.Color(0.6, 0.7, 0.7) } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: FRAG, depthTest: false, depthWrite: false,
     });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat); this.quad.frustumCulled = false;
@@ -74,7 +79,7 @@ export class Post {
     this.mat.uniforms.uPx.value.set(1 / w, 1 / h); this.mat.uniforms.uThick.value = Math.max(0.8, h / 1080 * 1.35); this.mat.uniforms.uCell.value = Math.max(3.2, h / 1080 * 4.8); this.mat.uniforms.uBloomR.value = Math.max(4, h / 1080 * 8);
   }
   render(scene, overlay, camera, time = 0) {
-    const r = this.r; this.resize(); this.mat.uniforms.uNear.value = camera.near; this.mat.uniforms.uFar.value = camera.far; this.mat.uniforms.uTime.value = time;
+    const r = this.r; this.resize(); if (scene.fog) this.mat.uniforms.uFog.value.copy(scene.fog.color); this.mat.uniforms.uNear.value = camera.near; this.mat.uniforms.uFar.value = camera.far; this.mat.uniforms.uTime.value = time;
     r.setRenderTarget(this.rt); r.clear(); r.render(scene, camera);
     if (overlay) { r.clearDepth(); r.render(overlay, camera); }
     r.setRenderTarget(null); this.mat.uniforms.tColor.value = this.rt.texture; this.mat.uniforms.tDepth.value = this.rt.depthTexture;

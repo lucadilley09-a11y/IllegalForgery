@@ -41,10 +41,15 @@ export class Avatar {
       const eye = new THREE.Mesh(new THREE.SphereGeometry(0.095, 12, 10), mat(0xffffff)); eye.position.set(x, 0.05, -0.325); eye.scale.set(1, 1.1, 0.5);
       const pup = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), mat(0x1c2a3a)); pup.position.set(x * 0.9, 0.045, -0.352); pup.scale.set(1, 1.1, 0.5); pup.userData.pup = true;
       const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), mat(new THREE.Color(skin).multiplyScalar(0.8).getHex())); cheek.position.set(x * 1.45, -0.1, -0.3); cheek.scale.set(1, 0.7, 0.4);
-      this.head.add(ring, eye, pup, cheek);
+      this.head.add(ring, eye, pup, cheek); (this.eyeRefs ||= []).push({ ring, eye, pup, x });
     }
+    this.skull = skull; this.skinHex = skin;
     this.mouth = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.012, 5, 10, Math.PI), mat(0x1c2a3a)); this.mouth.position.set(0, -0.11, -0.335); this.mouth.rotation.z = Math.PI; this.head.add(this.mouth);
     const hat = new THREE.Mesh(new THREE.SphereGeometry(0.38, 14, 8, 0, 6.283, 0, 1.05), mat([0x6fae3a, 0xd9c8a0, 0xc43a4c, 0x5a7ad0][index % 4])); hat.position.y = 0.06; hat.scale.set(1.03, 1, 1.03); this.head.add(hat);
+    // the fixed badge sash: a cream band across the chest with a disc for each badge earned (up to six)
+    const sash = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.86, 0.05), mat(0xe8d9a8)); sash.position.set(0, 0.02, -0.255); sash.rotation.z = 0.62; sash.scale.set(1, 1, 1); this.body.add(sash);
+    this.discs = []; for (let k = 0; k < 6; k++) { const u = (k - 2.5) * 0.125, d = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.025, 12), mat(new THREE.Color().setHSL((k * 0.17 + 0.02) % 1, 0.75, 0.55).getHex())); d.rotation.x = Math.PI / 2; d.position.set(-Math.sin(0.62) * u, 0.02 + Math.cos(0.62) * u, -0.285); d.visible = false; this.body.add(d); this.discs.push(d); }
+    this.sq = 0; this.sqv = 0; this.face = '';
     this.arms = [limb(0.1, skin), limb(0.1, skin)]; this.legs = [limb(0.115, pants), limb(0.115, pants)];
     this.pack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.5, 0.2), mat(0xd9692e)); this.pack.position.set(0, 0.85, 0.27);
     this.root.add(this.body, this.head, this.pack, ...this.arms.map((a) => a.g), ...this.legs.map((l) => l.g));
@@ -56,11 +61,27 @@ export class Avatar {
     const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true, fog: false })); s.scale.set(1.3, 0.33, 1); s.renderOrder = 20; return s;
   }
 
+  // ---- expression -----------------------------------------------------------------------------------------------------
+  // state: '' (happy) | strain (out of breath) | drowsy | sick | out (passed out) | scream (falling)
+  setFace(state) {
+    if (state === this.face) return; this.face = state;
+    const E = { '': [1.1, 1.1, 0.045, 1, 1, Math.PI], strain: [0.5, 0.6, 0.03, 1.6, 0.45, Math.PI * 2], drowsy: [0.5, 0.55, -0.02, 0.8, 0.8, Math.PI], sick: [0.9, 0.95, 0.02, 1.5, 0.7, Math.PI * 2], out: [0.08, 0.1, 0.05, 0.9, 0.9, Math.PI * 2], scream: [1.4, 1.5, 0.05, 1.3, 2.0, Math.PI] }[state] || [1.1, 1.1, 0.045, 1, 1, Math.PI];
+    for (const r of this.eyeRefs) { r.eye.scale.set(1, E[0], 0.5); r.ring.scale.set(1, E[1], 0.5); r.pup.position.y = E[2]; r.pup.scale.set(1, state === 'scream' ? 0.7 : 1.1, 0.5); r.pup.visible = state !== 'out'; }
+    this.mouth.scale.set(E[3], E[4], 1); this.mouth.rotation.z = E[5]; this.skull.material.color.setHex(state === 'sick' ? 0x9bbf55 : this.skinHex);
+  }
+  setBadges(n) { for (let k = 0; k < this.discs.length; k++) this.discs[k].visible = k < n; }
+  land(strength) { this.sq = Math.max(this.sq, Math.min(1, strength)); this.sqv = 0; }    // squash on landing, then it springs back
+  _squash(dt) {
+    this.sqv += (-this.sq * 190 - this.sqv * 13) * dt; this.sq += this.sqv * dt;
+    this.root.scale.set(1 + this.sq * 0.35, 1 - this.sq * 0.55, 1 + this.sq * 0.35);
+  }
+  setLabel(text) { if (text === this._lt) return; this._lt = text; const cv = this.label.material.map.image, g = cv.getContext('2d'); g.clearRect(0, 0, 256, 64); g.font = "400 34px 'Darumadrop One', sans-serif"; g.textAlign = 'center'; g.lineWidth = 8; g.strokeStyle = '#18200f'; g.fillStyle = '#efe7cf'; g.strokeText(text, 128, 42); g.fillText(text, 128, 42); this.label.material.map.needsUpdate = true; }
+
   // ---- animation -----------------------------------------------------------------------------------------------------
   // mode: ground | air | climb | (tumble / down are handled by the ragdoll).
   pose(dt, speed, mode) {
     if (this.ragdoll) this.endRagdoll();
-    this.t += dt; this.gait += dt * (4 + speed * 1.5) * (speed > 0.3 ? 1 : 0);
+    this._squash(dt); this.t += dt; this.gait += dt * (4 + speed * 1.5) * (speed > 0.3 ? 1 : 0);
     const sh = [V(-0.34, 1.02, 0), V(0.34, 1.02, 0)], hip = [V(-0.15, 0.5, 0), V(0.15, 0.5, 0)], br = Math.sin(this.t * 1.8) * 0.01;
     this.body.position.set(0, 0.78 + br, 0); this.head.position.set(0, 1.4 + br * 1.5, 0); this.head.rotation.set(0, 0, 0); this.body.rotation.set(0, 0, 0); this.pack.position.set(0, 0.85, 0.27); this.pack.quaternion.identity(); this.label.position.set(0, 2.05, 0);
     for (let i = 0; i < 2; i++) {
@@ -78,7 +99,7 @@ export class Avatar {
   startRagdoll(vel) {
     this.root.updateMatrixWorld(true); const base = this.root.position.clone().add(V(0, 0.55, 0)), yaw = this.root.rotation.y, c = Math.cos(yaw), s = Math.sin(yaw);
     const pts = REST.map((o) => { const x = base.x + o.x * c + o.z * s, z = base.z - o.x * s + o.z * c, p = V(x, base.y + o.y, z); return { p, o: p.clone().addScaledVector(vel || _c.set(0, 0, 0), -1 / 60) }; });
-    this.ragdoll = { pts, rest: 0, t: 0 }; this.root.position.set(0, 0, 0); this.root.rotation.set(0, 0, 0);
+    this.ragdoll = { pts, rest: 0, t: 0 }; this.root.position.set(0, 0, 0); this.root.rotation.set(0, 0, 0); this.root.scale.set(1, 1, 1); this.sq = this.sqv = 0;
     this.torsoQ.setFromAxisAngle(Y, yaw); this.headQ.copy(this.torsoQ); this._lastUp = V(0, 1, 0);
   }
   endRagdoll() {
@@ -119,4 +140,37 @@ export class Avatar {
       this.arms[i].set(V(ch.x, ch.y, ch.z).addScaledVector(right, side * 0.3).addScaledVector(up, -0.1), el, ha); this.legs[i].set(V(pel.x, pel.y, pel.z).addScaledVector(right, side * 0.15), kn, ft); }
     this.label.position.copy(hd).add(_a.set(0, 0.75, 0));
   }
+}
+
+
+// Scoutmaster Marrow: tall, skeletal, long thin limbs, a skull face under a scout hat. Clearly not a normal scout's silhouette.
+export function buildScoutmaster() {
+  const g = new THREE.Group(), bone = mat(0xf1ebdc), dark = mat(0x1a1c22), legs = mat(0x6a6a52);
+  const part = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); g.add(o); return o; };
+  const skull = new THREE.Group(); skull.position.y = 2.55; g.add(skull);
+  const cr = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 12), bone); cr.scale.set(0.95, 1.05, 1); skull.add(cr);
+  for (const x of [-0.11, 0.11]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), dark); e.position.set(x, 0.02, -0.25); e.scale.set(1, 1.2, 0.6); skull.add(e); }
+  const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.13, 0.22), bone); jaw.position.set(0, -0.27, -0.12); skull.add(jaw);
+  for (let i = -2; i <= 2; i++) { const t = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.07, 0.03), dark); t.position.set(i * 0.06, -0.27, -0.235); skull.add(t); }
+  const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, 0.16, 14), mat(0x5a6a3a)); hat.position.y = 0.33; skull.add(hat); const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.03, 16), mat(0x5a6a3a)); brim.position.y = 0.26; skull.add(brim);
+  part(new THREE.CylinderGeometry(0.05, 0.05, 1.0, 8), bone, 0, 1.95, 0);                                   // spine
+  for (let i = 0; i < 5; i++) { const r = new THREE.Mesh(new THREE.TorusGeometry(0.24 - i * 0.015, 0.025, 6, 14, Math.PI), bone); r.position.set(0, 2.25 - i * 0.14, 0); r.rotation.set(0, Math.PI / 2 * 0, Math.PI); r.rotation.x = Math.PI / 2; g.add(r); }
+  part(new THREE.BoxGeometry(0.46, 0.12, 0.2), bone, 0, 1.4, 0);                                              // pelvis
+  const arm = (s) => { const a = new THREE.Group(); a.position.set(s * 0.3, 2.3, 0); const u = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.95, 7), bone); u.position.y = -0.47; const l = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.95, 7), bone); l.position.set(0.04 * s, -1.4, -0.1); l.rotation.x = -0.25; const h = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), bone); h.position.set(0.04 * s, -1.9, -0.22); a.add(u, l, h); g.add(a); return a; };
+  const leg = (s) => { const a = new THREE.Group(); a.position.set(s * 0.14, 1.4, 0); const u = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.7, 7), legs); u.position.y = -0.35; const l = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.045, 0.7, 7), legs); l.position.y = -1.05; const f = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.07, 0.3), dark); f.position.set(0, -1.42, -0.06); a.add(u, l, f); g.add(a); return a; };
+  g.userData = { skull, arms: [arm(-1), arm(1)], legs: [leg(-1), leg(1)] }; return g;
+}
+export function animateScoutmaster(g, t) { const u = g.userData; u.skull.rotation.set(Math.sin(t * 0.7) * 0.06, Math.sin(t * 0.4) * 0.5, Math.sin(t * 0.9) * 0.05); u.arms[0].rotation.z = 0.05 + Math.sin(t * 1.1) * 0.05; u.arms[1].rotation.z = -0.05 - Math.sin(t * 1.1 + 1) * 0.05; g.position.y = Math.sin(t * 1.4) * 0.015; }
+
+// Pip, the plush mascot: a round cream bear with button eyes, stitched smile and a red bow tie.
+export function buildPlush() {
+  const g = new THREE.Group(), fur = mat(0xf0e2c4), pink = mat(0xe9a9a0), dark = mat(0x2a2220);
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 12), fur); body.position.y = 0.42; body.scale.set(1, 1.05, 0.9); g.add(body);
+  const head = new THREE.Group(); head.position.y = 1.05; g.add(head); const hs = new THREE.Mesh(new THREE.SphereGeometry(0.34, 16, 12), fur); head.add(hs);
+  for (const x of [-0.24, 0.24]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), fur); e.position.set(x, 0.28, 0); const ei = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), pink); ei.position.set(x, 0.28, -0.07); head.add(e, ei); const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), dark); eye.position.set(x * 0.52, 0.06, -0.31); head.add(eye); }
+  const snout = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), mat(0xe3d0a8)); snout.position.set(0, -0.08, -0.27); snout.scale.set(1.1, 0.8, 0.8); head.add(snout); const nose = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), dark); nose.position.set(0, -0.03, -0.38); head.add(nose);
+  const smile = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.01, 5, 10, Math.PI), dark); smile.position.set(0, -0.12, -0.375); smile.rotation.z = Math.PI; head.add(smile);
+  for (const s of [-1, 1]) { const a = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), fur); a.position.set(s * 0.46, 0.5, -0.05); a.scale.set(0.8, 1.2, 0.8); const l = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), fur); l.position.set(s * 0.22, 0.1, -0.18); g.add(a, l); }
+  for (const s of [-1, 1]) { const w = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.18, 4), mat(0xc43a3a)); w.rotation.z = s * Math.PI / 2; w.position.set(s * 0.1, 0.78, -0.3); g.add(w); } const knot = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), mat(0xa02a2a)); knot.position.set(0, 0.78, -0.31); g.add(knot);
+  g.userData = { head }; return g;
 }
