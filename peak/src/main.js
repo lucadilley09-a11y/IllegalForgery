@@ -19,6 +19,7 @@ import { Net } from './net.js';
 import { Lobby } from './lobby.js';
 import { Party } from './party.js';
 import { Avatar } from './avatar.js';
+import { grainLevel } from './detail.js';
 
 const params = new URLSearchParams(location.search);
 const seedName = params.get('seed') || dailySeedName();
@@ -26,21 +27,33 @@ const DEBUG = params.has('debug');
 const $ = (id) => document.getElementById(id);
 const store = { get(k, d) { try { const v = localStorage.getItem('peak.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem('peak.' + k, JSON.stringify(v)); } catch { /* storage may be blocked */ } } };
 
-const QUALITY = [ // [pixel ratio cap, shadows, view distance scale, painted post pass]. Resolution is the LAST thing to give.
-  [1.25, true, 1, true],      // 0 full
-  [1.25, true, 0.85, true],   // 1 a little less far
-  [1.25, false, 0.85, true],  // 2 no shadows
-  [1.25, false, 0.7, true],   // 3 nearer horizon
-  [1.25, false, 0.7, false],  // 4 no painted pass
-  [1, false, 0.6, false],     // 5 only now: resolution
-  [0.8, false, 0.5, false],
+// [pixel ratio cap, shadows, view distance, post pass (2 full, 1 light, 0 none), detail distance scale (terrain, scouts), fine grain on the ground, metres within which trees and rocks get full detail]
+// The ladder gives up the expensive, least-noticed things first and resolution last. Level 4 is where a Chromebook (or any weak integrated GPU) starts.
+const QUALITY = [
+  [1.25, true, 1, 2, 1, 1, 100],       // 0 everything
+  [1.25, true, 0.85, 2, 0.85, 1, 85],  // 1 a little less far
+  [1.25, false, 0.85, 2, 0.75, 1, 75], // 2 no shadows
+  [1, false, 0.75, 1, 0.6, 0, 50],     // 3 light painted pass (no bloom, haze), simpler ground, native resolution
+  [1, false, 0.65, 1, 0.5, 0, 28],     // 4 Chromebook start: full-detail trees and rocks only close by
+  [1, false, 0.55, 0, 0.42, 0, 18],    // 5 no painted pass at all
+  [0.85, false, 0.5, 0, 0.38, 0, 12],
+  [0.7, false, 0.45, 0, 0.35, 0, 8],
 ];
 
 class Game {
   _applyQuality() {
-    const [pr, sh, view, painted] = QUALITY[this.qLevel], dpr = devicePixelRatio || 1; this.post.enabled = painted && !params.has('flat');
-    this.pixelRatio = Math.min(dpr, pr); this._resize();
-    this.world.setShadows(sh && this.settings.shadows); this.world.viewScale = view;
+    const [pr, sh, view, post, lod, grain, propNear] = QUALITY[this.qLevel], dpr = devicePixelRatio || 1; this.post.enabled = post > 0 && !params.has('flat'); this.post.setLite(post === 1);
+    this.pixelRatio = Math.min(dpr, pr); this._resize(); grainLevel.value = grain; this.world.lodScale = lod; this.world.propNear = propNear;
+    this.world.setShadows(sh && this.settings.shadows); this.world.viewScale = view; this.fps.skip = 2;     // ignore the next two timing windows: switching things on and off stalls for a moment
+  }
+  // Where the quality ladder starts: ?q=N to force, else what worked last time on this device, else a guess from the hardware (Chromebooks and small integrated GPUs start low).
+  _startLevel() {
+    if (params.has('q')) return clamp(+params.get('q') | 0, 0, QUALITY.length - 1);
+    const saved = store.get('q', null); if (typeof saved === 'number' && saved >= 0 && saved < QUALITY.length) return saved;
+    let weak = /CrOS/.test(navigator.userAgent) || (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4;
+    try { const gl = this.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'), name = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
+      if (/SwiftShader|llvmpipe/i.test(name)) weak = false; else if (/Intel.*(HD|UHD|Iris)|Mali|Adreno|PowerVR|Vivante|Mesa DRI Intel/i.test(name) && !/Arc|Iris Xe|Iris Plus/i.test(name)) weak = true; } catch { /* no debug info */ }
+    return weak ? 4 : 0;
   }
 
   async boot() {
@@ -65,8 +78,8 @@ class Game {
     this.player = new Player(this.world, this.survival, this.inv); this.hands = new Hands(this.handScene, this.world);
     this.player.world = this.world;
     this.useProgress = 0; this.useTarget = null; this.shake = 0; this.stats = { falls: 0, time: 0, deaths: 0, items: 0 };
-    this.qLevel = 0; this.running = false; this.paused = false; this.won = false; this.winT = 0; this.downT = 0; this.target = null; this.fps = { frames: 0, t: 0, ms: 16 };
-    this.respawn(true); this.world.update(0.001, this); this._bindUI(); this._settings();
+    this.qLevel = this._startLevel(); this.running = false; this.paused = false; this.won = false; this.winT = 0; this.downT = 0; this.target = null; this.fps = { frames: 0, t: 0, ms: 16 };
+    this.respawn(true); this.world.update(0.001, this); this._bindUI(); this._settings(); this._applyQuality();
     $('seedline').textContent = `Today's mountain: ${seedName}. Climb it. Rest at camps. Light the summit beacon.`;
     $('load').classList.remove('on'); this._resize(); addEventListener('resize', () => this._resize());
     this.last = performance.now(); this.camera.rotation.order = 'YXZ'; this.mode = 'run';
@@ -408,9 +421,12 @@ class Game {
     const f = this.fps; f.frames++; f.t += dt; if (f.t > 1.2) {
       f.ms = f.t / f.frames * 1000; f.frames = 0; f.t = 0;
       if (!params.has('scale') && this.running && !this.paused) {
-        f.slow = f.ms > 20.5 ? (f.slow || 0) + 1 : 0; f.fast = f.ms < 12.5 ? (f.fast || 0) + 1 : 0;
-        if (f.slow >= 2 && this.qLevel < QUALITY.length - 1) { this.qLevel++; f.slow = 0; this._applyQuality(); }
-        else if (f.fast >= 3 && this.qLevel > 0) { this.qLevel--; f.fast = 0; this._applyQuality(); }
+        if (f.skip > 0) f.skip--;
+        else {
+          f.slow = f.ms > 19 ? (f.slow || 0) + 1 : 0; f.fast = f.ms < 12.5 ? (f.fast || 0) + 1 : 0;
+          if (f.slow >= 2 && this.qLevel < QUALITY.length - 1) { this.qLevel++; f.slow = 0; this._applyQuality(); store.set('q', this.qLevel); }
+          else if (f.fast >= 4 && this.qLevel > 0) { this.qLevel--; f.fast = 0; this._applyQuality(); store.set('q', this.qLevel); }
+        }
       }
       if (this.hud.el.stats.style.display === 'block') { const i = r.info.render; this.hud.el.stats.textContent = `${(1000 / f.ms).toFixed(0)} fps  ${f.ms.toFixed(1)} ms\ncalls ${i.calls}  tris ${(i.triangles / 1000).toFixed(0)}k\nquality ${this.qLevel}  scale ${this.pixelRatio.toFixed(2)}  mode ${this.player.mode}\npos ${this.player.pos.x.toFixed(0)} ${this.player.pos.y.toFixed(0)} ${this.player.pos.z.toFixed(0)}`; }
     }

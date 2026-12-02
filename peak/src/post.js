@@ -8,7 +8,7 @@ import * as THREE from 'three';
 const FRAG = `
 precision highp float;
 uniform sampler2D tColor; uniform sampler2D tDepth;
-uniform vec2 uPx; uniform float uNear; uniform float uFar; uniform float uThick; uniform float uTime; uniform float uLine; uniform float uCell; uniform float uBloom; uniform float uBloomR; uniform vec3 uFog;
+uniform vec2 uPx; uniform float uNear; uniform float uFar; uniform float uThick; uniform float uTime; uniform float uLine; uniform float uCell; uniform float uBloom; uniform float uBloomR; uniform vec3 uFog; uniform float uLite;
 varying vec2 vUv;
 float lin(float d) { return uNear * uFar / (uFar - d * (uFar - uNear)); }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -18,7 +18,7 @@ void main() {
   float dep = texture2D(tDepth, vUv).x; float z0 = lin(dep); float notSky = 1.0 - step(0.99995, dep);
   // ---- aerial perspective: far things go soft and fade toward the stage's haze colour, like looking through damp air
   float farK = smoothstep(45.0, 250.0, z0) * notSky;
-  if (farK > 0.01) { vec3 s = (texture2D(tColor, vUv + vec2(uPx.x * 3.0, 0.0)).rgb + texture2D(tColor, vUv - vec2(uPx.x * 3.0, 0.0)).rgb + texture2D(tColor, vUv + vec2(0.0, uPx.y * 3.0)).rgb + texture2D(tColor, vUv - vec2(0.0, uPx.y * 3.0)).rgb) * 0.25; c = mix(c, s, farK * 0.65); }
+  if (farK > 0.01 && uLite < 0.5) { vec3 s = (texture2D(tColor, vUv + vec2(uPx.x * 3.0, 0.0)).rgb + texture2D(tColor, vUv - vec2(uPx.x * 3.0, 0.0)).rgb + texture2D(tColor, vUv + vec2(0.0, uPx.y * 3.0)).rgb + texture2D(tColor, vUv - vec2(0.0, uPx.y * 3.0)).rgb) * 0.25; c = mix(c, s, farK * 0.65); }
   c = mix(c, uFog, farK * 0.20);
   // ---- outlines: silhouettes where depth jumps (a little thicker up close) ...
   float th = uThick * mix(2.2, 0.9, clamp(z0 / 80.0, 0.0, 1.0));
@@ -41,6 +41,7 @@ void main() {
   c = (c - 0.18) * 1.06 + 0.18;
   // ---- painted: lightness falls into soft bands, like flat brush colour
   float bl = sqrt(max(l, 1e-4)); float band = floor(bl * 6.0 + 0.5) / 6.0; float k = (bl + (band - bl) * 0.2); c *= clamp(k * k / max(l, 1e-4), 0.82, 1.18);
+  if (uLite < 0.5) {
   // ---- halftone dots in the shadows (the dot-screen print look of the references)
   vec2 q = mat2(0.7071, -0.7071, 0.7071, 0.7071) * (gl_FragCoord.xy / uCell);
   float dd = length(fract(q) - 0.5), rad = sh * 0.62, ink = 1.0 - smoothstep(rad - 0.08, rad + 0.08, dd);
@@ -50,10 +51,11 @@ void main() {
   float st = vn(vec2(bp.x * 0.020, bp.y * 0.085)) * 0.6 + vn(vec2(bp.x * 0.07, bp.y * 0.30)) * 0.4;
   c *= 1.0 + (st - 0.5) * 0.06;
   c *= 1.0 + (hash(floor(gl_FragCoord.xy / 2.0)) - 0.5) * 0.03;
+  }
   vec2 u = vUv - 0.5; c *= 1.0 - 0.14 * pow(dot(u, u) * 2.0, 1.4);
   // ---- bloom ONLY on emissive things: flames, lava and glowing items are drawn brighter than white, everything else stays under it
   vec3 glow = vec3(0.0);
-  for (int i = 0; i < 8; i++) { float a = float(i) * 0.785398; vec2 d = vec2(cos(a), sin(a)); glow += max(texture2D(tColor, vUv + d * uPx * uBloomR).rgb - 1.6, 0.0) + max(texture2D(tColor, vUv + d * uPx * uBloomR * 2.6).rgb - 1.6, 0.0) * 0.6; }
+  if (uLite < 0.5) for (int i = 0; i < 8; i++) { float a = float(i) * 0.785398; vec2 d = vec2(cos(a), sin(a)); glow += max(texture2D(tColor, vUv + d * uPx * uBloomR).rgb - 1.6, 0.0) + max(texture2D(tColor, vUv + d * uPx * uBloomR * 2.6).rgb - 1.6, 0.0) * 0.6; }
   c += glow * 0.16 * uBloom;
   c = mix(c, vec3(0.16, 0.22, 0.21), e * uLine);
   gl_FragColor = vec4(max(c, 0.0), 1.0);
@@ -62,19 +64,20 @@ void main() {
 
 export class Post {
   constructor(renderer) {
-    this.r = renderer; this.enabled = true; this.rt = null;
+    this.r = renderer; this.enabled = true; this.rt = null; this.lite = false;
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { tColor: { value: null }, tDepth: { value: null }, uPx: { value: new THREE.Vector2() }, uNear: { value: 0.08 }, uFar: { value: 420 }, uThick: { value: 1 }, uTime: { value: 0 }, uLine: { value: 0.22 }, uCell: { value: 4.6 }, uBloom: { value: 1.0 }, uBloomR: { value: 7.0 }, uFog: { value: new THREE.Color(0.6, 0.7, 0.7) } },
+      uniforms: { tColor: { value: null }, tDepth: { value: null }, uPx: { value: new THREE.Vector2() }, uNear: { value: 0.08 }, uFar: { value: 420 }, uThick: { value: 1 }, uTime: { value: 0 }, uLine: { value: 0.22 }, uCell: { value: 4.6 }, uBloom: { value: 1.0 }, uBloomR: { value: 7.0 }, uLite: { value: 0 }, uFog: { value: new THREE.Color(0.6, 0.7, 0.7) } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: FRAG, depthTest: false, depthWrite: false,
     });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat); this.quad.frustumCulled = false;
     this.scene = new THREE.Scene(); this.scene.add(this.quad); this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   }
+  setLite(v) { this.lite = !!v; this.mat.uniforms.uLite.value = v ? 1 : 0; }
   resize() {
     const s = this.r.getDrawingBufferSize(new THREE.Vector2()), w = Math.max(2, s.x | 0), h = Math.max(2, s.y | 0);
-    if (this.rt && this.rt.width === w && this.rt.height === h) return;
+    if (this.rt && this.rt.width === w && this.rt.height === h && this.rtLite === this.lite) return; this.rtLite = this.lite;
     this.rt?.dispose(); this.rt?.depthTexture?.dispose();
-    const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: true, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    const rt = new THREE.WebGLRenderTarget(w, h, { type: this.lite ? THREE.UnsignedByteType : THREE.HalfFloatType, depthBuffer: true, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     rt.depthTexture = new THREE.DepthTexture(w, h); rt.depthTexture.type = THREE.UnsignedIntType; this.rt = rt;
     this.mat.uniforms.uPx.value.set(1 / w, 1 / h); this.mat.uniforms.uThick.value = Math.max(0.8, h / 1080 * 1.35); this.mat.uniforms.uCell.value = Math.max(3.2, h / 1080 * 4.8); this.mat.uniforms.uBloomR.value = Math.max(4, h / 1080 * 8);
   }

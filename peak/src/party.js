@@ -35,7 +35,7 @@ export class Party {
       if (a.ragdoll) { a.endRagdoll(); }
       a.root.position.lerp(a.target, k); let dy = a.tyaw - a.root.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); a.root.rotation.y += dy * k;
       let L = a.lod, vis = true;
-      if (cam) { const d = a.root.position.distanceTo(cam.position); if (d > 32) L = 2; else if (d > 14 && L === 0) L = 1; else if (d < 28 && L === 2) L = 1; if (d < 12) L = 0; a.setLOD(L);
+      if (cam) { const d = a.root.position.distanceTo(cam.position); const ls = Math.max(0.45, world?.lodScale || 1); if (d > 32 * ls) L = 2; else if (d > 14 * ls && L === 0) L = 1; else if (d < 28 * ls && L === 2) L = 1; if (d < 12 * ls) L = 0; a.setLOD(L);
         vis = d < 140 && _fr.intersectsSphere(_sp.set(_c.set(a.root.position.x, a.root.position.y + 1, a.root.position.z), 3)); a.root.visible = vis; }
       a._pdt = (a._pdt || 0) + dt; if (!vis) { a._pdt = Math.min(a._pdt, 0.05); continue; }      // off screen: no pose needed
       if (L === 2) { a._skip = !a._skip; if (a._skip) continue; }                                   // far away: pose every other frame

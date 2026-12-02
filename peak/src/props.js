@@ -140,7 +140,7 @@ export class Props {
     this.terrain = terrain; this.seed = seed;
     this.grid = new Map();      // spatial hash of colliders, 8 m cells
     this.hazards = [];          // thorn bushes (hurt on touch)
-    this.meshes = []; this.lodD = 100;
+    this.meshes = []; this.lodD = 100; this.lodS = 1;
     this.uniforms = { uTime: { value: 0 }, uWind: { value: 0.3 } };
     this.material = toonMat({ vertexColors: true });
     const grainCompile = addGrainHook(this.material);
@@ -241,8 +241,8 @@ export class Props {
     for (const m of this.meshes) {
       const u = m.userData, c = u.c, d = Math.hypot(c.x - cam.x, c.z - cam.z) - CHUNK * 0.7;
       if (u.far) { m.visible = d < far && !u.near.userData.nearOn; continue; }
-      if (u.small) { m.visible = d < Math.min(70, far); continue; }
-      u.nearOn = d < (u.nearOn ? this.lodD + 8 : this.lodD); m.visible = u.nearOn; m.castShadow = d < 75;
+      if (u.small) { m.visible = d < Math.min(70 * this.lodS, far); continue; }
+      u.nearOn = d < (u.nearOn ? this.lodD + 8 : this.lodD); m.visible = u.nearOn; m.castShadow = d < 75 * this.lodS;
     }
   }
   // counts for tests: visible chunk meshes near and far, and how many triangles they hold

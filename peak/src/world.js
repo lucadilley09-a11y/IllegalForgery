@@ -24,7 +24,7 @@ export class World {
   constructor(scene, seed) {
     this.scene = scene; this.seed = seed;
     this.terrain = new Terrain(seed); this.props = new Props(this.terrain, seed);
-    this.items = []; this.crates = []; this.idPrefix = 'g'; this._iid = 0; this.ropes = []; this.pitons = []; this.lava = []; this.camps = this.terrain.camps;
+    this.items = []; this.lodScale = 1; this.propNear = 100; this.crates = []; this.idPrefix = 'g'; this._iid = 0; this.ropes = []; this.pitons = []; this.lava = []; this.camps = this.terrain.camps;
     this.env = {}; this.time = 0; this.events = []; this.weather = { rain: 0, snow: 0, gust: 0, wind: 0.3, heat: 0 };
     this.checkpoint = null; this.shadowsOn = true; this.viewScale = 1;
   }
@@ -332,7 +332,7 @@ export class World {
     const w = this.weather, k = Math.min(1, dt * 0.6);
     w.rain += (rain - w.rain) * k; w.snow += (snow - w.snow) * k; w.heat += (heat - w.heat) * k; w.gust += (gust - w.gust) * k; w.wind = e.wind * (0.6 + 0.4 * Math.sin(this.time * 0.5)) + w.gust;
     this.props.update(this.time, 0.4 + w.wind * 1.2);
-    const far = this.scene.fog.far * 1.05 * this.viewScale; this.terrain.updateLOD(cam.position, far); this.props.updateLOD(cam.position, far);
+    const far = this.scene.fog.far * 1.05 * this.viewScale; const ls = this.lodScale; this.terrain.updateLOD(cam.position, far, 70 * ls, 150 * ls, 250 * ls); this.props.lodD = this.propNear; this.props.lodS = ls; this.props.updateLOD(cam.position, far);
     // light & fog follow the environment
     const wetDim = 1 - w.rain * 0.18 - w.snow * 0.25;
     this.scene.fog.color.setRGB(...e.fogF).convertSRGBToLinear(); this.scene.fog.near = e.fogNear * (1 - w.snow * 0.5 - w.rain * 0.2); this.scene.fog.far = e.fogFar * (1 - w.snow * 0.55 - w.rain * 0.3) * this.viewScale;

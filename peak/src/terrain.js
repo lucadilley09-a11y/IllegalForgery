@@ -226,7 +226,7 @@ export class Terrain {
       const cur = m.userData.lod; let lod = d < d1 ? 0 : d < d2 ? 1 : d < d3 ? 2 : 3;
       if (lod > cur && d < B[cur] + 8) lod = cur; else if (lod < cur && d > B[cur - 1] - 8) lod = cur;
       if (lod !== cur) { m.geometry.index = this.lodIdx[lod]; m.userData.lod = lod; }
-      m.castShadow = d < 140;
+      m.castShadow = d < d2;
     }
   }
   // counts for tests and the debug overlay: visible chunks per level
