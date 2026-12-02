@@ -6,6 +6,7 @@ import { toonMat } from './toon.js';
 import { buildItemModel, ITEMS, HOLD } from './items.js';
 import { clamp } from './rng.js';
 import { Hand } from './hand.js';
+import { Tube } from './tube.js';
 
 const mat = (c) => toonMat({ color: c });
 const Z = new THREE.Vector3(0, 0, 1);
@@ -16,11 +17,9 @@ const lerp = (a, b, t) => a + (b - a) * t, ease = (k) => k * k * (3 - 2 * k), ea
 class Arm {
   constructor(side, scene, skin, sleeve) {
     this.side = side; this.group = new THREE.Group();
-    const seg = (m, r = 0.1) => { const h = new THREE.Group(), s = new THREE.Mesh(new THREE.CapsuleGeometry(r, 1, 6, 14), m); s.rotation.x = Math.PI / 2; h.add(s); h.userData.s = s; return h; };
-    this.up = seg(mat(sleeve)); this.fore = seg(mat(sleeve), 0.083);
+    this.tube = new Tube(mat(sleeve), 22, 18, 4);                                  // the whole arm is one smooth tube
     this.h = new Hand(skin, side, false, null); this.hand = this.h.group; this.hand.scale.setScalar(1.15);
-    this.joint = new THREE.Mesh(new THREE.SphereGeometry(0.092, 10, 8), mat(sleeve));
-    this.group.add(this.up, this.fore, this.hand, this.joint); scene.add(this.group);
+        this.group.add(this.tube.mesh, this.hand); scene.add(this.group);
     this.pos = new THREE.Vector3(); this.anchor = null; this.from = new THREE.Vector3(); this.flight = 1; this.has = false; this.elbow = new THREE.Vector3(); this.tgt = new THREE.Vector3();
   }
   put(h, p, q) { const len = Math.max(0.02, p.distanceTo(q)); h.position.copy(p).lerp(q, 0.5); h.quaternion.setFromUnitVectors(Z, d.copy(q).sub(p).normalize()); h.userData.s.scale.set(1, len / 1.2, 1); }
@@ -30,7 +29,7 @@ class Arm {
     const x = (L1 * L1 - L2 * L2 + dist * dist) / (2 * dist), h = Math.sqrt(Math.max(0, L1 * L1 - x * x));
     b.copy(pole).addScaledVector(a, -pole.dot(a)); if (b.lengthSq() < 1e-4) b.set(0, -1, 0); b.normalize();
     c.copy(S).addScaledVector(a, x).addScaledVector(b, h); this.elbow.copy(c);
-    this.put(this.up, S, c); this.put(this.fore, c, e.copy(S).addScaledVector(a, dist)); this.joint.position.copy(c); this.hand.position.copy(S).addScaledVector(a, dist);
+    e.copy(S).addScaledVector(a, dist); this.tube.update(S, c, e, 0.106, 0.096, 0.078); this.hand.position.copy(e);
   }
 }
 

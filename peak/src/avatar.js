@@ -7,6 +7,7 @@ import { toonMat } from './toon.js';
 import { collideProps } from './props.js';
 import { buildItemModel, ITEMS, HOLD } from './items.js';
 import { Hand } from './hand.js';
+import { Tube } from './tube.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
@@ -71,8 +72,21 @@ function seg(r, color, endScale = 1.12, startJoint = false, shoe = false) {
   const sock = shoe ? new THREE.Mesh(new THREE.TorusGeometry(r * 1.0, 0.032, 8, 18), mat(0xf1ead6)) : null; if (sock) { sock.scale.set(1, 1, 1.5); sock.userData.d = 2; h.add(sock); }
   return { g, set(a, b) { if (start) start.position.copy(a); if (shoe) end.position.z = -r * 0.5; const len = Math.max(0.04, a.distanceTo(b)); h.position.copy(a).lerp(b, 0.5); h.quaternion.setFromUnitVectors(Z, _a.copy(b).sub(a).normalize()); s.scale.set(1, len / (1 + 2 * r), 1); end.position.copy(b); if (shoe) { end.position.z -= r * 0.5; sole.position.set(b.x, b.y - r * endScale * 0.62, b.z - r * 0.5); sock.position.z = len * 0.5 - 0.2; } } };
 }
-// A limb with a bend: upper and lower segment meeting at a joint (the elbow or knee).
-function limb(r, color, hand = 1.5, shoe = false, side = 0) { const up = seg(r, color, 1.0, true), lo = seg(r * 0.97, color, hand, false, shoe); let thumb = null; if (side) { thumb = new THREE.Mesh(new THREE.SphereGeometry(r * 0.62, 12, 8), mat(color)); lo.g.add(thumb); } const g = new THREE.Group(); g.add(up.g, lo.g); return { g, set(a, j, b) { up.set(a, j); lo.set(j, b); if (thumb) thumb.position.set(b.x - side * r * 1.25, b.y + r * 0.3, b.z - r * 0.9); } }; }
+// A limb: its own ONE smooth tube through the three joints (shoulder/elbow/wrist or hip/knee/ankle), tapering gradually and bending at the middle joint like a rig;
+// it is attached to the body at the shoulder or hip with a rounded end. Legs end in a brown shoe with a sole and a cream sock band.
+function limb(r, color, shoe = false) {
+  const g = new THREE.Group(), tube = new Tube(mat(color), 20, 16, 3); g.add(tube.mesh); let end = null, sole = null, sock = null; const hand = 1.25;
+  if (shoe) {
+    end = new THREE.Mesh(new THREE.SphereGeometry(r * hand, 20, 14), mat(0x7a4a2c)); end.scale.set(1, 0.8, 1.45); g.add(end);
+    sole = new THREE.Mesh(new THREE.SphereGeometry(r * hand, 14, 8), mat(0x2b2521)); sole.scale.set(1.06, 0.3, 1.5); g.add(sole);
+    sock = new THREE.Mesh(new THREE.TorusGeometry(r * 0.96, 0.032, 8, 18), mat(0xf1ead6)); sock.scale.set(1, 1, 1.5); sock.userData.d = 2; g.add(sock);
+  }
+  const dir = new THREE.Vector3();
+  return { g, lod(l) { if (l === this._l) return; this._l = l; l === 0 ? tube.setDetail(20, 16, 3) : l === 1 ? tube.setDetail(10, 10, 2) : tube.setDetail(5, 7, 1); }, set(a, j, b) {
+    tube.update(a, j, b, r, r * (shoe ? 0.97 : 0.92), r * (shoe ? 0.92 : 0.8));
+    if (shoe) { end.position.copy(b); end.position.z -= r * 0.5; sole.position.set(b.x, b.y - r * hand * 0.62, b.z - r * 0.5); dir.copy(b).sub(j).normalize(); sock.position.copy(j).lerp(b, 0.78); sock.quaternion.setFromUnitVectors(Z, dir); }
+  } };
+}
 
 // Emotes: name -> duration in seconds. Each is a pose layered over the idle stance (ground only, cancelled by moving).
 export const EMOTES = { wave: 2.4, cheer: 2.2, point: 2.3, dance: 5 };
@@ -117,7 +131,7 @@ export class Avatar {
     this.heldId = ''; this.heldGroup = new THREE.Group(); this.root.add(this.heldGroup); this.heldGroup.visible = false; this.wallFn = null; this.useP = 0;
     this.emote = ''; this.emT = 0; this._em = ''; this.groundFn = null; this.mb = [1, 1]; this.pupY = 0.045;
     this.J = { hand: [V(0, 0, 0), V(0, 0, 0)], foot: [V(0, 0, 0), V(0, 0, 0)], elbow: [V(0, 0, 0), V(0, 0, 0)], knee: [V(0, 0, 0), V(0, 0, 0)], sh: [V(0, 0, 0), V(0, 0, 0)], hip: [V(0, 0, 0), V(0, 0, 0)] };
-    this.arms = [limb(0.105, skin, 1.0, false, 0), limb(0.105, skin, 1.0, false, 0)]; this.hands = [new Hand(skin, -1, true), new Hand(skin, 1, true)]; for (const h of this.hands) h.group.scale.setScalar(1.05); this.legs = [limb(0.12, pants, 1.25, true), limb(0.12, pants, 1.25, true)];
+    this.arms = [limb(0.105, skin), limb(0.105, skin)]; this.hands = [new Hand(skin, -1, true), new Hand(skin, 1, true)]; for (const h of this.hands) h.group.scale.setScalar(1.05); this.legs = [limb(0.12, pants, true), limb(0.12, pants, true)];
     this.pack = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.5, 0.22, 5, 0.075), mat(0xd9692e)); this.pack.position.set(0, 0.85, 0.27);
     this.root.add(this.body, this.head, this.pack, ...this.arms.map((a) => a.g), ...this.hands.map((h) => h.group), ...this.legs.map((l) => l.g));
     this.label = this._label(name); this.label.position.y = 2.05; this.root.add(this.label);
@@ -201,7 +215,7 @@ export class Avatar {
   setLOD(l) {
     if (l === this.lod) return; this.lod = l;
     for (const m of this._lodM) { m.o.geometry = m.lo[l]; if (m.d) m.o.visible = m.d === 3 ? l < 2 : l < m.d; }
-    for (const h of this.hands) h.setLOD(l);
+    for (const h of this.hands) h.setLOD(l); for (const l2 of this.arms) l2.lod(l); for (const l2 of this.legs) l2.lod(l);
   }
   setBadges(n) { for (let k = 0; k < this.discs.length; k++) this.discs[k].visible = k < n; }
   land(strength) { this.sq = Math.max(this.sq, Math.min(1, strength)); this.sqv = 0; }    // squash on landing, then it springs back
