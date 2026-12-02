@@ -1,0 +1,10 @@
+import {fileURLToPath as __f} from 'node:url';
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import puppeteer from 'puppeteer-core';
+const DOCS=__f(new globalThis.URL('../docs',import.meta.url)); const MIME={'.html':'text/html','.js':'text/javascript','.css':'text/css','.woff2':'font/woff2'};
+const web=http.createServer((q,r)=>{let p=decodeURIComponent(q.url.split('?')[0]); if(p.endsWith('/'))p+='index.html'; const f=path.join(DOCS,p); if(!fs.existsSync(f)){r.writeHead(404);r.end();return;} r.writeHead(200,{'Content-Type':MIME[path.extname(f)]||'application/octet-stream'}); fs.createReadStream(f).pipe(r);}).listen(8083,'127.0.0.1');
+const b=await puppeteer.launch({executablePath:process.env.CHROME_PATH||'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const errs=[]; const pg=await b.newPage(); pg.on('pageerror',e=>errs.push(e.message));
+await pg.goto('http://127.0.0.1:8083/artforger/?aa=0&scale=0.5',{waitUntil:'load'}); await new Promise(r=>setTimeout(r,1000));
+const url=await pg.evaluate(()=>window.__af.sheet(1,48,8));
+fs.writeFileSync('out/sheet.png',Buffer.from(url.split(',')[1],'base64'));
+console.log('errors:',errs.join('\n')||'none'); await b.close(); web.close(); process.exit(0);

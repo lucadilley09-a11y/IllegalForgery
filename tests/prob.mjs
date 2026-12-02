@@ -1,0 +1,14 @@
+import {fileURLToPath as __f} from 'node:url';
+import puppeteer from 'puppeteer-core';import http from 'http';import fs from 'fs';import path from 'path';
+import { PeerServer } from 'peer';PeerServer({ port: 9007, path: '/', host: '0.0.0.0' });
+const DOCS=__f(new globalThis.URL('../docs',import.meta.url));const MIME={'.html':'text/html','.js':'text/javascript','.css':'text/css','.woff2':'font/woff2'};
+http.createServer((q,s)=>{let f=path.join(DOCS,q.url.split('?')[0]);if(f.endsWith('/'))f+='index.html';if(!fs.existsSync(f)){s.writeHead(404);s.end();return}s.writeHead(200,{'Content-Type':MIME[path.extname(f)]||'application/octet-stream'});fs.createReadStream(f).pipe(s)}).listen(8091,'127.0.0.1');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const b=await puppeteer.launch({executablePath:process.env.CHROME_PATH||'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const pg=await b.newPage();await pg.setViewport({width:800,height:600});pg.on('pageerror',e=>console.log('PAGEERR',e.message));pg.on('console',m=>console.log('C',m.text().slice(0,200)));
+await pg.goto('http://127.0.0.1:8091/artforger/?aa=0&scale=0.4&broker=127.0.0.1:9007',{waitUntil:'load'});await sleep(1500);
+await pg.click('#btn-host');await sleep(2500);await pg.click('#btn-lobby');await sleep(5000);
+await pg.evaluate(()=>window.__af.place(2,3,0.5));await sleep(1000);
+console.log(await pg.evaluate(()=>JSON.stringify(window.__af.me())));
+console.log(await pg.evaluate(()=>document.querySelector('#checks')?.textContent));
+process.exit(0);

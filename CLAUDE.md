@@ -1,0 +1,62 @@
+# Project guide for Claude Code
+
+This repo holds browser games by one student who is **not a programmer** and works on a **school Chromebook** (Intel UHD 600, 1366x768), and also a PC with an RTX 3060 Ti. Explain things in plain words, and never assume they can run commands for you.
+
+## Games and layout
+
+- `index.html` + `hub.js`: a very simple game hub at the site root (links to each game).
+- `artforger/index.html` + `src/`: **Art Forger**, finished (v1.0.1). Multiplayer museum-heist party game. Do not change it unless asked.
+- `peak/` (`index.html`, `main.js`, `scout.js`): **PEAK AI**, in progress. A first-person co-op climbing game modelled on the real game PEAK (Aggro Crab and Landfall). Goal: as close to PEAK as we can get in look, feel and animation, with our own art and code (never copy its assets).
+- `docs/` is the **built site** that GitHub Pages serves. Never edit it by hand. After any change run `npm run build` and commit the result, or the live site will not update.
+- `tests/` holds browser tests (see below). `PATCHNOTES.md` and `src/news.js` hold the Art Forger changelog.
+
+## Stack
+
+Vite static build, three.js (flat or soft Lambert shading, no shadows), PeerJS peer-to-peer networking (`src/core/room-net.js`, `src/net.js`), no backend. Merge static geometry into few draw calls (`mergeScene` in `src/core/render.js`).
+
+## Hard requirements
+
+- **60 fps minimum on the Chromebook.** Budget about 200 draw calls and 40k triangles on screen. Check draw calls and triangles after visual changes.
+- Must run from GitHub Pages with relative paths (`base: './'` in `vite.config.js`). No server code.
+- No bugs shipped: run the tests before every push.
+
+## Quality rules for any UI or 3D model (the user insists on these)
+
+Every choice intentional; avoid defaults. Restraint over decoration. One visual direction. Imperfect on purpose (variation, wear). Hierarchy first. Finished, no placeholders.
+- UI: at most two typefaces (we use Nunito), a real type scale, a spacing scale of multiples of 4 or 8, one accent colour used sparingly, tinted neutrals (no pure black or white), full states on every control (hover, pressed, focus, disabled), subtle short motion, specific natural copy, no purple gradients, glassmorphism, neon, emoji icons or generic card grids.
+- 3D: purposeful shapes (not bare primitives), bevels or recesses so edges catch light, believable wear and colour variation, varied copies, real-world scale, a clear key light with a soft fill, no pure-black shadows.
+- Before delivering: would a professional believe a skilled person made it? Anything default or placeholder gets fixed. Look zoomed in and out.
+
+## How the user wants you to work
+
+1. **Do not build until told to.** When they give a new game idea or feature, first make or update a plan and roadmap and ask questions if needed. They have been upset when work started without a go-ahead.
+2. Work one phase at a time. Finish a phase, test it, push it, then wait.
+3. When you finish, always say: what changed, what was added, anything you did that they did not ask for, what is not done, and what is next.
+4. Be honest about what you could not test (the real Chromebook, real hands-on feel). Never claim it feels right.
+
+## Running and testing
+
+```
+npm install
+npm run dev          # local dev server
+npm run build        # writes docs/  (required before commit)
+cd tests && npm install && node run-all.mjs     # browser tests; needs Chrome (set CHROME_PATH if not /usr/bin/google-chrome)
+node run-all.mjs peakclimb                       # run one test
+```
+The tests serve `docs/` themselves, so build first. `guard` and `cans` are known to be flaky: rerun once before treating a failure as real. Tests that open pages use software rendering flags that are fine on any machine.
+
+Useful debug URL flags for Art Forger: `?safe=1`, `?scale=0.6`, `?lobbies=1`, `?stage=0`, `?decor=0`. PEAK AI exposes `window.__peak` (player, stamina) for tests.
+
+## PEAK AI status and plan
+
+Done (phase 1): gray baseplate, climbable stone wall, hold mouse or E to grab, stamina with fall injury (lost max shows as an orange hatched block), a yellow scout model with procedural idle, walk, climb and fall animations, first-person hands, PEAK-style stamina bar (top-left) and item slots (bottom-right, 1-4, slot 4 is the backpack).
+Known weak points: the user says it still does not feel like PEAK. First-person arms look like long poles; hands have no fingers; climbing numbers (speed, drain, fall damage) are first guesses; no sound.
+Decided with the user: first-person, 1-4 players, a run ends when all alive players reach the summit, keep the map very simple (baseplate and a wall) until the core systems are done, map-building tools come after, biomes last. Roadmap order: setup, climb, items (food, weight, healing, backpack), multiplayer with ropes and revive, core polish, map building, mountain and biomes. Full plan doc: https://claude.ai/artifact/DWGefMgwrJYp4dtVp6D88C
+Later backlog: Meccha Chameleon, Phasmophobia, plus several ideas in the user's notes.
+
+## Things that go wrong
+
+- Forgetting `npm run build`: the live site stays old.
+- Art Forger moved to `/artforger/`; the site root is the hub. Old root links to the game now show the hub.
+- Z-fighting: avoid coplanar faces. Offset layers by a few millimetres and vary sizes.
+- The git remote prints a "repository moved" notice on push; the push still works.
