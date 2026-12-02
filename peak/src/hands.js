@@ -8,6 +8,7 @@ import { clamp } from './rng.js';
 import { Hand } from './hand.js';
 import { Tube } from './tube.js';
 import { ArmRig, HandProxy, armRigReady } from './armrig.js';
+import { CustomBody } from './customchar.js';
 
 const mat = (c) => toonMat({ color: c });
 const Z = new THREE.Vector3(0, 0, 1);
@@ -49,6 +50,11 @@ export class Hands {
     const shoeMat = toonMat({ color: 0x7a4a2c }), sole = toonMat({ color: 0x2b2521 }), sock = toonMat({ color: 0xf1ead6 }), pants = toonMat({ color: 0x55657a });
     this.feet = [0, 1].map(() => { const g = new THREE.Group(); const sh = new THREE.Mesh(new THREE.SphereGeometry(0.15, 24, 16), shoeMat); sh.scale.set(1, 0.78, 1.5); sh.position.set(0, 0.1, -0.06); const so = new THREE.Mesh(new THREE.SphereGeometry(0.15, 20, 10), sole); so.scale.set(1.04, 0.3, 1.52); so.position.set(0, 0.035, -0.06);
       const sk = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.115, 0.14, 18), sock); sk.position.set(0, 0.24, 0.07); const lg = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.09, 0.5, 18), pants); lg.position.set(0, 0.57, 0.08); g.add(sh, so, sk, lg); g.visible = false; scene.add(g); return g; });
+  }
+  // Your own first-person arms from a custom model (the same upper arm, forearm and hand pieces the scouts use), or null for the default arms.
+  setCustomArms(spec) {
+    if (this.cb) { this.scene.remove(this.cb.root); this.cb = null; for (const a of this.arms) { if (a.tube) a.tube.mesh.visible = true; a.hand.visible = true; a.group.visible = a.group.visible; } }
+    if (spec && spec.ok) { this.cb = new CustomBody(spec); this.scene.add(this.cb.root); }
   }
   // The held item is swapped with a short lower-then-raise animation instead of popping in.
   _syncHeld(inst, dt) {
@@ -136,7 +142,7 @@ export class Hands {
       }
       const tr = clamp(1 - game.survival.stamina / 28, 0, 1) * (climbing || roping ? 1 : 0.3); // trembling hands when tired
       if (tr > 0) H.add(d.set(Math.sin(this.t * 37 + i * 2.1), Math.sin(this.t * 43 + i), Math.sin(this.t * 31 + i * 3)).multiplyScalar(0.007 * tr));
-      arm.solve(S, H, pole);   // the hand sits at the end of the arm (solve limits the reach), so it can never come away from the forearm
+      arm.solve(S, H, pole); if (this.cb) this.cb.setArm(i, S, arm.elbow, arm.hand.position);   // the hand sits at the end of the arm (solve limits the reach), so it can never come away from the forearm
       { const open = !climbing && !roping && P.mode === 'air' && !isHold; this.spr = this.spr || [0, 0]; this.spr[i] += ((open ? 1 : 0) - this.spr[i]) * Math.min(1, dt * 14); arm.h.setSpread(this.spr[i]); if (open) curl = 0.05; }
       arm.h.orient(fingerDir, palmDir); this[i ? 'curlR' : 'curlL'] += (curl - this[i ? 'curlR' : 'curlL']) * Math.min(1, dt * 16); arm.h.setCurl(this[i ? 'curlR' : 'curlL']); if (arm.rs) arm.rs.commit(arm.h);
       arm.tgt.copy(H);
@@ -165,6 +171,7 @@ export class Hands {
     }
     this.hemi.color.copy(W.hemi.color); this.hemi.groundColor.copy(W.hemi.groundColor); this.hemi.intensity = W.hemi.intensity * 0.95; this.key.color.copy(W.sun.color); this.key.intensity = W.sun.intensity * 0.8;
     for (const a of this.arms) a.group.visible = P.mode !== 'down' && !game.thirdPerson;
+    if (this.cb) { this.cb.root.visible = this.arms[0].group.visible; if (this.armRig) this.armRig.root.visible = false; for (const a of this.arms) { if (a.tube) a.tube.mesh.visible = false; a.hand.visible = false; } }
     if (game.thirdPerson) this.heldGroup.visible = false;
   }
   _reach(arm, target) { arm.from.copy(arm.has ? arm.hand.position : target); if (!arm.has) arm.from.copy(target).add(d.set(0, -0.5, 0)); arm.anchor = target.clone(); arm.flight = 0; arm.has = true; }

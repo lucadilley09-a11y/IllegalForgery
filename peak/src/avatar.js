@@ -9,6 +9,7 @@ import { buildItemModel, ITEMS, HOLD } from './items.js';
 import { Hand } from './hand.js';
 import { Tube } from './tube.js';
 import { ArmRig, HandProxy, armRigReady } from './armrig.js';
+import { CustomBody } from './customchar.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
@@ -221,6 +222,15 @@ export class Avatar {
     for (const m of this._lodM) { m.o.geometry = m.lo[l]; if (m.d) m.o.visible = m.d === 3 ? l < 2 : l < m.d; }
     for (const h of this.hands) h.setLOD(l); for (const l2 of this.arms) l2.lod(l); for (const l2 of this.legs) l2.lod(l);
   }
+  // Wear a custom model (a spec from customchar.js), or pass null to go back to the default scout. The default body is hidden; the model's pieces follow the scout's own joints.
+  setCustom(spec) {
+    if (this.cb) { this.root.remove(this.cb.root); this.cb = null; }
+    const defaults = [this.body, this.head, this.pack, ...this.arms.map((a) => a.g), ...this.hands.map((h) => h.group), ...this.legs.map((l) => l.g)]; if (this.armRig) defaults.push(this.armRig.root);
+    for (const d of defaults) d.visible = !spec; if (!spec) return;
+    this.cb = new CustomBody(spec); this.root.add(this.cb.root);
+    const wrap = (list, fn) => list.forEach((l, i) => { if (!l._o) l._o = l.set; l.set = (a, b, c) => { l._o(a, b, c); this.cb && this.cb[fn](i, a, b, c); }; });
+    wrap(this.arms, 'setArm'); wrap(this.legs, 'setLeg'); this.cb.setBody(this.body, this.head);
+  }
   setBadges(n) { for (let k = 0; k < this.discs.length; k++) this.discs[k].visible = k < n; }
   land(strength) { this.sq = Math.max(this.sq, Math.min(1, strength)); this.sqv = 0; }    // squash on landing, then it springs back
   _squash(dt) {
@@ -372,6 +382,7 @@ export class Avatar {
       this._hand(i, dt, climbing && wall, climbing, air, vy, two);
     }
     if (climbing && wall) { this.body.rotation.z = clamp((J.hand[1].y - J.hand[0].y) * 0.25, -0.2, 0.2); S.climb += dt * Math.abs(S.cvu) * 2; }
+    if (this.cb) this.cb.setBody(this.body, this.head);
     // the held item: in the right hand (both hands for a rope, kit or pack), tipped to the mouth when eating or drinking
     const hg = this.heldGroup;
     if (hid && S.hw > 0.04 && !climbing) {
@@ -424,6 +435,7 @@ export class Avatar {
     const right = _c.set(1, 0, 0).applyQuaternion(this.torsoQ);
     for (let i = 0; i < 2; i++) { const side = i ? 1 : -1, el = pts[i ? P.elR : P.elL].p, ha = pts[i ? P.haR : P.haL].p, kn = pts[i ? P.knR : P.knL].p, ft = pts[i ? P.ftR : P.ftL].p;
       this.arms[i].set(V(ch.x, ch.y, ch.z).addScaledVector(right, side * 0.2).addScaledVector(up, -0.02), el, ha); { const hh = this.hands[i]; hh.setCurl(0.3); hh.group.position.copy(ha); hh.orient(ha.clone().sub(el).normalize(), right.clone().multiplyScalar(-side)); if (this.arms[i].commit) this.arms[i].commit(hh); } this.legs[i].set(V(pel.x, pel.y, pel.z).addScaledVector(right, side * 0.15), kn, ft); }
+    if (this.cb) this.cb.setBody(this.body, this.head);
     this.label.position.copy(hd).add(_a.set(0, 0.75, 0));
   }
 }

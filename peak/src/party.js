@@ -4,13 +4,15 @@ import { Avatar } from './avatar.js';
 const _c = new THREE.Vector3(), _pm = new THREE.Matrix4(), _fr = new THREE.Frustum(), _sp = new THREE.Sphere();
 
 export class Party {
-  constructor() { this.av = new Map(); this.scene = null; }
+  constructor() { this.av = new Map(); this.scene = null; this.custom = new Map(); }
+  // A teammate's custom model (a spec), or null for the default scout.
+  setCustom(idx, spec) { if (spec) this.custom.set(idx, spec); else this.custom.delete(idx); this.av.get(idx)?.setCustom(spec); }
   setScene(scene) { this.scene = scene; for (const a of this.av.values()) { a.root.parent?.remove(a.root); scene.add(a.root); } }
   // Match the avatars to the roster: add new players, remove the ones who left.
   sync(roster, myIdx) {
     const ids = new Set(roster.filter((p) => p.idx !== myIdx).map((p) => p.idx));
     for (const [i, a] of this.av) if (!ids.has(i)) { a.root.parent?.remove(a.root); this.av.delete(i); }
-    for (const p of roster) if (p.idx !== myIdx && !this.av.has(p.idx)) { const a = new Avatar(p.idx, p.name); a.target = new THREE.Vector3(); a.tyaw = 0; a.mode = 'ground'; a.speed = 0; a.label.visible = true; a.fresh = true; a.root.visible = false; this.av.set(p.idx, a); this.scene?.add(a.root); }
+    for (const p of roster) if (p.idx !== myIdx && !this.av.has(p.idx)) { const a = new Avatar(p.idx, p.name); a.target = new THREE.Vector3(); a.tyaw = 0; a.mode = 'ground'; a.speed = 0; a.label.visible = true; a.fresh = true; a.root.visible = false; this.av.set(p.idx, a); this.scene?.add(a.root); const cs = this.custom.get(p.idx); if (cs) a.setCustom(cs); }
   }
   state(m) { const a = this.av.get(m.from); if (!a) return; a.target.set(m.x, m.y, m.z); a.tyaw = m.yaw; a.mode = m.mode; a.held = m.held; a.em = m.em || ''; a.useP = m.u || 0; a.fc = m.f || ''; a.bd = m.bd || 0; if (a.fresh) { a.root.position.copy(a.target); a.root.rotation.y = a.tyaw; a.fresh = false; a.root.visible = true; } }
   // cam (optional): scouts far away or outside the view are not drawn or animated, and distant ones switch to a simpler model (level of detail)

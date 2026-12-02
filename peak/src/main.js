@@ -21,6 +21,7 @@ import { Party } from './party.js';
 import { Avatar } from './avatar.js';
 import { grainLevel } from './detail.js';
 import { loadArmRigs } from './armrig.js';
+import { parseModel, buildSpec, saveCustom, loadSavedCustom, toB64, fromB64, MAX_BYTES, MAX_SHARE } from './customchar.js';
 
 const params = new URLSearchParams(location.search);
 const seedName = params.get('seed') || dailySeedName();
@@ -58,7 +59,8 @@ class Game {
   }
 
   async boot() {
-    await loadArmRigs();      // the Blender-made rigged arms (the built-in arms are used if this fails)
+    // The Blender-made rigged arms (armrig.js) are switched off for now: the game's own smooth arms and mitten hands are used. Turn on with ?blenderarms=1 to try them.
+    if (params.has('blenderarms')) await loadArmRigs();
     const canvas = this.canvas = $('c');
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.pixelRatio = Math.min(devicePixelRatio || 1, 1.25); r.setPixelRatio(this.pixelRatio); r.autoClear = false;
@@ -81,7 +83,7 @@ class Game {
     this.player.world = this.world;
     this.useProgress = 0; this.useTarget = null; this.shake = 0; this.stats = { falls: 0, time: 0, deaths: 0, items: 0 };
     this.qLevel = this._startLevel(); this.running = false; this.paused = false; this.won = false; this.winT = 0; this.downT = 0; this.target = null; this.fps = { frames: 0, t: 0, ms: 16 };
-    this.respawn(true); this.world.update(0.001, this); this._bindUI(); this._settings(); this._applyQuality();
+    this.respawn(true); this.world.update(0.001, this); this._bindUI(); this._settings(); this._applyQuality(); this._initCustom();
     $('seedline').textContent = `Today's mountain: ${seedName}. Climb it. Rest at camps. Light the summit beacon.`;
     $('load').classList.remove('on'); this._resize(); addEventListener('resize', () => this._resize());
     this.last = performance.now(); this.camera.rotation.order = 'YXZ'; this.mode = 'run';
@@ -126,7 +128,7 @@ class Game {
     const name = this.playerName(); this.audio.init();
     if (kind === 'offline') { this.net = null; this.lobby.setRoom({ offline: true, code: '', isHost: true, members: [{ name, host: true }] }); this.hud.toast('Welcome to Gate 7'); return; }
     const net = this.net = new Net();
-    net.on('roster', (r) => { this.party.sync(r, net.idx); this.world.idPrefix = 'p' + net.idx + '_'; this.lobby.setRoom({ offline: false, code: net.code, isHost: net.isHost, members: r.map((p) => ({ name: p.name, host: p.idx === 0 })) }); })
+    net.on('roster', (r) => { this.party.sync(r, net.idx); if (this.cRec) setTimeout(() => this.shareCustom(), 700); this.world.idPrefix = 'p' + net.idx + '_'; this.lobby.setRoom({ offline: false, code: net.code, isHost: net.isHost, members: r.map((p) => ({ name: p.name, host: p.idx === 0 })) }); })
       .on('msg', (m) => this.onNet(m)).on('left', () => this.hud.toast('A player left'))
       .on('closed', () => { this.hud.toast('The host left the game'); try { sessionStorage.setItem('peak.msg', 'The host left the game'); } catch { /* storage blocked */ } setTimeout(() => { const u = new URL(location.href); u.searchParams.delete('join'); location.href = u.toString(); }, 1800); }).on('error', (e) => console.warn('net', e.type || e));
     try {
@@ -172,6 +174,7 @@ class Game {
     if (m.t === 's') this.party?.state(m);
     else if (m.t === 'start' && this.mode === 'lobby') { this.hud.toast('Boarding!'); this.beginRun(); }
     else if (m.t === 'ev') this.applyEv(m);
+    else if (m.t === 'cm') this.onCustomMsg(m);
   }
   // Something happened for a teammate: show it here too (never re-sent, so no echo).
   applyEv(m) {
@@ -203,6 +206,9 @@ class Game {
     $('joingo').addEventListener('click', () => { const c = $('joincode').value.trim().toUpperCase(); if (c.length !== 4) { $('joinmsg').textContent = 'Codes have 4 letters.'; return; } this.showJoin(false); this.enterLobby('join', c); });
     $('joincode').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') $('joingo').click(); });
     // Main menu: leave the game (any run in progress is lost, so the button asks twice) and start fresh at the signpost.
+    $('cchar').addEventListener('change', async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) await this.setCustomFile(f.name, new Uint8Array(await f.arrayBuffer()), 0); });
+    $('cturn').addEventListener('click', () => { if (this.cRec) this.setCustomFile(this.cRec.name, this.cRec.bytes, ((this.cRec.quarter || 0) + 1) % 4); });
+    $('creset').addEventListener('click', () => this.resetCustom());
     $('toMenu').addEventListener('click', () => { const b = $('toMenu'); if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Really leave? Click again'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Main menu'; }, 3000); return; } this.net?.close(); location.href = location.pathname; });
     $('toCamp').addEventListener('click', () => { if (this.mode === 'lobby') { this.net?.close(); location.reload(); return; } this.respawn(false); lock(); });
     $('again').addEventListener('click', () => location.reload());
@@ -368,6 +374,32 @@ class Game {
   }
 
   // Your own body, shown in the third-person view: posed like a teammate's, and it goes limp (ragdoll) when you tumble or pass out.
+  // ---- custom character models (see customchar.js) ----
+  async _initCustom() { try { const rec = await loadSavedCustom(); if (rec) await this.setCustomFile(rec.name, rec.bytes, rec.quarter || 0, true); } catch (e) { console.warn('saved custom model failed', e); } }
+  _cstat(t) { const el = $('cstat'); if (el) el.textContent = t; }
+  async setCustomFile(name, bytes, quarter, quiet) {
+    try {
+      if (bytes.length > MAX_BYTES) throw new Error('That file is too big (over 40 MB).');
+      this._cstat('Loading…'); const obj = await parseModel(name, bytes), spec = buildSpec(obj, quarter);
+      this.cRec = { name, bytes, quarter }; this.cSpec = spec; this._applyCustomSelf(); saveCustom(this.cRec);
+      this._cstat(spec.ok ? 'Custom: ' + name : 'Custom: ' + name + ' (one piece: arms and legs not found)'); if (!quiet) this.hud.toast(spec.ok ? 'Custom character on' : 'Custom character on (it moves as one piece)');
+      this.shareCustom();
+    } catch (e) { console.warn(e); this._cstat(/too big|No model|no meshes/i.test(String(e.message)) ? String(e.message).slice(0, 80) : 'Could not read that file as a model'); if (!quiet) this.hud.toast('Could not load that model'); }
+  }
+  _applyCustomSelf() { this.hands.setCustomArms(this.cSpec || null); this.ensureSelfAv().setCustom(this.cSpec || null); }
+  resetCustom() { this.cRec = null; this.cSpec = null; this._applyCustomSelf(); saveCustom(null); this._cstat('Default scout'); this.net?.send({ t: 'cm', reset: true }); }
+  // Send the model file to teammates in small pieces (up to 3.5 MB); the host passes them on.
+  shareCustom() {
+    const r = this.cRec; if (!this.net || !r) return; if (r.bytes.length > MAX_SHARE) { this.hud.toast('Model too big to share (3.5 MB max); only you see it'); return; }
+    const CH = 12288, n = Math.ceil(r.bytes.length / CH), id = (Math.random() * 1e9) | 0;
+    for (let i = 0; i < n; i++) setTimeout(() => this.net?.send({ t: 'cm', id, n, i, d: toB64(r.bytes.subarray(i * CH, (i + 1) * CH)), nm: r.name, q: r.quarter }), i * 25);
+  }
+  async onCustomMsg(m) {
+    if (m.reset) { this.party?.setCustom(m.from, null); return; }
+    this._cm ||= {}; let s = this._cm[m.from]; if (!s || s.id !== m.id) s = this._cm[m.from] = { id: m.id, n: m.n, p: [], nm: m.nm, q: m.q || 0 };
+    s.p[m.i] = m.d; if (s.p.filter(Boolean).length !== s.n) return; delete this._cm[m.from];
+    try { const spec = buildSpec(await parseModel(s.nm, fromB64(s.p.join(''))), s.q); this.party?.setCustom(m.from, spec); } catch (e) { console.warn('teammate model failed', e); }
+  }
   // Emotes (G wave, H cheer, J point, K dance): standing still on the ground; the camera steps back so you can see yourself, then returns.
   emoteTick(inp) {
     const P = this.player, a = this.selfAv;
