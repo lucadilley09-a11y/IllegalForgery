@@ -12,6 +12,7 @@ import { CustomBody } from './customchar.js';
 
 const mat = (c) => toonMat({ color: c });
 const Z = new THREE.Vector3(0, 0, 1);
+const REAR = 0.5;      // how far behind the hand a first-person arm reaches (metres): the arms float free, like the reference, with a rounded back end
 const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), d = new THREE.Vector3(), e = new THREE.Vector3();
 const _S = new THREE.Vector3(), _H = new THREE.Vector3(), _P = new THREE.Vector3(), _F = new THREE.Vector3(), _Pm = new THREE.Vector3(), _X = new THREE.Vector3(), _Y = new THREE.Vector3(), _Zv = new THREE.Vector3(), _m = new THREE.Matrix4();
 const lerp = (a, b, t) => a + (b - a) * t, ease = (k) => k * k * (3 - 2 * k), easeOutBack = (k) => 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2);
@@ -31,7 +32,7 @@ class Arm {
     const x = (L1 * L1 - L2 * L2 + dist * dist) / (2 * dist), h = Math.sqrt(Math.max(0, L1 * L1 - x * x));
     b.copy(pole).addScaledVector(a, -pole.dot(a)); if (b.lengthSq() < 1e-4) b.set(0, -1, 0); b.normalize();
     c.copy(S).addScaledVector(a, x).addScaledVector(b, h); this.elbow.copy(c);
-    e.copy(S).addScaledVector(a, dist); if (this.rs) this.rs.set(S, c, e); else this.tube.update(S, c, e, 0.112, 0.092, 0.07); this.hand.position.copy(e);
+    e.copy(S).addScaledVector(a, dist); if (this.rs) this.rs.set(S, c, e); else { const t = Math.min(1, Math.max(0, (REAR - L2) / L1)); a.copy(c).lerp(S, t); this.tube.update(a, c, e, 0.112, 0.092, 0.07); } this.hand.position.copy(e);       // the arm is a free-floating limb: it starts a little behind the elbow with a rounded end, not at a shoulder
   }
 }
 
@@ -57,7 +58,8 @@ export class Hands {
   setCustomArms(spec) {
     if (this.cb) { this.scene.remove(this.cb.root); this.cb = null; for (const a of this.arms) { if (a.tube) a.tube.mesh.visible = true; a.hand.visible = true; a.group.visible = a.group.visible; } }
     for (const a of this.arms) a.L1 = a.L2 = 0;
-    if (spec && spec.ok) { const r = spec.rig, k = 0.66 / (r.a1 + r.a2); this.cb = new CustomBody(spec, true, k); this.scene.add(this.cb.root); for (const a of this.arms) { a.L1 = r.a1 * k; a.L2 = r.a2 * k; } }       // your model's own arms, scaled evenly up to a first-person size
+    // the model at true proportions, scaled evenly by 1.5 so the hands read; the arms float free, so the hands go where the game wants them
+    if (spec && spec.ok) { this.cb = new CustomBody(spec, true, 1.5); this.scene.add(this.cb.root); }
   }
   // The held item is swapped with a short lower-then-raise animation instead of popping in.
   _syncHeld(inst, dt) {
@@ -150,6 +152,7 @@ export class Hands {
       arm.h.orient(fingerDir, palmDir); this[i ? 'curlR' : 'curlL'] += (curl - this[i ? 'curlR' : 'curlL']) * Math.min(1, dt * 16); arm.h.setCurl(this[i ? 'curlR' : 'curlL']); if (this.cb) { this.cb.orientHand(i, fingerDir, palmDir); this.cb.curlHand(i, this[i ? 'curlR' : 'curlL'], this.spr[i]); } if (arm.rs) arm.rs.commit(arm.h);
       arm.tgt.copy(H);
     }
+    if (this.cb) this.cb.flush();         // pose the model's skeleton from where the arms ended up
     // the item sits in the right hand (or between both hands) following the hand's own orientation, with a tilt so you can see it
     if (heldOn) {
       this.heldGroup.visible = true; const R = this.arms[1], L = this.arms[0], m = this.model, ho = hold;
