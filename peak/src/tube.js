@@ -20,8 +20,12 @@ export class Tube {
     for (let c = 1; c <= cap; c++) { const a = Math.PI / 2 * c / cap; this.ring.push({ t: 1, f: Math.cos(a), o: Math.sin(a) }); }
     const n = rings * radial; this.pos = new Float32Array(n * 3); this.nor = new Float32Array(n * 3);
     const idx = []; for (let r = 0; r < rings - 1; r++) for (let j = 0; j < radial; j++) { const a = r * radial + j, b = r * radial + (j + 1) % radial, c = (r + 1) * radial + j, d = (r + 1) * radial + (j + 1) % radial; idx.push(a, b, c, b, d, c); }
+    if (this.colorFn) this._paint();
     const g = this.geo; g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(this.nor, 3)); g.setIndex(idx); this.dirty = true;
   }
+  // Paint colours along the limb: fn(t) -> [r, g, b] for t from 0 (the shoulder/hip end) to 1 (the wrist/ankle end). Used for sleeves and shorts.
+  setColors(fn) { this.colorFn = fn; this._paint(); this.mesh.material.vertexColors = true; this.mesh.material.needsUpdate = true; }
+  _paint() { const col = new Float32Array(this.pos.length), nR = this.nR; for (let ri = 0; ri < this.ring.length; ri++) { const c = this.colorFn(this.ring[ri].t); for (let k = 0; k < nR; k++) { const o = (ri * nR + k) * 3; col[o] = c[0]; col[o + 1] = c[1]; col[o + 2] = c[2]; } } this.geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); }
   // a, j, b: the three joint positions (Vector3). r0, r1, r2: the radius at each.
   // The centre line is two straight bones (upper and lower) meeting at the middle joint with a small rounded corner, and the tube is a little fuller right at the joint
   // (the elbow or the knee), so the limb reads as an upper arm, an elbow and a forearm rather than one rubbery bent tube.

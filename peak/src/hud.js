@@ -44,7 +44,7 @@ export class Hud {
     const sv = g.survival, inv = g.inv, e = this.el, W = g.world;
     // stamina bar: the fill is what you have; afflictions stack from the right edge
     const st = sv.stamina; if (Math.abs((this.last.st ?? -9) - st) > 0.05) { e.fill.style.width = st + '%'; this.last.st = st; }
-    e.fill.classList.toggle('low', st < 20 || sv.exhausted);
+    e.fill.classList.toggle('low', st < 20 && !sv.exhausted); e.fill.classList.toggle('empty', sv.exhausted || st < 0.5);
     $('bar').classList.toggle('low', st < 15 && sv.usableMax > 0 && !sv.passedOut); $('extra').classList.toggle('low', sv.reserve > 0 && sv.reserve < 20);
     let right = 0;
     for (const k in AFFLICTIONS) {

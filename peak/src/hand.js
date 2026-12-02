@@ -32,6 +32,8 @@ export class Hand {
     for (let i = 0; i < 4; i++) this.fingers[i].base.rotation.x = -k * 1.4 * (0.9 + i * 0.04);
     this.thumb.rotation.set(-k * 0.45 + 0.05, -this.side * (0.7 - k * 0.3), this.side * 0.2);
   }
+  // fan the fingers apart (open hands in a jump or a fall) or bring them together
+  setSpread(v) { for (let i = 0; i < 4; i++) this.fingers[i].base.rotation.y = (i - 1.5) * (0.07 + 0.2 * v); }
   setLOD() {}
   // fingers along `finger`, palm facing `palm` (directions in the parent's space)
   orient(finger, palm) {

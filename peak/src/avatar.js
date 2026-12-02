@@ -39,7 +39,7 @@ function headGeometry(ws = 44, hs = 32) {
 }
 
 // The body surface (a capsule of radius .29, cylinder half-length .11) at a front-facing point x,y -> z, so bands, straps and badges can lie on it.
-function surfZ(x, y) { const dy = Math.max(0, Math.abs(y) - 0.11), R2 = 0.29 * 0.29 - dy * dy; return -Math.sqrt(Math.max(0, R2 - x * x)); }
+function surfZ(x, y) { const dy = Math.max(0, Math.abs(y) - 0.11), R2 = 0.25 * 0.25 - dy * dy; return -Math.sqrt(Math.max(0, R2 - x * x)); }
 // A band that hugs the front of the body (the sash and the pack straps): a grid of points on the surface, centred at cx,cy, tilted by ang, with its edges
 // sloping softly into the body so it is a smooth raised strip, not a flat box stuck on.
 function bodyBand(cx, cy, ang, halfLen, halfW, lift, color) {
@@ -74,8 +74,10 @@ function seg(r, color, endScale = 1.12, startJoint = false, shoe = false) {
 }
 // A limb: its own ONE smooth tube through the three joints (shoulder/elbow/wrist or hip/knee/ankle), tapering gradually and bending at the middle joint like a rig;
 // it is attached to the body at the shoulder or hip with a rounded end. Legs end in a brown shoe with a sole and a cream sock band.
-function limb(r, color, shoe = false) {
-  const g = new THREE.Group(), tube = new Tube(mat(color), 20, 16, 3); g.add(tube.mesh); let end = null, sole = null, sock = null; const hand = 1.25;
+function limb(r, top, bottom, cut, shoe = false) {
+  // `top` colour down to `cut` (a fraction of the limb: the sleeve or the shorts), `bottom` colour after it, with a short soft edge
+  const g = new THREE.Group(), tube = new Tube(toonMat({ color: 0xffffff }), 20, 16, 3); g.add(tube.mesh);
+  const ct = new THREE.Color(top), cb = new THREE.Color(bottom); tube.setColors((t) => { const k = Math.min(1, Math.max(0, (t - cut) / 0.03)); return [ct.r + (cb.r - ct.r) * k, ct.g + (cb.g - ct.g) * k, ct.b + (cb.b - ct.b) * k]; }); let end = null, sole = null, sock = null; const hand = 1.25;
   if (shoe) {
     end = new THREE.Mesh(new THREE.SphereGeometry(r * hand, 20, 14), mat(0x7a4a2c)); end.scale.set(1, 0.8, 1.45); g.add(end);
     sole = new THREE.Mesh(new THREE.SphereGeometry(r * hand, 14, 8), mat(0x2b2521)); sole.scale.set(1.06, 0.3, 1.5); g.add(sole);
@@ -104,7 +106,7 @@ export class Avatar {
   constructor(index = 0, name = 'Scout') {
     this.root = new THREE.Group(); this.index = index; this.t = Math.random() * 10; this.gait = 0; this.name = name;
     const skin = SKINS[index % 4], shirt = SHIRTS[index % 4], pants = new THREE.Color(shirt).multiplyScalar(0.7).getHex();
-    this.body = new THREE.Mesh(new THREE.CapsuleGeometry(0.29, 0.22, 9, 32), mat(shirt)); this.body.position.y = 0.74; this.body.scale.set(1, 1, 0.9);
+    this.body = new THREE.Mesh(new THREE.CapsuleGeometry(0.25, 0.22, 9, 32), mat(shirt)); this.body.position.y = 0.74; this.body.scale.set(1, 1, 0.86);       // slimmer than before, like the reference
     this.head = new THREE.Group(); this.head.position.y = 1.46; this.head.scale.setScalar(1.04);       // the reference's head is about 0.36 of the full height; ours was 20% too big
     const skull = new THREE.Mesh(headGeometry(), toonMat({ color: skin, vertexColors: true })); skull.scale.set(1.04, 1, 1); this.head.add(skull);
     for (const x of [-0.14, 0.14]) {
@@ -118,11 +120,11 @@ export class Avatar {
     this.mouth = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.012, 8, 24, Math.PI), mat(0x1c2a3a)); this.mouth.position.set(0, -0.11, -0.335); this.mouth.rotation.z = Math.PI; this.head.add(this.mouth);
     this.hat = this._hat(index); this.head.add(this.hat);
     // neckerchief (a knotted triangle scarf) and the pack straps over the shoulders
-    const NECK = [0xf2c230, 0xe53935, 0x2fa6a0, 0xf2efe4][index % 4], neck = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.05, 10, 30), mat(NECK)); neck.rotation.x = Math.PI / 2; neck.position.y = 0.33; neck.scale.set(1, 0.92, 1); this.body.add(neck);
-    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.085, 18, 12), mat(NECK)); knot.position.set(0, 0.215, -0.2); knot.scale.set(1.15, 1.45, 0.55); knot.rotation.x = 0.2; this.body.add(knot);
-    for (const sx of [-1, 1]) this.body.add(bodyBand(sx * 0.15, 0.1, sx * 0.07, 0.27, 0.03, 0.012, 0x3b2e24));
+    const NECK = [0xf2c230, 0xe53935, 0x2fa6a0, 0xf2efe4][index % 4], neck = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.045, 10, 30), mat(NECK)); neck.rotation.x = Math.PI / 2; neck.position.y = 0.29; neck.scale.set(1, 0.92, 1); this.body.add(neck);
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.085, 18, 12), mat(NECK)); knot.position.set(0, 0.185, -0.17); knot.scale.set(1.15, 1.45, 0.55); knot.rotation.x = 0.2; this.body.add(knot);
+    for (const sx of [-1, 1]) this.body.add(bodyBand(sx * 0.12, 0.1, sx * 0.07, 0.27, 0.03, 0.012, 0x3b2e24));
     // the fixed badge sash: a cream band across the chest with a disc for each badge earned (up to six)
-    this.body.add(bodyBand(0, 0.05, -0.62, 0.34, 0.085, 0.016, 0xe8d9a8));
+    this.body.add(bodyBand(0, 0.05, -0.62, 0.27, 0.08, 0.016, 0xe8d9a8));
     this.discs = []; for (let k = 0; k < 6; k++) { const u = (k - 2.5) * 0.095, dx = -Math.sin(0.62) * u, dy = 0.05 + Math.cos(0.62) * u, d = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8), mat(new THREE.Color().setHSL((k * 0.17 + 0.02) % 1, 0.75, 0.55).getHex())); d.scale.set(1, 1, 0.34); d.position.set(dx, dy, surfZ(dx, dy) - 0.012); d.visible = false; this.body.add(d); this.discs.push(d); }
     this.sq = 0; this.sqv = 0; this.face = ''; this.eyeY = 1.1; this.ringY = 1.1;
     this.S = { spd: 0, prevSpeed: 0, acc: 0, yr: 0, prevYaw: 0, mode: 'ground', airT: 0, gait: Math.random() * 6, climb: 0, lookT: 1.5, blinkT: 2 + Math.random() * 3, blink: 0, jumpT: 0,
@@ -131,8 +133,8 @@ export class Avatar {
     this.heldId = ''; this.heldGroup = new THREE.Group(); this.root.add(this.heldGroup); this.heldGroup.visible = false; this.wallFn = null; this.useP = 0;
     this.emote = ''; this.emT = 0; this._em = ''; this.groundFn = null; this.mb = [1, 1]; this.pupY = 0.045;
     this.J = { hand: [V(0, 0, 0), V(0, 0, 0)], foot: [V(0, 0, 0), V(0, 0, 0)], elbow: [V(0, 0, 0), V(0, 0, 0)], knee: [V(0, 0, 0), V(0, 0, 0)], sh: [V(0, 0, 0), V(0, 0, 0)], hip: [V(0, 0, 0), V(0, 0, 0)] };
-    this.arms = [limb(0.105, skin), limb(0.105, skin)]; this.hands = [new Hand(skin, -1, true), new Hand(skin, 1, true)]; for (const h of this.hands) h.group.scale.setScalar(1.05); this.legs = [limb(0.12, pants, true), limb(0.12, pants, true)];
-    this.pack = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.5, 0.22, 5, 0.075), mat(0xd9692e)); this.pack.position.set(0, 0.85, 0.27);
+    this.arms = [limb(0.105, shirt, skin, 0.3), limb(0.105, shirt, skin, 0.3)]; this.hands = [new Hand(skin, -1, true), new Hand(skin, 1, true)]; for (const h of this.hands) h.group.scale.setScalar(1.05); this.legs = [limb(0.12, pants, skin, 0.5, true), limb(0.12, pants, skin, 0.5, true)];
+    this.pack = new THREE.Mesh(new RoundedBoxGeometry(0.36, 0.48, 0.2, 5, 0.07), mat(0xd9692e)); this.pack.position.set(0, 0.85, 0.25);
     this.root.add(this.body, this.head, this.pack, ...this.arms.map((a) => a.g), ...this.hands.map((h) => h.group), ...this.legs.map((l) => l.g));
     this.label = this._label(name); this.label.position.y = 2.05; this.root.add(this.label);
     this.ragdoll = null; this.torsoQ = new THREE.Quaternion(); this.headQ = new THREE.Quaternion();
@@ -163,11 +165,11 @@ export class Avatar {
   // state: '' (happy) | strain (out of breath) | drowsy | sick | out (passed out) | scream (falling)
   setFace(state) {
     if (state === this.face) return; this.face = state;
-    const E = { '': [1.1, 1.1, 0.045, 1, 1, Math.PI], strain: [0.5, 0.6, 0.03, 1.6, 0.45, Math.PI * 2], drowsy: [0.5, 0.55, -0.02, 0.8, 0.8, Math.PI], sick: [0.9, 0.95, 0.02, 1.5, 0.7, Math.PI * 2], out: [0.08, 0.1, 0.05, 0.9, 0.9, Math.PI * 2], scream: [1.4, 1.5, 0.05, 1.3, 2.0, Math.PI] }[state] || [1.1, 1.1, 0.045, 1, 1, Math.PI];
+    const E = { happy: [1.1, 1.1, 0.045, 1.55, 1.7, Math.PI], sad: [0.9, 1.0, 0.0, 1.0, 1.0, Math.PI * 2], surprised: [1.4, 1.5, 0.05, 0.9, 1.9, Math.PI], determined: [0.7, 0.8, 0.04, 1.2, 0.7, Math.PI], '': [1.1, 1.1, 0.045, 1, 1, Math.PI], strain: [0.5, 0.6, 0.03, 1.6, 0.45, Math.PI * 2], drowsy: [0.5, 0.55, -0.02, 0.8, 0.8, Math.PI], sick: [0.9, 0.95, 0.02, 1.5, 0.7, Math.PI * 2], out: [0.08, 0.1, 0.05, 0.9, 0.9, Math.PI * 2], scream: [1.4, 1.5, 0.05, 1.3, 2.0, Math.PI] }[state] || [1.1, 1.1, 0.045, 1, 1, Math.PI];
     this.eyeY = E[0]; this.ringY = E[1];
     for (const r of this.eyeRefs) { r.eye.scale.set(1, E[0], 0.2); r.ring.scale.set(0.97, E[1] * 0.96, 0.2); r.pup.position.y = E[2]; r.pup.scale.set(1, state === 'scream' ? 0.7 : 1.1, 0.3); r.pup.visible = state !== 'out'; }
     this.mouth.scale.set(E[3], E[4], 1); this.mouth.rotation.z = E[5]; this.mb = [E[3], E[4]]; this.pupY = E[2];
-    const BR = { '': [0.2, 0], strain: [0.15, 0.5], drowsy: [0.14, -0.25], sick: [0.17, -0.45], out: [0.18, 0], scream: [0.27, -0.3] }[state] || [0.2, 0];   // [height, tilt]: angry-strained, droopy, worried, raised
+    const BR = { happy: [0.23, 0.12], sad: [0.17, -0.4], surprised: [0.28, 0], determined: [0.17, 0.5], '': [0.2, 0], strain: [0.15, 0.5], drowsy: [0.14, -0.25], sick: [0.17, -0.45], out: [0.18, 0], scream: [0.27, -0.3] }[state] || [0.2, 0];   // [height, tilt]: angry-strained, droopy, worried, raised
     for (const b of this.brows) { b.position.y = BR[0]; b.rotation.z = b.userData.s * BR[1]; } this.skull.material.color.setHex(state === 'sick' ? 0x9bbf55 : this.skinHex);
   }
   // Start an emote (only while standing still on the ground). Returns whether it started.
@@ -200,9 +202,9 @@ export class Avatar {
       const eat = S.use > 0.3 && this.heldId && (ITEMS[this.heldId].kind === 'food' || ITEMS[this.heldId].kind === 'drink');
       finger.set(0, eat && i === 1 ? 0.7 : 0.1, -1).addScaledVector(fd, 0.4).normalize(); palm.set(-side, eat && i === 1 ? 0.6 : -0.15, 0);
       curl = two ? 0.62 : i === 1 ? 0.82 : 0.5;
-    } else if (air) { finger.copy(fd); palm.set(-side * 0.3, -1, 0.3); curl = vy < -3 ? 0.12 : 0.4; }
+    } else if (air) { finger.copy(fd); palm.set(-side * 0.3, -1, 0.3); curl = vy < -3 ? 0.05 : 0.3; }
     else { finger.copy(fd).add(_b.set(0, -0.15, -0.1)).normalize(); palm.set(-side, -0.25, 0.25); curl = 0.34 + Math.sin(this.t * 1.3 + i) * 0.03 + Math.min(1, S.spd / 6) * 0.2; }
-    S.curl ||= [0.3, 0.3]; S.curl[i] += (curl - S.curl[i]) * Math.min(1, dt * 14); h.setCurl(S.curl[i]); h.orient(finger, palm); h.group.position.copy(J.hand[i]);
+    S.curl ||= [0.3, 0.3]; S.spr ||= [0, 0]; S.spr[i] += (((air && !(S.hw > 0.3)) ? 1 : 0) - S.spr[i]) * Math.min(1, dt * 12); h.setSpread(S.spr[i]); S.curl[i] += (curl - S.curl[i]) * Math.min(1, dt * 14); h.setCurl(S.curl[i]); h.orient(finger, palm); h.group.position.copy(J.hand[i]);
   }
   _l2w(l, out) { const rp = this.root.position, y = this.root.rotation.y, c = Math.cos(y), s = Math.sin(y); return out.set(rp.x + l.x * c + l.z * s, rp.y + l.y, rp.z - l.x * s + l.z * c); }
   _w2l(w, out) { const rp = this.root.position, y = this.root.rotation.y, c = Math.cos(y), s = Math.sin(y), dx = w.x - rp.x, dz = w.z - rp.z; return out.set(dx * c - dz * s, w.y - rp.y, dx * s + dz * c); }
@@ -275,7 +277,7 @@ export class Avatar {
     bry += EM.ry; bz += EM.rz;
     this.body.rotation.set(S.lean.x, bry, bz, 'YXZ');
     this.body.position.set(bx, 0.74 + bob - crouch + breath + EM.hop + pel, 0);
-    this.body.scale.set(1 + breath * 1.5, 1 - breath * 1.5, 0.9);
+    this.body.scale.set(1 + breath * 1.5, 1 - breath * 1.5, 0.86);
     // ---- head: counter-rotates to stay level, lags behind with a spring, looks around when idle, blinks
     S.lookT -= dt; if (S.lookT < 0) { S.lookT = 1.6 + Math.random() * 3; const idle = moving < 0.3 && !air && !climbing; S.look.y = idle ? (Math.random() - 0.5) * 1.2 : 0; S.look.p = idle ? (Math.random() - 0.5) * 0.3 : 0; }
     sp(S.hy, S.look.y - bry * 0.9 + EM.hy + clamp(S.yr * 0.07, -0.35, 0.35), 50, 9); sp(S.hz, -bz * 0.9 + EM.hz, 90, 7); sp(S.hx, -S.lean.x * 0.7 + S.look.p + EM.hx + (climbing ? 0.45 : 0) + (air && vy > 0 ? -0.2 : 0), 85, 7);
@@ -290,7 +292,7 @@ export class Avatar {
     sp(S.ht, clamp(-S.acc * 0.012 - (air ? vy * 0.02 : 0) - S.hx.v * 0.02, -0.28, 0.28), 140, 7); sp(S.hs, clamp(S.hz.v * 0.04 - S.yr * 0.02, -0.4, 0.4), 140, 7); sp(S.hb, clamp(-S.py.v * 0.01 + (air ? Math.max(0, -vy) * 0.002 : 0), -0.03, 0.03), 200, 9);
     this.hat.rotation.set(S.ht.x, 0, S.hs.x); this.hat.position.y = 0.06 + S.hb.x; if (this.pom) { this.pom.position.x = Math.sin(this.t * 3 + 1) * 0.01 + S.hs.x * 0.2; this.pom.position.y = 0.46 + S.hb.x * 2; }
     S.blinkT -= dt; if (S.blinkT < 0) { S.blink = 1; S.blinkT = 2 + Math.random() * 3.5; } S.blink = Math.max(0, S.blink - dt / 0.16);
-    const bl = (this.face === '' || this.face === 'drowsy') ? 1 - Math.sin(S.blink * Math.PI) * 0.92 : 1; for (const r of this.eyeRefs) { r.eye.scale.y = this.eyeY * bl; r.ring.scale.y = this.ringY * Math.max(bl, 0.25); }
+    const bl = (this.face === '' || this.face === 'drowsy' || this.face === 'happy' || this.face === 'sad' || this.face === 'determined') ? 1 - Math.sin(S.blink * Math.PI) * 0.92 : 1; for (const r of this.eyeRefs) { r.eye.scale.y = this.eyeY * bl; r.ring.scale.y = this.ringY * Math.max(bl, 0.25); }
     // ---- backpack: swings and bounces on a spring
     sp(S.px, S.lean.x * 0.6 + bz * 0.5, 70, 6); sp(S.py, bob * 1.2 + (S.jumpT > 0 ? 0.04 : 0), 100, 5);
     this.pack.position.set(bx, 0.82 + S.py.x * 0.8 - crouch, 0.28 + Math.sin(S.px.x) * 0.08); this.pack.rotation.set(S.px.x * 0.8, bry * 0.5, bz * 0.6); this.label.position.set(0, 2.3, 0);

@@ -134,6 +134,7 @@ export class Hands {
       const tr = clamp(1 - game.survival.stamina / 28, 0, 1) * (climbing || roping ? 1 : 0.3); // trembling hands when tired
       if (tr > 0) H.add(d.set(Math.sin(this.t * 37 + i * 2.1), Math.sin(this.t * 43 + i), Math.sin(this.t * 31 + i * 3)).multiplyScalar(0.007 * tr));
       arm.solve(S, H, pole);   // the hand sits at the end of the arm (solve limits the reach), so it can never come away from the forearm
+      { const open = !climbing && !roping && P.mode === 'air' && !isHold; this.spr = this.spr || [0, 0]; this.spr[i] += ((open ? 1 : 0) - this.spr[i]) * Math.min(1, dt * 14); arm.h.setSpread(this.spr[i]); if (open) curl = 0.05; }
       arm.h.orient(fingerDir, palmDir); this[i ? 'curlR' : 'curlL'] += (curl - this[i ? 'curlR' : 'curlL']) * Math.min(1, dt * 16); arm.h.setCurl(this[i ? 'curlR' : 'curlL']);
       arm.tgt.copy(H);
     }

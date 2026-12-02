@@ -161,7 +161,7 @@ class Game {
     this.world.resolveBody(this.player.pos, this.player.c); this._lock(); this.start();
   }
   // How the scout's face looks right now, from how they are doing.
-  faceCode() { const P = this.player, a = this.survival.aff; return P.mode === 'down' ? 'out' : P.mode === 'air' && P.vel.y < -9 ? 'scream' : this.survival.exhausted ? 'strain' : a.poison > 8 ? 'sick' : a.drowsy > 12 ? 'drowsy' : ''; }
+  faceCode() { const P = this.player, a = this.survival.aff, em = this.selfAv?.emote; return P.mode === 'down' ? 'out' : P.mode === 'air' && P.vel.y < -9 ? 'scream' : P.mode === 'air' && P.vel.y < -4.5 ? 'surprised' : this.survival.exhausted ? 'strain' : a.poison > 8 ? 'sick' : a.drowsy > 12 ? 'drowsy' : a.injury > 50 ? 'sad' : (em === 'cheer' || em === 'dance' || em === 'wave') ? 'happy' : P.mode === 'climb' && this.survival.stamina < 45 ? 'determined' : ''; }
   netTick(dt, s) { // report where we are about twelve times a second, and move teammates
     if (!this.net) return; this._nt = (this._nt || 0) + dt;
     if (this._nt > 1 / 12) { this._nt = 0; const h = this.inv.held(); this.net.send({ t: 's', x: +s.x.toFixed(2), y: +s.y.toFixed(2), z: +s.z.toFixed(2), yaw: +s.yaw.toFixed(2), mode: s.mode, held: h ? h.id : '', f: this.faceCode(), bd: this.badges.have.size, em: this.selfAv?.emote || '', u: +this.useProgress.toFixed(2) }); }
