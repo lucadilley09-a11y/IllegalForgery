@@ -170,7 +170,8 @@ export class Avatar {
     const wall = mode === 'climb' && this._wallFrame(dt);
     if (wall) { const cw = S.cw, rp = this.root.position; if (S.cprev) { const dx = rp.x - S.cprev.x, dy = rp.y - S.cprev.y, dz = rp.z - S.cprev.z; S.cvu += ((dx * cw.u.x + dy * cw.u.y + dz * cw.u.z) / dt - S.cvu) * k8; S.cvr += ((dx * cw.r.x + dy * cw.r.y + dz * cw.r.z) / dt - S.cvr) * k8; } (S.cprev ||= V(0, 0, 0)).copy(rp); }
     else { S.cprev = null; S.cw.has[0] = S.cw.has[1] = S.cw.fhas[0] = S.cw.fhas[1] = false; S.cvu = S.cvr = 0; }
-    const hid = this.heldId, ho = hid ? (HOLD[hid] || HOLD._) : null, two = !!ho, kindNow = hid ? ITEMS[hid].kind : '';
+    const hid = this.heldId, ho = hid ? (HOLD[hid] || HOLD._) : this._ho || HOLD._, two = true, kindNow = hid ? ITEMS[hid].kind : '';
+    if (hid) this._ho = ho;
     S.hw += (((hid && mode !== 'climb') ? 1 : 0) - S.hw) * Math.min(1, dt * 9); S.kick = Math.max(0, S.kick - dt / 0.38); S.use += ((this.useP > 0 ? 1 : 0) - S.use) * Math.min(1, dt * 9);
     const moveK = Math.min(1.6, S.spd / 4.3), moving = Math.min(1, Math.max(0, (S.spd - 0.25) / 0.9)), run = Math.min(1, Math.max(0, (S.spd - 5) / 3));
     const climbing = mode === 'climb', air = mode === 'air';
