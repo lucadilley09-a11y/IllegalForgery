@@ -72,7 +72,11 @@ export class Player {
     const canSprint = inp.sprint && has && sv.canExert && !this.crouching;
     F.sprinting = canSprint;
     const speed = (this.crouching ? P.crouch : canSprint ? P.sprint : P.walk) * this._speedMod() * (this.recover > 0 ? 0.5 + 0.5 * (1 - this.recover / 0.5) : 1);
-    v2.multiplyScalar(speed);
+    // steeper ground slows you more and more, until at 70 degrees you slip: up to 72% of your speed is lost going uphill, about half of that across or downhill
+    const slopeDeg = Math.acos(Math.max(-1, Math.min(1, contact.gny))) * 57.2958, SL = P.slope, t = Math.max(0, Math.min(1, (slopeDeg - SL.from) / (SL.to - SL.from))), ts = t * t * (3 - 2 * t);
+    const up = v2.length() > 1e-4 ? -(v2.x * contact.gnx + v2.z * contact.gnz) / v2.length() / Math.max(1e-4, Math.hypot(contact.gnx, contact.gnz)) : 0;
+    const slopeMul = 1 - ts * (up > 0.25 ? SL.uphill : SL.level * SL.uphill); this.slopeMul = slopeMul;
+    v2.multiplyScalar(speed * slopeMul);
     // follow the slope so you walk up and down hills at a steady pace
     const gn = v1.set(contact.gnx, contact.gny, contact.gnz); v2.addScaledVector(gn, -v2.dot(gn));
     if (has) {

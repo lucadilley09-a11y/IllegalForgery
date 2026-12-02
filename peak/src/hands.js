@@ -12,7 +12,7 @@ import { CustomBody } from './customchar.js';
 
 const mat = (c) => toonMat({ color: c });
 const Z = new THREE.Vector3(0, 0, 1);
-const REAR = 0.5;      // how far behind the hand a first-person arm reaches (metres): the arms float free, like the reference, with a rounded back end
+const REAR = 0.4;      // how far behind the hand a first-person arm reaches (metres): the arms float free, like the reference, with a rounded back end
 const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), d = new THREE.Vector3(), e = new THREE.Vector3();
 const _S = new THREE.Vector3(), _H = new THREE.Vector3(), _P = new THREE.Vector3(), _F = new THREE.Vector3(), _Pm = new THREE.Vector3(), _X = new THREE.Vector3(), _Y = new THREE.Vector3(), _Zv = new THREE.Vector3(), _m = new THREE.Matrix4();
 const lerp = (a, b, t) => a + (b - a) * t, ease = (k) => k * k * (3 - 2 * k), easeOutBack = (k) => 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2);
@@ -21,7 +21,7 @@ class Arm {
   constructor(side, scene, skin, sleeve, rs) {
     this.side = side; this.group = new THREE.Group();
     this.rs = rs || null; if (!rs) { this.tube = new Tube(mat(sleeve), 22, 18, 4); this.tube.soft = true; }      // first-person arms: one smooth tapered tube with no visible elbow, like the reference                                  // the whole arm is one smooth tube
-    this.h = rs ? new HandProxy() : new Hand(skin, side, false, null); this.hand = this.h.group; if (!rs) this.hand.scale.setScalar(1.15);
+    this.h = rs ? new HandProxy() : new Hand(skin, side, false, null); this.hand = this.h.group; if (!rs) this.hand.scale.setScalar(0.98);
         if (this.tube) this.group.add(this.tube.mesh, this.hand); scene.add(this.group);
     this.pos = new THREE.Vector3(); this.anchor = null; this.from = new THREE.Vector3(); this.flight = 1; this.has = false; this.elbow = new THREE.Vector3(); this.tgt = new THREE.Vector3();
   }
@@ -32,7 +32,7 @@ class Arm {
     const x = (L1 * L1 - L2 * L2 + dist * dist) / (2 * dist), h = Math.sqrt(Math.max(0, L1 * L1 - x * x));
     b.copy(pole).addScaledVector(a, -pole.dot(a)); if (b.lengthSq() < 1e-4) b.set(0, -1, 0); b.normalize();
     c.copy(S).addScaledVector(a, x).addScaledVector(b, h); this.elbow.copy(c);
-    e.copy(S).addScaledVector(a, dist); if (this.rs) this.rs.set(S, c, e); else { const t = Math.min(1, Math.max(0, (REAR - L2) / L1)); a.copy(c).lerp(S, t); this.tube.update(a, c, e, 0.112, 0.092, 0.07); } this.hand.position.copy(e);       // the arm is a free-floating limb: it starts a little behind the elbow with a rounded end, not at a shoulder
+    e.copy(S).addScaledVector(a, dist); if (this.rs) this.rs.set(S, c, e); else { const t = Math.min(1, Math.max(0, (REAR - L2) / L1)); a.copy(c).lerp(S, t); this.tube.update(a, c, e, 0.092, 0.078, 0.06); } this.hand.position.copy(e);       // the arm is a free-floating limb: it starts a little behind the elbow with a rounded end, not at a shoulder
   }
 }
 
@@ -54,12 +54,12 @@ export class Hands {
   }
   // Your own first-person arms from a custom model (the same upper arm, forearm and hand pieces the scouts use), or null for the default arms.
   // your own arms take the colour other players see on your scout (your slot's colour), so first person and third person agree
-  setSkin(hex) { for (const a of this.arms) { if (a.h && a.h.mat) a.h.mat.color.setHex(hex); if (a.tube && a.tube.mesh.material.color) a.tube.mesh.material.color.setHex(hex); } }
+  setSkin(hex, custom = false) { if (!custom) this._skin0 = hex; for (const a of this.arms) { if (a.h && a.h.mat) a.h.mat.color.setHex(hex); if (a.tube && a.tube.mesh.material.color) a.tube.mesh.material.color.setHex(hex); } }
   setCustomArms(spec) {
     if (this.cb) { this.scene.remove(this.cb.root); this.cb = null; for (const a of this.arms) { if (a.tube) a.tube.mesh.visible = true; a.hand.visible = true; a.group.visible = a.group.visible; } }
     for (const a of this.arms) a.L1 = a.L2 = 0;
-    // the model at true proportions, scaled evenly by 1.5 so the hands read; the arms float free, so the hands go where the game wants them
-    if (spec && spec.ok) { this.cb = new CustomBody(spec, true, 1.5); this.scene.add(this.cb.root); }
+    // first person keeps the reference-style arms (thick smooth tubes ending in rounded paws, floating free); they are painted in the imported model's skin colour
+    this.setSkin(spec && spec.ok && spec.skinHex ? spec.skinHex : (this._skin0 ?? 0xe9682b), !!(spec && spec.ok));
   }
   // The held item is swapped with a short lower-then-raise animation instead of popping in.
   _syncHeld(inst, dt) {

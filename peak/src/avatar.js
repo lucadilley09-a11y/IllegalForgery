@@ -271,7 +271,7 @@ export class Avatar {
     const moveK = Math.min(1.6, S.spd / 4.3), moving = Math.min(1, Math.max(0, (S.spd - 0.25) / 0.9)), run = Math.min(1, Math.max(0, (S.spd - 5) / 3));
     const climbing = mode === 'climb', air = mode === 'air';
     // stride length and stance fraction grow with speed; the cycle runs at exactly the rate that keeps a planted foot still on the ground
-    S.stride = clamp(0.2 + 0.09 * S.spd, 0.25, 0.6) * this.T.legK; S.duty = clamp(0.7 - 0.07 * S.spd, 0.36, 0.65);
+    S.stride = clamp(0.17 + 0.065 * S.spd, 0.22, 0.52) * this.T.legK; S.duty = clamp(0.7 - 0.07 * S.spd, 0.36, 0.65);
     if (!climbing && !air) S.gait += dt * Math.min(26, Math.max(1.2, TAU * S.duty * S.spd / S.stride));
     // emote bookkeeping: cancelled when you move, jump or climb, and fades in and out smoothly
     if (this.emote && (climbing || air || S.spd > 1.2 || (this.emT += dt) > EMOTES[this.emote])) this.emote = '';
@@ -291,7 +291,7 @@ export class Avatar {
     const breath = Math.sin(this.t * 2.3) * 0.012 * (1 - moving), crouch = Math.max(0, this.sq) * 0.13 + (S.jumpT > 0 ? 0.05 : 0) * (air ? 0 : 1);
     const bob = air || climbing ? 0 : Math.cos(2 * g) * 0.016 * moveK * Math.max(0, 1 - run * 2.5);        // walking bobs a little; running does not move up and down at all, like the real game
     let bx = 0, bz = 0, by = 0, bry = 0;
-    if (!climbing && !air) { bry = sg * 0.15 * moveK; bz = sg * 0.045 * moveK - S.yr * 0.025; bx = sg * 0.025 * moveK + Math.sin(this.t * 0.7) * 0.012 * (1 - moving); }
+    if (!climbing && !air) { bry = sg * 0.09 * moveK; bz = sg * 0.03 * moveK - S.yr * 0.025; bx = sg * 0.025 * moveK + Math.sin(this.t * 0.7) * 0.012 * (1 - moving); }
     // pelvis follows the ground under the feet (sinks to reach a lower foot on a slope)
     S.pel += (Math.min(0, S.fy[0], S.fy[1]) * 0.75 - S.pel) * Math.min(1, dt * 14); const pel = air || climbing ? 0 : S.pel;
     bry += EM.ry; bz += EM.rz;
@@ -355,7 +355,7 @@ export class Avatar {
         hp.set(side * 0.8, 0.3, -0.2); kp.set(side * 0.3, 0.1, (1 - fall) * 1.0 - 0.5); S.fy[i] *= 0.9;
       } else {
         // planted gait: during stance the foot slides back at exactly the body's speed (no skating); then it swings forward on an eased arc
-        const L = S.stride * moving, lift = (0.11 + 0.07 * run) * moving * this.T.legK, swingA = (0.15 + 0.03 * run) * Math.min(1.4, moveK) * moving * this.T.armK, u = (((g + (i ? Math.PI : 0) - Math.PI / 2) / TAU) % 1 + 1) % 1, beta = S.duty;
+        const L = S.stride * moving, lift = (0.055 + 0.05 * run) * moving * this.T.legK, swingA = (0.15 + 0.03 * run) * Math.min(1.4, moveK) * moving * this.T.armK, u = (((g + (i ? Math.PI : 0) - Math.PI / 2) / TAU) % 1 + 1) % 1, beta = S.duty;
         let fwd = 0, up = 0; if (u < beta) fwd = L / 2 - L * (u / beta); else { const w = (u - beta) / (1 - beta), e = w * w * (3 - 2 * w); fwd = -L / 2 + L * e; up = Math.sin(Math.PI * w); }
         foot = V(side * 0.15, FOOT_Y + up * lift, -fwd);
         if (this.groundFn) {          // follow the ground: each foot is raised or lowered by how much the terrain under it differs from under the body

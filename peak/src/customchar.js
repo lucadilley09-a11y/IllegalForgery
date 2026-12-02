@@ -238,6 +238,11 @@ export function buildSpec(obj, quarter = 0) {
     for (const side of ['armL', 'armR']) { const A = arm[side]; if (!A || fpCap[side]) continue; const ring = []; for (let v = 0; v < n; v++) if (m.share[v] > 0.35 && m.share[v] < 0.65 && (pos.getX(v) > 0) === (side === 'armR') && Math.abs(pos.getX(v)) > shoulderX * 0.7) ring.push(v);
       if (ring.length >= 6) { let cx = 0, cy = 0, cz = 0; for (const v of ring) { cx += pos.getX(v); cy += pos.getY(v); cz += pos.getZ(v); } cx /= ring.length; cy /= ring.length; cz /= ring.length; let r = 0; for (const v of ring) r += Math.hypot(pos.getY(v) - cy, pos.getZ(v) - cz); r /= ring.length; const uv = m.geometry.attributes.uv; fpCap[side] = { c: [cx, cy, cz], r, uv: uv ? [uv.getX(ring[0]), uv.getY(ring[0])] : null, mat: m.material }; } }
   }
+  // the model's skin colour (the most common colour of the skin texture): first person shows reference-style arms in this colour
+  const skinHex = (() => { try { const sm0 = outMeshes.find((m) => m.skin), mt = sm0 && (Array.isArray(sm0.material) ? sm0.material[0] : sm0.material), img = mt && mt.map && mt.map.image; if (!img) return mt && mt.color ? mt.color.getHex() : 0x2fa6a0;
+    const c = document.createElement('canvas'); c.width = c.height = 32; const g2 = c.getContext('2d'); g2.drawImage(img, 0, 0, 32, 32); const d = g2.getImageData(0, 0, 32, 32).data, bins = new Map();
+    for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 200) continue; const k = ((d[i] >> 4) << 8) | ((d[i + 1] >> 4) << 4) | (d[i + 2] >> 4), e = bins.get(k) || [0, 0, 0, 0]; e[0]++; e[1] += d[i]; e[2] += d[i + 1]; e[3] += d[i + 2]; bins.set(k, e); }
+    let best = null; for (const e of bins.values()) if (!best || e[0] > best[0]) best = e; return best ? (Math.round(best[1] / best[0]) << 16) | (Math.round(best[2] / best[0]) << 8) | Math.round(best[3] / best[0]) : 0x2fa6a0; } catch { return 0x2fa6a0; } })();
   const ok = !!(arm.armL && arm.armR && leg.legL && leg.legR && outMeshes.length && outMeshes.some((m) => m.skin || true) && bones.length >= 14);
   if (!ok) { const whole = []; for (const { m, g } of baked) { const mesh = new THREE.Mesh(g, Array.isArray(m.material) ? m.material.map((x) => toonOf(x, m, textures)) : toonOf(m.material, m, textures)); mesh.frustumCulled = false; whole.push(mesh); } return { ok: false, pieces: { whole }, restLen: {}, H }; }
   const rig = { shoulderY: pivots.torso.y, neckY, hipY: crotch + 0.02 * H, shoulderX, hipX: Math.abs(((leg.legL?.hip.x ?? -0.05) - (leg.legR?.hip.x ?? 0.05)) / 2), a1: restLen['armL:up'] || 0.29, a2: restLen['armL:lo'] || 0.29, l1: restLen['legL:thigh'] || 0.25, l2: restLen['legL:shin'] || 0.25 };
@@ -249,7 +254,7 @@ export function buildSpec(obj, quarter = 0) {
   const bakeArr = {}; for (const k of Object.keys(bake)) bakeArr[k] = [bake[k].x, bake[k].y, bake[k].z, bake[k].w];
   const hands = {}; for (const side of Object.keys(handInfo)) hands[side] = { fin: handInfo[side].fin, palmSign: handInfo[side].palmSign, tz: handInfo[side].tz };
   const fingerCount = Object.values(hands).reduce((a, h) => a + h.fin.length, 0);
-  return { ok: true, profile, pieces: {}, meshes: outMeshes, bones, pivots: pivArr, bake: bakeArr, axis: axisArr, lt: ltInfo, hands, caps: fpCap, restLen, H, rig, info: { profile, crotch: +crotch.toFixed(2), neck: +neckY.toFixed(2), shoulderX: +shoulderX.toFixed(2), bones: bones.length, fingers: fingerCount, counts: { vertices: outMeshes.reduce((a, m) => a + m.geometry.attributes.position.count, 0) } } };
+  return { ok: true, profile, skinHex, pieces: {}, meshes: outMeshes, bones, pivots: pivArr, bake: bakeArr, axis: axisArr, lt: ltInfo, hands, caps: fpCap, restLen, H, rig, info: { profile, crotch: +crotch.toFixed(2), neck: +neckY.toFixed(2), shoulderX: +shoulderX.toFixed(2), bones: bones.length, fingers: fingerCount, counts: { vertices: outMeshes.reduce((a, m) => a + m.geometry.attributes.position.count, 0) } } };
 }
 
 // ---- an instance of a spec on one scout (or one pair of first-person arms) ------------------------------------------------------------

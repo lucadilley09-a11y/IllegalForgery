@@ -19,9 +19,21 @@ export function hashString(s) {
   return h >>> 0;
 }
 
-// Today's mountain: same for everyone on the same UTC day, unless a seed is typed into the address (?seed=...).
+// Today's mountain: the same for everyone, and it changes at 6:00 am US Central time every day (that one moment is the same wherever you play).
+// A seed typed into the address (?seed=...) overrides it.
+const RESET_ZONE = 'America/Chicago', RESET_HOUR = 6;
+const RESET_FMT = new Intl.DateTimeFormat('en-CA', { timeZone: RESET_ZONE, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
 export function dailySeedName(d = new Date()) {
-  return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
+  const o = {}; for (const p of RESET_FMT.formatToParts(d)) o[p.type] = p.value;
+  let y = +o.year, m = +o.month, day = +o.day;
+  if ((+o.hour % 24) < RESET_HOUR) { const t = new Date(Date.UTC(y, m - 1, day - 1)); y = t.getUTCFullYear(); m = t.getUTCMonth() + 1; day = t.getUTCDate(); }       // before 6 am it is still yesterday's mountain
+  return y + '-' + String(m).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+}
+// milliseconds until the next 6:00 am Central (found by halving the time until the date label changes)
+export function msToNextMountain(d = new Date()) {
+  const label = dailySeedName(d); let lo = d.getTime(), hi = lo + 26 * 3600e3;
+  while (hi - lo > 500) { const mid = (lo + hi) / 2; if (dailySeedName(new Date(mid)) === label) lo = mid; else hi = mid; }
+  return Math.max(0, hi - d.getTime());
 }
 
 export function makeNoise(seed) {

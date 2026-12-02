@@ -7,7 +7,8 @@ export const CFG = {
   player: {
     R: 0.35, offs: [0.35, 0.95, 1.45], eye: 1.58, eyeCrouch: 1.05,
     walk: 4.3, sprint: 7.4, crouch: 2.2, jump: 7.3, gravity: 24, accel: 40, airAccel: 7, friction: 12,
-    walkableNy: 0.42,          // steeper than this (about 65 degrees, read from the reference clip) and you slip
+    walkableNy: 0.342,         // steeper than this (70 degrees) and you slip; on the way up to it you slow down more and more (see slope below)
+    slope: { from: 20, to: 70, uphill: 0.72, level: 0.5 },   // degrees where the slowdown starts and ends, and how much speed is lost at the steepest (going up / across or down)
     reach: 1.0,                // how far from your chest a surface can be and still be grabbed
     hold: 0.52,                // distance your chest keeps from the wall while climbing
     climbUp: 1.55, climbSide: 1.35, climbDown: 1.9,

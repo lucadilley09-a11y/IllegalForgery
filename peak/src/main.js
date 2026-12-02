@@ -3,7 +3,7 @@ import '@fontsource-variable/nunito';
 import '@fontsource/darumadrop-one';
 import * as THREE from 'three';
 import { CFG } from './config.js';
-import { hashString, dailySeedName, clamp, lerp } from './rng.js';
+import { hashString, dailySeedName, msToNextMountain, clamp, lerp } from './rng.js';
 import { World } from './world.js';
 import { Survival } from './survival.js';
 import { Player } from './player.js';
@@ -112,7 +112,7 @@ class Game {
     this.menu.place({ yaw: this.menuCam.yaw }, this.menuCam.pos); this.menu.show(true);
     this.hands.arms.forEach((a) => { a.group.visible = false; }); this.hands.heldGroup.visible = false; this.camera.fov = 60; this.camera.updateProjectionMatrix();
     $('ver').textContent = 'v' + __VERSION__ + '  ·  ' + seedName; $('note').textContent = `Today's mountain is ready. Climb it, rest at camps, and light the summit beacon.`;
-    const tick = () => { const n = new Date(), next = Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate() + 1), s = Math.max(0, Math.floor((next - n) / 1000)); $('cd').textContent = `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m ${s % 60}s`; };
+    const tick = () => { const s = Math.floor(msToNextMountain() / 1000); $('cd').textContent = `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m ${s % 60}s`; if (s <= 0 && this.mode === 'menu' && !params.get('seed')) location.reload(); };       // a new mountain at 6 am: the menu reloads itself
     tick(); this._cd = setInterval(tick, 1000);
     try { const msg = sessionStorage.getItem('peak.msg'); if (msg) { sessionStorage.removeItem('peak.msg'); setTimeout(() => this.hud.toast(msg), 600); } } catch { /* storage blocked */ }
     if (params.get('join')) this.enterLobby('join', params.get('join').toUpperCase());
