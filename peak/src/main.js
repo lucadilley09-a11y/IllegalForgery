@@ -151,7 +151,7 @@ class Game {
   faceCode() { const P = this.player, a = this.survival.aff; return P.mode === 'down' ? 'out' : P.mode === 'air' && P.vel.y < -9 ? 'scream' : this.survival.exhausted ? 'strain' : a.poison > 8 ? 'sick' : a.drowsy > 12 ? 'drowsy' : ''; }
   netTick(dt, s) { // report where we are about twelve times a second, and move teammates
     if (!this.net) return; this._nt = (this._nt || 0) + dt;
-    if (this._nt > 1 / 12) { this._nt = 0; const h = this.inv.held(); this.net.send({ t: 's', x: +s.x.toFixed(2), y: +s.y.toFixed(2), z: +s.z.toFixed(2), yaw: +s.yaw.toFixed(2), mode: s.mode, held: h ? h.id : '', f: this.faceCode(), bd: this.badges.have.size }); }
+    if (this._nt > 1 / 12) { this._nt = 0; const h = this.inv.held(); this.net.send({ t: 's', x: +s.x.toFixed(2), y: +s.y.toFixed(2), z: +s.z.toFixed(2), yaw: +s.yaw.toFixed(2), mode: s.mode, held: h ? h.id : '', f: this.faceCode(), bd: this.badges.have.size, em: this.selfAv?.emote || '', u: +this.useProgress.toFixed(2) }); }
   }
   onNet(m) {
     if (m.t === 's') this.party?.state(m);
@@ -165,8 +165,8 @@ class Game {
     else if (m.k === 'pick') { const it = W.itemById(m.id); if (it) W.removeItemEntity(it); }
     else if (m.k === 'drop') W.dropItem(m.item, m.x, m.z, false, { x: m.vx, y: m.vy, z: m.vz }, m.y, m.id);
     else if (m.k === 'fire') { const c = W.camps[m.i]; if (c && !c.lit) { W.lightCamp(c); this.audio.ignite(); this.hud.toast('A teammate lit the fire'); } }
-    else if (m.k === 'rope') W.placeRope(m.x, m.y, m.z, m.len);
-    else if (m.k === 'piton') W.placePiton(m.x, m.y, m.z, new THREE.Vector3(m.nx, m.ny, m.nz));
+    else if (m.k === 'rope') { W.placeRope(m.x, m.y, m.z, m.len); this.party?.av.get(m.from)?.kick(); }
+    else if (m.k === 'piton') { this.party?.av.get(m.from)?.kick(); W.placePiton(m.x, m.y, m.z, new THREE.Vector3(m.nx, m.ny, m.nz)); }
     else if (m.k === 'win') { const c = W.camps.find((c) => c.beacon); if (c) { c.beacon.lit = true; c.beacon.flame.visible = true; } this.won = true; this.winT = 0; this.badges.award('summit'); }
     else if (m.k === 'revive' && m.to === this.net?.idx && P.mode === 'down') { P.wake(); const a = this.survival.aff; a.injury = Math.min(a.injury, 35); a.cold = a.hot = a.poison = 0; a.hunger = Math.min(a.hunger, 30); this.downT = 0; $('downscr').classList.remove('on'); this.hud.toast('A teammate revived you!'); this.audio.heal(); }
   }
@@ -290,6 +290,7 @@ class Game {
     const W = this.world, P = this.player, sv = this.survival, inp = this.input.frame(), F = P.flags;
     if (this.mode === 'menu') { this.menuTick(dt); return inp; }
     if (this.mode === 'lobby') { this.lobbyTick(dt, inp); return inp; }
+    if (this.mode === 'run') this.emoteTick(inp);
     if (inp.persp && this.mode === 'run') { this.thirdPerson = !this.thirdPerson; $('downscr').classList.toggle('thirdp', this.thirdPerson); this.hud.toast(this.thirdPerson ? 'Third-person view (F5 to go back)' : 'First-person view'); }
     if (inp.debug) { this.hud.el.stats.style.display = this.hud.el.stats.style.display === 'block' ? 'none' : 'block'; }
     if (this.paused || !this.running) { W.update(dt * 0.0, this); return inp; }
@@ -349,10 +350,20 @@ class Game {
   }
 
   // Your own body, shown in the third-person view: posed like a teammate's, and it goes limp (ragdoll) when you tumble or pass out.
+  // Emotes (G wave, H cheer, J point, K dance): standing still on the ground; the camera steps back so you can see yourself, then returns.
+  emoteTick(inp) {
+    const P = this.player, a = this.selfAv;
+    if (inp.emote && P.mode === 'ground' && !this.paused) { const av = a || this.ensureSelfAv(); av.S.mode = 'ground'; av.S.spd = Math.hypot(P.vel.x, P.vel.z); if (Math.hypot(P.vel.x, P.vel.z) < 1 && av.play(inp.emote)) { if (!this.thirdPerson) { this._emCam = true; this.setThird(true); } } }
+    if (a && a.emote && (inp.move.x || inp.move.z || P.mode !== 'ground')) a.stopEmote();
+    if (this._emCam && !(a && a.emote)) { this._emCam = false; this.setThird(false); }
+  }
+  setThird(v) { this.thirdPerson = v; $('downscr').classList.toggle('thirdp', v); }
+  ensureSelfAv() { return this.selfAv ||= (() => { const n = new Avatar(this.net?.idx || 0, 'You'); n.label.visible = false; this.scene.add(n.root); return n; })(); }
   selfAvatarTick(dt) {
     const P = this.player, av = this.selfAv;
     if (!this.thirdPerson) { if (av) av.root.visible = false; return; }
-    const a = this.selfAv ||= (() => { const n = new Avatar(this.net?.idx || 0, 'You'); n.label.visible = false; this.scene.add(n.root); return n; })();
+    const a = this.ensureSelfAv(); if (!a.groundFn) { a.groundFn = (x, z) => this.world.terrain.heightAt(x, z); a.wallFn = (x, y, z, d, o) => this.world.nearest(x, y, z, d, o); }
+    a.setHeld(this.inv.held()?.id || ''); a.useP = this.useProgress;
     a.root.visible = true; if (a.root.parent !== this.scene) this.scene.add(a.root);
     if (P.mode === 'tumble' || P.mode === 'down') { a.setFace(this.faceCode() || 'scream'); if (!a.ragdoll) { a.root.position.copy(P.pos); a.root.rotation.y = P.yaw; a.startRagdoll(P.vel); } a.ragdollStep(dt, this.world, P.pos); return; }
     a.setFace(this.faceCode()); a.setBadges(this.badges.have.size);

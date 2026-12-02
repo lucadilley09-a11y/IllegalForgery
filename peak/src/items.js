@@ -86,3 +86,14 @@ export class Inventory {
   swapSlots(a, b) { const t = this.slots[a]; this.slots[a] = this.slots[b]; this.slots[b] = t; }
   weight() { let w = this.backpack ? 1 : 0; for (const s of [...this.slots, ...this.pack]) if (s) w += ITEMS[s.id].weight * (s.id === 'warmstone' ? 1 : 1); return w; }
 }
+
+// How each item is held: always in BOTH hands, one palm on each side of it. w = half the item's width (so the hands sit just outside it), y = how far the
+// model's origin sits below the point between the hands (about its centre height), rx tips it toward you, ry turns it.
+export const HOLD = {
+  _: { w: 0.08, y: -0.1, rx: 0.3, ry: -0.3, scale: 0.9 },
+  trailberry: { w: 0.15, y: -0.1, rx: 0.3, ry: -0.3, scale: 1.1 }, sourberry: { w: 0.15, y: -0.1, rx: 0.3, ry: -0.3, scale: 1.1 }, sunfruit: { w: 0.15, y: -0.15, rx: 0.15, ry: 0, scale: 0.95 },
+  glowcap: { w: 0.13, y: -0.13, rx: 0.3, ry: 0, scale: 1.1 }, marshmallow: { w: 0.07, y: -0.1, rx: 0.4, ry: 0, scale: 1 }, sparkdrink: { w: 0.07, y: -0.12, rx: 0.2, ry: 0.4, scale: 1 },
+  bandage: { w: 0.11, y: -0.06, rx: 0.35, ry: 0, scale: 1.1 }, antidote: { w: 0.05, y: -0.1, rx: 0.25, ry: 0.4, scale: 1 }, warmstone: { w: 0.17, y: -0.12, rx: 0.1, ry: 0, scale: 1 },
+  piton: { w: 0.07, y: -0.17, rx: 0.5, ry: 0, scale: 1.2 }, flare: { w: 0.04, y: -0.17, rx: 0.5, ry: 0, scale: 1 },
+  rope: { w: 0.15, y: -0.14, rx: 0.35, ry: 0, scale: 0.8 }, medkit: { w: 0.13, y: -0.08, rx: 0.4, ry: 0, scale: 0.72 }, backpack: { w: 0.11, y: -0.14, rx: 0.25, ry: 0, scale: 0.55 },
+};
