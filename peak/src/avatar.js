@@ -105,7 +105,7 @@ export class Avatar {
     this.root = new THREE.Group(); this.index = index; this.t = Math.random() * 10; this.gait = 0; this.name = name;
     const skin = SKINS[index % 4], shirt = SHIRTS[index % 4], pants = new THREE.Color(shirt).multiplyScalar(0.7).getHex();
     this.body = new THREE.Mesh(new THREE.CapsuleGeometry(0.29, 0.22, 9, 32), mat(shirt)); this.body.position.y = 0.74; this.body.scale.set(1, 1, 0.9);
-    this.head = new THREE.Group(); this.head.position.y = 1.46; this.head.scale.setScalar(1.22);
+    this.head = new THREE.Group(); this.head.position.y = 1.46; this.head.scale.setScalar(1.04);       // the reference's head is about 0.36 of the full height; ours was 20% too big
     const skull = new THREE.Mesh(headGeometry(), toonMat({ color: skin, vertexColors: true })); skull.scale.set(1.04, 1, 1); this.head.add(skull);
     for (const x of [-0.14, 0.14]) {
       const ring = new THREE.Mesh(new THREE.SphereGeometry(0.115, 16, 10), mat(0x1c2a3a)); ring.position.set(x, 0.05, -0.322); ring.scale.set(0.97, 1.06, 0.2);
@@ -306,8 +306,8 @@ export class Avatar {
         if (!cw.has[i]) { this._holdPoint(0.55 + i * 0.28, side * 0.24, cw.a[i]); cw.from[i].copy(cw.a[i]); cw.hw[i].copy(cw.a[i]); cw.fl[i] = 1; cw.has[i] = true; }
         else if (cw.fl[i] >= 1) {
           const rel = _a.copy(cw.a[i]).sub(shW), uu = rel.dot(cw.u), lat = rel.dot(cw.r), dist = rel.length(), moving = Math.abs(S.cvu) > 0.1 || Math.abs(S.cvr) > 0.1;
-          if (((uu < 0.12 && S.cvu > -0.05) || (uu > 0.8 && S.cvu < -0.05) || dist > 0.98 || (Math.abs(lat - side * 0.25) > 0.55 && Math.abs(S.cvr) > 0.1)) && cw.fl[1 - i] >= 1 && (moving || dist > 0.98)) {
-            cw.from[i].copy(cw.hw[i]); this._holdPoint(S.cvu < -0.05 ? 0.35 : 0.85, side * 0.24 + clamp(S.cvr * 0.15, -0.3, 0.3), cw.a[i]); cw.fl[i] = 0;
+          if (((uu < 0.1 && S.cvu > -0.05) || (uu > 0.62 && S.cvu < -0.05) || dist > 0.8 || (Math.abs(lat - side * 0.25) > 0.55 && Math.abs(S.cvr) > 0.1)) && cw.fl[1 - i] >= 1 && (moving || dist > 0.8)) {
+            cw.from[i].copy(cw.hw[i]); this._holdPoint(S.cvu < -0.05 ? 0.3 : 0.7, side * 0.24 + clamp(S.cvr * 0.15, -0.3, 0.3), cw.a[i]); cw.fl[i] = 0;
           }
         }
         cw.fl[i] = Math.min(1, cw.fl[i] + dt / 0.2); { const k = cw.fl[i], ek = k * k * (3 - 2 * k); cw.hw[i].lerpVectors(cw.from[i], cw.a[i], ek).addScaledVector(cw.u, Math.sin(k * Math.PI) * 0.14); }
@@ -363,7 +363,7 @@ export class Avatar {
       }
       // two-bone IK, with the end point clamped to what the limb can actually reach (so it is always joined)
       const solve = (a, b, l1, l2, pole, out, end) => { const d = _a.copy(b).sub(a); let dist = Math.min(Math.max(d.length(), 0.06), l1 + l2 - 0.004); d.normalize(); const x = (l1 * l1 - l2 * l2 + dist * dist) / (2 * dist), h = Math.sqrt(Math.max(0, l1 * l1 - x * x)); _b.copy(pole).addScaledVector(d, -pole.dot(d)); if (_b.lengthSq() < 1e-5) _b.set(0, 0, -1); _b.normalize(); out.copy(a).addScaledVector(d, x).addScaledVector(_b, h); end.copy(a).addScaledVector(d, dist); };
-      solve(J.sh[i], hand, 0.34, 0.34, hp, J.elbow[i], J.hand[i]); solve(J.hip[i], foot, 0.25, 0.25, kp, J.knee[i], J.foot[i]);
+      solve(J.sh[i], hand, 0.29, 0.29, hp, J.elbow[i], J.hand[i]); solve(J.hip[i], foot, 0.25, 0.25, kp, J.knee[i], J.foot[i]);
       this.arms[i].set(J.sh[i], J.elbow[i], J.hand[i]); this.legs[i].set(J.hip[i], J.knee[i], J.foot[i]);
       this._hand(i, dt, climbing && wall, climbing, air, vy, two);
     }
