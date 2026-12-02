@@ -4,13 +4,13 @@ import { CFG } from './config.js';
 import { clamp } from './rng.js';
 
 export const AFFLICTIONS = {
-  injury: { label: 'Injury', color: '#e0453a', icon: '✚' },
-  hunger: { label: 'Hunger', color: '#e8a53a', icon: '●' },
-  cold: { label: 'Cold', color: '#6ec6ff', icon: '❄' },
-  hot: { label: 'Heat', color: '#ff7a2e', icon: '♨' },
-  poison: { label: 'Poison', color: '#a05bd6', icon: '☠' },
+  injury: { label: 'Injury', color: '#e53935', icon: '✚' },
+  hunger: { label: 'Hunger', color: '#f2c230', icon: '●' },
+  cold: { label: 'Cold', color: '#7ed0f5', icon: '❄' },
+  hot: { label: 'Heat', color: '#ff8a2a', icon: '♨' },
+  poison: { label: 'Poison', color: '#8e4cc9', icon: '☠' },
   drowsy: { label: 'Drowsy', color: '#ff8fc4', icon: 'z' },
-  weight: { label: 'Weight', color: '#8d939c', icon: '▲' },
+  weight: { label: 'Weight', color: '#8a7f72', icon: '▲' },
 };
 
 export class Survival {

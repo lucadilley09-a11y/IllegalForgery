@@ -12,7 +12,7 @@ function signTexture(label, { w = 512, h = 128, hot = false, icons = 0, seed = 1
   for (let i = 0; i < 38; i++) { g.strokeStyle = `rgba(${hot ? '150,100,10' : '110,80,45'},${0.07 + rnd() * 0.1})`; g.lineWidth = 1 + rnd() * 2.5; g.beginPath(); const y = rnd() * h; g.moveTo(0, y); g.bezierCurveTo(w * 0.3, y + (rnd() - 0.5) * 14, w * 0.6, y + (rnd() - 0.5) * 14, w, y + (rnd() - 0.5) * 8); g.stroke(); }
   g.fillStyle = dark; g.globalAlpha = 0.25; g.fillRect(0, h * 0.78, w, h); g.globalAlpha = 1; g.restore();
   path(); g.lineWidth = 7; g.strokeStyle = '#3a2a16'; g.lineJoin = 'round'; g.stroke();
-  g.fillStyle = '#3a2a16'; g.font = `700 ${hot ? 48 : 52}px 'Fredoka Variable', 'Nunito Variable', sans-serif`; g.textBaseline = 'middle'; g.textAlign = 'left';
+  g.fillStyle = '#3a2a16'; g.font = `400 ${hot ? 48 : 52}px 'Darumadrop One', sans-serif`; g.textBaseline = 'middle'; g.textAlign = 'left';
   let x = 32; for (const ch of label) { g.save(); g.translate(x, h / 2 + 3 + (rnd() - 0.5) * 4); g.rotate((rnd() - 0.5) * 0.07); g.fillText(ch, 0, 0); g.restore(); x += g.measureText(ch).width + 1.5; }
   for (let i = 0; i < icons; i++) { const ix = w - tip - 26 - (icons - 1 - i) * 28, iy = h / 2; g.strokeStyle = '#3a2a16'; g.fillStyle = '#3a2a16'; g.lineWidth = 3.4; g.lineCap = 'round'; // little hikers
     g.beginPath(); g.arc(ix, iy - 20, 5, 0, 7); g.fill(); g.beginPath(); g.moveTo(ix, iy - 14); g.lineTo(ix, iy + 6); g.moveTo(ix, iy - 8); g.lineTo(ix + 8, iy + 2); g.moveTo(ix, iy + 6); g.lineTo(ix - 6, iy + 19); g.moveTo(ix, iy + 6); g.lineTo(ix + 7, iy + 19); g.stroke(); }

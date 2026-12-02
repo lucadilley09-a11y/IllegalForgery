@@ -1,6 +1,6 @@
 // PEAK: the game loop. Everything else lives in its own module; this file only connects them.
 import '@fontsource-variable/nunito';
-import '@fontsource-variable/fredoka';
+import '@fontsource/darumadrop-one';
 import * as THREE from 'three';
 import { CFG } from './config.js';
 import { hashString, dailySeedName, clamp, lerp } from './rng.js';
@@ -54,6 +54,7 @@ class Game {
     this.seedName = seedName; this.seed = hashString(seedName);
     const bar = (f, m) => { this.hud?.progress(f, m); const i = document.querySelector('#load .lb i'); if (i) i.style.width = f * 100 + '%'; };
     bar(0.02, "Shaping today's mountain…");
+    try { await document.fonts.load("32px 'Darumadrop One'"); } catch { /* falls back to the system font */ }
     this.world = new World(this.scene, this.seed);
     const T0 = performance.now(); const lg = (m) => DEBUG && console.info('[boot]', m, Math.round(performance.now() - T0) + 'ms');
     await this.world.init((f) => { lg('progress ' + f.toFixed(2)); bar(f * 0.9, f < 0.65 ? 'Raising the cliffs…' : f < 0.9 ? 'Planting trees…' : 'Packing the luggage…'); });

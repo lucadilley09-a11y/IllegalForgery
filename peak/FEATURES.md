@@ -54,8 +54,13 @@ Legend: **done and tested in the running game** / *built, not play-tested* / not
 - Soft shadow map; flat cartoon clouds with a cool underside; shore palette re-derived from colours measured in the reference screenshots;
   Ember Fields palette and its fog wall fixed; big boulder stacks keep clear of camps.
 
+## Restyle, step 2 of 6: font, HUD, stamina bar (done)
+- Darumadrop One (bundled, offline) for all HUD, menu, prompt and 3D sign text; ailment colours set (injury red, hunger yellow, poison purple,
+  cold ice-blue, heat orange, weight grey-brown); stamina bar pulses when nearly empty, reserve bar outline flashes when low;
+  sticker-style accolade badges with bouncy hover, pressed-in buttons.
+
 ## Restyle, steps still to do (see chat)
-- 2: Darumadrop One font + HUD + ailment icons; 3: scout faces by state, badge sash, squash/stretch, Meyers and Bing Bong;
+- 3: scout faces by state, badge sash, squash/stretch, Meyers and Bing Bong;
   4: Roots, Mesa, Gloom, Kiln, Citadel, urchins, spiders, arrow traps, rising fog + palettes (needs reference screenshots);
   5: frost / poison / drowsy / heat screen effects and flat-shape particles; 6: polish.
 
