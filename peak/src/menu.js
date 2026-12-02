@@ -23,15 +23,15 @@ export class Menu {
   constructor(game, items) {
     this.g = game; this.group = new THREE.Group(); this.signs = []; this.hover = null; this.mouse = new THREE.Vector2(9, 9); this.ray = new THREE.Raycaster(); this.t = 0; this.items = items;
     const wood = new THREE.MeshLambertMaterial({ color: 0x8a6a42, flatShading: true });
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 2.5, 7), wood); post.position.y = 1.2; this.group.add(post);
-    const top = new THREE.Mesh(new THREE.SphereGeometry(0.085, 7, 5), wood); top.position.y = 2.45; this.group.add(top);
-    let y = 2.0; const rnd = mulberry32(5);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 3.3, 8), wood); post.position.y = 1.55; this.group.add(post);
+    const top = new THREE.Mesh(new THREE.SphereGeometry(0.085, 7, 5), wood); top.position.y = 3.22; this.group.add(top);
+    let y = 2.75; const rnd = mulberry32(5);       // the whole stack stays well above the ground, even the last sign
     items.forEach((it, i) => {
       const w = it.big ? 1.6 : 1.16 - i * 0.03, h = w * 0.25, tex = signTexture(it.label, { hot: !!it.big, icons: it.icons || 0, seed: i }), texHot = signTexture(it.label, { hot: true, icons: it.icons || 0, seed: i });
       const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide, fog: false });
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); const dir = i % 2 ? -1 : 1;
-      m.position.set(w * 0.5 + 0.05, y, 0.085 * (i % 2 ? -1 : 1)); m.rotation.z = (rnd() - 0.5) * 0.08 + (it.big ? 0.02 : 0);
-      m.userData = { it, tex, texHot, mat, baseScale: 1, w, h }; this.group.add(m); this.signs.push(m); y -= it.big ? 0.43 : 0.37;
+      m.position.set(w * 0.5 - 0.03, y, 0.088 * (i % 2 ? -1 : 1));       // the sign's end overlaps the post and sits flush against it m.rotation.z = (rnd() - 0.5) * 0.08 + (it.big ? 0.02 : 0);
+      m.userData = { it, tex, texHot, mat, baseScale: 1, w, h }; this.group.add(m); this.signs.push(m); const nail = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 6), new THREE.MeshLambertMaterial({ color: 0x2a2018 })); nail.position.set(0.02, y, 0.1 * (i % 2 ? -1 : 1)); this.group.add(nail); y -= it.big ? 0.43 : 0.37;
     });
     addEventListener('mousemove', this._move = (e) => { this.mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); });
     addEventListener('click', this._click = () => { if (this.active && this.hover) { this.g.audio.init(); this.g.audio.uiClick(); this.hover.userData.it.go(); } });
@@ -39,7 +39,7 @@ export class Menu {
   }
   place(cam, base) { // stand the post in front of the camera, slightly left
     const f = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), cam.yaw), r = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), cam.yaw);
-    this.group.position.copy(base).addScaledVector(f, 4.3).addScaledVector(r, -1.55); this.group.position.y = this.g.world.terrain.heightAt(this.group.position.x, this.group.position.z) - 0.05;
+    this.group.position.copy(base).addScaledVector(f, 4.3).addScaledVector(r, -1.55); this.group.position.y = this.g.world.terrain.heightAt(this.group.position.x, this.group.position.z) + 0.02;
     this.group.rotation.y = cam.yaw + 0.14;
   }
   show(on) {
