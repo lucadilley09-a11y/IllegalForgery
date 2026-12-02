@@ -133,6 +133,7 @@ export class Avatar {
       lean: { x: 0, v: 0 }, hx: { x: 0, v: 0 }, hz: { x: 0, v: 0 }, hy: { x: 0, v: 0 }, px: { x: 0, v: 0 }, py: { x: 0, v: 0 }, look: { y: 0, p: 0 }, eye: { x: 0, y: 0, tx: 0, ty: 0, t: 1 }, ht: { x: 0, v: 0 }, hs: { x: 0, v: 0 }, hb: { x: 0, v: 0 }, fy: [0, 0], pel: 0, stride: 0.3, duty: 0.6, emW: 0, hw: 0, use: 0, kick: 0, cvu: 0, cvr: 0, cprev: null,
       cw: { ok: false, n: V(0, 0, 1), u: V(0, 1, 0), r: V(1, 0, 0), wd: 0.3, a: [V(0, 0, 0), V(0, 0, 0)], from: [V(0, 0, 0), V(0, 0, 0)], hw: [V(0, 0, 0), V(0, 0, 0)], fl: [1, 1], has: [false, false], fa: [V(0, 0, 0), V(0, 0, 0)], ff: [V(0, 0, 0), V(0, 0, 0)], fw: [V(0, 0, 0), V(0, 0, 0)], ffl: [1, 1], fhas: [false, false] } };
     this.heldId = ''; this.heldGroup = new THREE.Group(); this.root.add(this.heldGroup); this.heldGroup.visible = false; this.wallFn = null; this.useP = 0;
+    this.G = { by: 0.74, hy: 1.46, hipY: 0.46, shX: 0.2, hipX: 0.13, a1: 0.29, a2: 0.29, l1: 0.25, l2: 0.25 }; this.G0 = { ...this.G }; this.T = { armK: 1, legK: 1, profile: 'scout' };     // body heights and limb lengths: the scout's own, or a custom model's
     this.emote = ''; this.emT = 0; this._em = ''; this.groundFn = null; this.mb = [1, 1]; this.pupY = 0.045;
     this.J = { hand: [V(0, 0, 0), V(0, 0, 0)], foot: [V(0, 0, 0), V(0, 0, 0)], elbow: [V(0, 0, 0), V(0, 0, 0)], knee: [V(0, 0, 0), V(0, 0, 0)], sh: [V(0, 0, 0), V(0, 0, 0)], hip: [V(0, 0, 0), V(0, 0, 0)] };
     if (armRigReady('a')) { this.armRig = new ArmRig('a', skin, shirt); this.arms = this.armRig.sides; this.hands = [new HandProxy(), new HandProxy()]; this.root.add(this.armRig.root); }      // the Blender-made rigged arms
@@ -207,7 +208,7 @@ export class Avatar {
       curl = two ? 0.62 : i === 1 ? 0.82 : 0.5;
     } else if (air) { finger.copy(fd); palm.set(-side * 0.3, -1, 0.3); curl = vy < -3 ? 0.05 : 0.3; }
     else { finger.copy(fd).add(_b.set(0, -0.15, -0.1)).normalize(); palm.set(-side, -0.25, 0.25); curl = 0.34 + Math.sin(this.t * 1.3 + i) * 0.03 + Math.min(1, S.spd / 6) * 0.2; }
-    S.curl ||= [0.3, 0.3]; this.arms[i].commit && (this._commitI = i); S.spr ||= [0, 0]; S.spr[i] += (((air && !(S.hw > 0.3)) ? 1 : 0) - S.spr[i]) * Math.min(1, dt * 12); h.setSpread(S.spr[i]); S.curl[i] += (curl - S.curl[i]) * Math.min(1, dt * 14); h.setCurl(S.curl[i]); h.orient(finger, palm); h.group.position.copy(J.hand[i]); if (this.arms[i].commit) this.arms[i].commit(h);
+    S.curl ||= [0.3, 0.3]; this.arms[i].commit && (this._commitI = i); S.spr ||= [0, 0]; S.spr[i] += (((air && !(S.hw > 0.3)) ? 1 : 0) - S.spr[i]) * Math.min(1, dt * 12); h.setSpread(S.spr[i]); S.curl[i] += (curl - S.curl[i]) * Math.min(1, dt * 14); h.setCurl(S.curl[i]); h.orient(finger, palm); if (this.cb) { this.cb.orientHand(i, finger, palm); this.cb.curlHand(i, S.curl[i], S.spr[i]); } h.group.position.copy(J.hand[i]); if (this.arms[i].commit) this.arms[i].commit(h);
   }
   _l2w(l, out) { const rp = this.root.position, y = this.root.rotation.y, c = Math.cos(y), s = Math.sin(y); return out.set(rp.x + l.x * c + l.z * s, rp.y + l.y, rp.z - l.x * s + l.z * c); }
   _w2l(w, out) { const rp = this.root.position, y = this.root.rotation.y, c = Math.cos(y), s = Math.sin(y), dx = w.x - rp.x, dz = w.z - rp.z; return out.set(dx * c - dz * s, w.y - rp.y, dx * s + dz * c); }
@@ -226,7 +227,14 @@ export class Avatar {
   setCustom(spec) {
     if (this.cb) { this.root.remove(this.cb.root); this.cb = null; }
     const defaults = [this.body, this.head, this.pack, ...this.arms.map((a) => a.g), ...this.hands.map((h) => h.group), ...this.legs.map((l) => l.g)]; if (this.armRig) defaults.push(this.armRig.root);
-    for (const d of defaults) d.visible = !spec; if (!spec) return;
+    for (const d of defaults) d.visible = !spec;
+    this.T = { armK: 1, legK: 1, profile: 'scout' };
+    if (spec && spec.ok) {          // animation tunes itself to the model: stride, arm swing, reach and wall holds all scale with its own limb lengths
+      const r = spec.rig, g0 = this.G0, ak = clamp((r.a1 + r.a2) / (g0.a1 + g0.a2), 0.5, 1.7), lk = clamp((r.l1 + r.l2) / (g0.l1 + g0.l2), 0.5, 1.7);
+      this.T = { armK: ak, legK: lk, profile: spec.profile || 'generic' };
+    }
+    this.G = spec && spec.ok ? { by: spec.rig.shoulderY - 0.24, hy: spec.rig.neckY + 0.4, hipY: spec.rig.hipY, shX: spec.rig.shoulderX, hipX: spec.rig.hipX, a1: spec.rig.a1, a2: spec.rig.a2, l1: spec.rig.l1, l2: spec.rig.l2 } : { ...this.G0 };      // the model's own limb lengths and heights: nothing is stretched
+    if (!spec) return;
     this.cb = new CustomBody(spec); this.root.add(this.cb.root);
     const wrap = (list, fn) => list.forEach((l, i) => { if (!l._o) l._o = l.set; l.set = (a, b, c) => { l._o(a, b, c); this.cb && this.cb[fn](i, a, b, c); }; });
     wrap(this.arms, 'setArm'); wrap(this.legs, 'setLeg'); this.cb.setBody(this.body, this.head);
@@ -263,7 +271,7 @@ export class Avatar {
     const moveK = Math.min(1.6, S.spd / 4.3), moving = Math.min(1, Math.max(0, (S.spd - 0.25) / 0.9)), run = Math.min(1, Math.max(0, (S.spd - 5) / 3));
     const climbing = mode === 'climb', air = mode === 'air';
     // stride length and stance fraction grow with speed; the cycle runs at exactly the rate that keeps a planted foot still on the ground
-    S.stride = clamp(0.2 + 0.09 * S.spd, 0.25, 0.6); S.duty = clamp(0.7 - 0.07 * S.spd, 0.36, 0.65);
+    S.stride = clamp(0.2 + 0.09 * S.spd, 0.25, 0.6) * this.T.legK; S.duty = clamp(0.7 - 0.07 * S.spd, 0.36, 0.65);
     if (!climbing && !air) S.gait += dt * Math.min(26, Math.max(1.2, TAU * S.duty * S.spd / S.stride));
     // emote bookkeeping: cancelled when you move, jump or climb, and fades in and out smoothly
     if (this.emote && (climbing || air || S.spd > 1.2 || (this.emT += dt) > EMOTES[this.emote])) this.emote = '';
@@ -288,13 +296,13 @@ export class Avatar {
     S.pel += (Math.min(0, S.fy[0], S.fy[1]) * 0.75 - S.pel) * Math.min(1, dt * 14); const pel = air || climbing ? 0 : S.pel;
     bry += EM.ry; bz += EM.rz;
     this.body.rotation.set(S.lean.x, bry, bz, 'YXZ');
-    this.body.position.set(bx, 0.74 + bob - crouch + breath + EM.hop + pel, 0);
+    this.body.position.set(bx, this.G.by + bob - crouch + breath + EM.hop + pel, 0);
     this.body.scale.set(1 + breath * 1.5, 1 - breath * 1.5, 0.86);
     // ---- head: counter-rotates to stay level, lags behind with a spring, looks around when idle, blinks
     S.lookT -= dt; if (S.lookT < 0) { S.lookT = 1.6 + Math.random() * 3; const idle = moving < 0.3 && !air && !climbing; S.look.y = idle ? (Math.random() - 0.5) * 1.2 : 0; S.look.p = idle ? (Math.random() - 0.5) * 0.3 : 0; }
     sp(S.hy, S.look.y - bry * 0.9 + EM.hy + clamp(S.yr * 0.07, -0.35, 0.35), 50, 9); sp(S.hz, -bz * 0.9 + EM.hz, 90, 7); sp(S.hx, -S.lean.x * 0.7 + S.look.p + EM.hx + (climbing ? 0.45 : 0) + (air && vy > 0 ? -0.2 : 0), 85, 7);
     this.head.rotation.set(S.hx.x, S.hy.x, S.hz.x + Math.sin(S.gait * 0.5 + 1) * 0.03 * moveK, 'YXZ');
-    this.head.position.set(bx * 1.3, 1.46 + bob * 1.4 - crouch * 0.9 + breath * 2.4 + S.py.x * 0.35 + EM.hop + pel, 0);
+    this.head.position.set(bx * 1.3, this.G.hy + bob * 1.4 - crouch * 0.9 + breath * 2.4 + S.py.x * 0.35 + EM.hop + pel, 0);
     // the eyes dart around (saccades) and get ahead of the head when it turns; the mouth opens when running, cheering or dancing
     S.eye.t -= dt; if (S.eye.t < 0) { const idle = moving < 0.3; S.eye.t = 0.5 + Math.random() * (idle ? 2.2 : 1.2); S.eye.tx = (Math.random() - 0.5) * (idle ? 1.6 : 0.6); S.eye.ty = (Math.random() - 0.5) * 0.8 + (climbing ? 0.6 : 0); }
     const ek = Math.min(1, dt * 28); S.eye.x += (clamp(S.eye.tx + (S.look.y - S.hy.x) * 1.6, -1, 1) - S.eye.x) * ek; S.eye.y += (S.eye.ty - S.eye.y) * ek;
@@ -311,26 +319,26 @@ export class Avatar {
     // ---- limb anchors follow the torso so arms stay attached when it leans and twists
     const q = new THREE.Quaternion().setFromEuler(this.body.rotation), J = this.J;
     for (let i = 0; i < 2; i++) { const side = i ? 1 : -1;
-      J.sh[i].set(side * 0.2, 0.24, 0).applyQuaternion(q).add(this.body.position); J.hip[i].set(side * 0.13, 0.46 - crouch + bob * 0.8 + EM.hop + pel, 0);
+      J.sh[i].set(side * this.G.shX, 0.24, 0).applyQuaternion(q).add(this.body.position); J.hip[i].set(side * this.G.hipX, this.G.hipY - crouch + bob * 0.8 + EM.hop + pel, 0);
       const phL = g + (i ? Math.PI : 0), phA = g + (i ? 0 : Math.PI), sL = Math.sin(phL), cL = Math.cos(phL), sA = Math.sin(phA), cA = Math.cos(phA);
       let hand, foot, hp = V(side * 0.9, -0.2, -0.3), kp = V(side * 0.35, 0.1, -1);
       if (climbing && wall) {
         const cw = S.cw, hipW = this._l2w(J.hip[i], _W1).clone(), shW = this._l2w(J.sh[i], _W2).clone();
         // hands: pinned to real points on the wall; they take turns reaching for the next hold in the direction of travel
-        if (!cw.has[i]) { this._holdPoint(0.55 + i * 0.28, side * 0.24, cw.a[i]); cw.from[i].copy(cw.a[i]); cw.hw[i].copy(cw.a[i]); cw.fl[i] = 1; cw.has[i] = true; }
+        if (!cw.has[i]) { this._holdPoint((0.55 + i * 0.28) * this.T.armK, side * 0.24, cw.a[i]); cw.from[i].copy(cw.a[i]); cw.hw[i].copy(cw.a[i]); cw.fl[i] = 1; cw.has[i] = true; }
         else if (cw.fl[i] >= 1) {
-          const rel = _a.copy(cw.a[i]).sub(shW), uu = rel.dot(cw.u), lat = rel.dot(cw.r), dist = rel.length(), moving = Math.abs(S.cvu) > 0.1 || Math.abs(S.cvr) > 0.1;
-          if (((uu < 0.1 && S.cvu > -0.05) || (uu > 0.62 && S.cvu < -0.05) || dist > 0.8 || (Math.abs(lat - side * 0.25) > 0.55 && Math.abs(S.cvr) > 0.1)) && cw.fl[1 - i] >= 1 && (moving || dist > 0.8)) {
-            cw.from[i].copy(cw.hw[i]); this._holdPoint(S.cvu < -0.05 ? 0.3 : 0.7, side * 0.24 + clamp(S.cvr * 0.15, -0.3, 0.3), cw.a[i]); cw.fl[i] = 0;
+          const aK = this.T.armK, rel = _a.copy(cw.a[i]).sub(shW), uu = rel.dot(cw.u), lat = rel.dot(cw.r), dist = rel.length(), moving = Math.abs(S.cvu) > 0.1 || Math.abs(S.cvr) > 0.1;
+          if (((uu < 0.1 * aK && S.cvu > -0.05) || (uu > 0.62 * aK && S.cvu < -0.05) || dist > 0.8 * aK || (Math.abs(lat - side * 0.25) > 0.55 && Math.abs(S.cvr) > 0.1)) && cw.fl[1 - i] >= 1 && (moving || dist > 0.8 * aK)) {
+            cw.from[i].copy(cw.hw[i]); this._holdPoint((S.cvu < -0.05 ? 0.3 : 0.7) * aK, side * 0.24 + clamp(S.cvr * 0.15, -0.3, 0.3), cw.a[i]); cw.fl[i] = 0;
           }
         }
         cw.fl[i] = Math.min(1, cw.fl[i] + dt / 0.2); { const k = cw.fl[i], ek = k * k * (3 - 2 * k); cw.hw[i].lerpVectors(cw.from[i], cw.a[i], ek).addScaledVector(cw.u, Math.sin(k * Math.PI) * 0.14); }
         hand = this._w2l(cw.hw[i], V(0, 0, 0)); hp.set(side * 0.9, -0.45, 0.25);
         // feet: planted on the wall too; one steps up when the leg is stretched
-        if (!cw.fhas[i]) { this._holdPoint(-0.75, side * 0.16, cw.fa[i]); cw.fa[i].addScaledVector(cw.n, 0.1); cw.ff[i].copy(cw.fa[i]); cw.fw[i].copy(cw.fa[i]); cw.ffl[i] = 1; cw.fhas[i] = true; }
+        if (!cw.fhas[i]) { this._holdPoint(-0.75 * this.T.legK, side * 0.16, cw.fa[i]); cw.fa[i].addScaledVector(cw.n, 0.1); cw.ff[i].copy(cw.fa[i]); cw.fw[i].copy(cw.fa[i]); cw.ffl[i] = 1; cw.fhas[i] = true; }
         else if (cw.ffl[i] >= 1) {
           const stretch = hipW.distanceTo(cw.fa[i]), below = cw.fa[i].clone().sub(hipW).dot(cw.u);
-          if ((stretch > 0.47 || below > -0.12) && cw.ffl[1 - i] >= 1 && (Math.abs(S.cvu) > 0.1 || stretch > 0.52)) { cw.ff[i].copy(cw.fw[i]); this._holdPoint(-0.72 + clamp(S.cvu * 0.18, -0.2, 0.25), side * 0.16, cw.fa[i]); cw.fa[i].addScaledVector(cw.n, 0.1); cw.ffl[i] = 0; }
+          const lK = this.T.legK; if ((stretch > 0.47 * lK || below > -0.12 * lK) && cw.ffl[1 - i] >= 1 && (Math.abs(S.cvu) > 0.1 || stretch > 0.52 * lK)) { cw.ff[i].copy(cw.fw[i]); this._holdPoint((-0.72 + clamp(S.cvu * 0.18, -0.2, 0.25)) * lK, side * 0.16, cw.fa[i]); cw.fa[i].addScaledVector(cw.n, 0.1); cw.ffl[i] = 0; }
         }
         cw.ffl[i] = Math.min(1, cw.ffl[i] + dt / 0.18); { const k = cw.ffl[i], ek = k * k * (3 - 2 * k); cw.fw[i].lerpVectors(cw.ff[i], cw.fa[i], ek).addScaledVector(cw.u, Math.sin(k * Math.PI) * 0.1); }
         foot = this._w2l(cw.fw[i], V(0, 0, 0)); kp.set(side * 1.0, 0.15, -0.6);
@@ -347,7 +355,7 @@ export class Avatar {
         hp.set(side * 0.8, 0.3, -0.2); kp.set(side * 0.3, 0.1, (1 - fall) * 1.0 - 0.5); S.fy[i] *= 0.9;
       } else {
         // planted gait: during stance the foot slides back at exactly the body's speed (no skating); then it swings forward on an eased arc
-        const L = S.stride * moving, lift = (0.11 + 0.07 * run) * moving, swingA = (0.2 + 0.2 * run) * Math.min(1.4, moveK) * moving, u = (((g + (i ? Math.PI : 0) - Math.PI / 2) / TAU) % 1 + 1) % 1, beta = S.duty;
+        const L = S.stride * moving, lift = (0.11 + 0.07 * run) * moving * this.T.legK, swingA = (0.2 + 0.2 * run) * Math.min(1.4, moveK) * moving * this.T.armK, u = (((g + (i ? Math.PI : 0) - Math.PI / 2) / TAU) % 1 + 1) % 1, beta = S.duty;
         let fwd = 0, up = 0; if (u < beta) fwd = L / 2 - L * (u / beta); else { const w = (u - beta) / (1 - beta), e = w * w * (3 - 2 * w); fwd = -L / 2 + L * e; up = Math.sin(Math.PI * w); }
         foot = V(side * 0.15, FOOT_Y + up * lift, -fwd);
         if (this.groundFn) {          // follow the ground: each foot is raised or lowered by how much the terrain under it differs from under the body
@@ -375,9 +383,14 @@ export class Avatar {
         ty += Math.sin(this.t * 1.7 + i) * 0.006 + Math.abs(cg) * 0.02 * moving; void pr;
         const k = S.use > 0.01 && (kindNow === 'food' || kindNow === 'drink') ? Math.min(1, w) : Math.min(1, w); hand.lerp(_W1.set(tx, ty, tz), k); hp.lerp(_W2.set(side * 0.9, -0.3, 0.1), w * 0.8);
       }
+      if (this.cb && !(climbing && wall)) {          // custom model: re-scale hand and foot targets around its own shoulders and hips
+        const T = this.T, G = this.G, G0 = this.G0, shY0 = G0.by + 0.24, shY = G.by + 0.24;
+        hand.set(side * G.shX + (hand.x - side * G0.shX) * T.armK, shY + (hand.y - shY0) * T.armK, hand.z * T.armK);
+        const free = air || climbing; foot.set(side * G.hipX + (foot.x - side * G0.hipX), free ? G.hipY + (foot.y - G0.hipY) * T.legK : foot.y, free ? foot.z * T.legK : foot.z);      // on the ground the feet stay on the ground
+      }
       // two-bone IK, with the end point clamped to what the limb can actually reach (so it is always joined)
       const solve = (a, b, l1, l2, pole, out, end) => { const d = _a.copy(b).sub(a); let dist = Math.min(Math.max(d.length(), 0.06), l1 + l2 - 0.004); d.normalize(); const x = (l1 * l1 - l2 * l2 + dist * dist) / (2 * dist), h = Math.sqrt(Math.max(0, l1 * l1 - x * x)); _b.copy(pole).addScaledVector(d, -pole.dot(d)); if (_b.lengthSq() < 1e-5) _b.set(0, 0, -1); _b.normalize(); out.copy(a).addScaledVector(d, x).addScaledVector(_b, h); end.copy(a).addScaledVector(d, dist); };
-      solve(J.sh[i], hand, 0.29, 0.29, hp, J.elbow[i], J.hand[i]); solve(J.hip[i], foot, 0.25, 0.25, kp, J.knee[i], J.foot[i]);
+      solve(J.sh[i], hand, this.G.a1, this.G.a2, hp, J.elbow[i], J.hand[i]); solve(J.hip[i], foot, this.G.l1, this.G.l2, kp, J.knee[i], J.foot[i]);
       this.arms[i].set(J.sh[i], J.elbow[i], J.hand[i]); this.legs[i].set(J.hip[i], J.knee[i], J.foot[i]);
       this._hand(i, dt, climbing && wall, climbing, air, vy, two);
     }

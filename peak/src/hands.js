@@ -27,7 +27,7 @@ class Arm {
   put(h, p, q) { const len = Math.max(0.02, p.distanceTo(q)); h.position.copy(p).lerp(q, 0.5); h.quaternion.setFromUnitVectors(Z, d.copy(q).sub(p).normalize()); h.userData.s.scale.set(1, len / 1.2, 1); }
   // Two-bone IK: shoulder S to hand H, elbow bent toward the pole direction.
   solve(S, H, pole) {
-    const L1 = 0.33, L2 = 0.33; a.copy(H).sub(S); let dist = a.length(); dist = clamp(dist, 0.08, L1 + L2 - 0.005); a.normalize();
+    const L1 = this.L1 || 0.33, L2 = this.L2 || 0.33; a.copy(H).sub(S); let dist = a.length(); dist = clamp(dist, 0.08, L1 + L2 - 0.005); a.normalize();
     const x = (L1 * L1 - L2 * L2 + dist * dist) / (2 * dist), h = Math.sqrt(Math.max(0, L1 * L1 - x * x));
     b.copy(pole).addScaledVector(a, -pole.dot(a)); if (b.lengthSq() < 1e-4) b.set(0, -1, 0); b.normalize();
     c.copy(S).addScaledVector(a, x).addScaledVector(b, h); this.elbow.copy(c);
@@ -54,7 +54,8 @@ export class Hands {
   // Your own first-person arms from a custom model (the same upper arm, forearm and hand pieces the scouts use), or null for the default arms.
   setCustomArms(spec) {
     if (this.cb) { this.scene.remove(this.cb.root); this.cb = null; for (const a of this.arms) { if (a.tube) a.tube.mesh.visible = true; a.hand.visible = true; a.group.visible = a.group.visible; } }
-    if (spec && spec.ok) { this.cb = new CustomBody(spec); this.scene.add(this.cb.root); }
+    for (const a of this.arms) a.L1 = a.L2 = 0;
+    if (spec && spec.ok) { const r = spec.rig, k = 0.66 / (r.a1 + r.a2); this.cb = new CustomBody(spec, true, k); this.scene.add(this.cb.root); for (const a of this.arms) { a.L1 = r.a1 * k; a.L2 = r.a2 * k; } }       // your model's own arms, scaled evenly up to a first-person size
   }
   // The held item is swapped with a short lower-then-raise animation instead of popping in.
   _syncHeld(inst, dt) {
@@ -144,7 +145,7 @@ export class Hands {
       if (tr > 0) H.add(d.set(Math.sin(this.t * 37 + i * 2.1), Math.sin(this.t * 43 + i), Math.sin(this.t * 31 + i * 3)).multiplyScalar(0.007 * tr));
       arm.solve(S, H, pole); if (this.cb) this.cb.setArm(i, S, arm.elbow, arm.hand.position);   // the hand sits at the end of the arm (solve limits the reach), so it can never come away from the forearm
       { const open = !climbing && !roping && P.mode === 'air' && !isHold; this.spr = this.spr || [0, 0]; this.spr[i] += ((open ? 1 : 0) - this.spr[i]) * Math.min(1, dt * 14); arm.h.setSpread(this.spr[i]); if (open) curl = 0.05; }
-      arm.h.orient(fingerDir, palmDir); this[i ? 'curlR' : 'curlL'] += (curl - this[i ? 'curlR' : 'curlL']) * Math.min(1, dt * 16); arm.h.setCurl(this[i ? 'curlR' : 'curlL']); if (arm.rs) arm.rs.commit(arm.h);
+      arm.h.orient(fingerDir, palmDir); this[i ? 'curlR' : 'curlL'] += (curl - this[i ? 'curlR' : 'curlL']) * Math.min(1, dt * 16); arm.h.setCurl(this[i ? 'curlR' : 'curlL']); if (this.cb) { this.cb.orientHand(i, fingerDir, palmDir); this.cb.curlHand(i, this[i ? 'curlR' : 'curlL'], this.spr[i]); } if (arm.rs) arm.rs.commit(arm.h);
       arm.tgt.copy(H);
     }
     // the item sits in the right hand (or between both hands) following the hand's own orientation, with a tilt so you can see it
