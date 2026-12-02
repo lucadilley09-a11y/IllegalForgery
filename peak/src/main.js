@@ -7,7 +7,7 @@ import { hashString, dailySeedName, clamp, lerp } from './rng.js';
 import { World } from './world.js';
 import { Survival } from './survival.js';
 import { Player } from './player.js';
-import { Inventory, ITEMS, makeItem, renderIcons, itemName } from './items.js';
+import { Inventory, ITEMS, makeItem, renderIcons, itemName, loadItemModels } from './items.js';
 import { Hands } from './hands.js';
 import { Hud } from './hud.js';
 import { AudioSys } from './audio.js';
@@ -61,6 +61,7 @@ class Game {
   async boot() {
     // The Blender-made rigged arms (armrig.js) are switched off for now: the game's own smooth arms and mitten hands are used. Turn on with ?blenderarms=1 to try them.
     if (params.has('blenderarms')) await loadArmRigs();
+    await loadItemModels();
     const canvas = this.canvas = $('c');
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.pixelRatio = Math.min(devicePixelRatio || 1, 1.25); r.setPixelRatio(this.pixelRatio); r.autoClear = false;

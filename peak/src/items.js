@@ -1,6 +1,7 @@
 // Every item: a model, a description, a weight and an effect that really changes the game. Icons are rendered from the models.
 import * as THREE from 'three';
 import { toonMat } from './toon.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const mat = (c, o = {}) => toonMat({ color: c, flatShading: true, ...o });
 const mesh = (geo, c, x = 0, y = 0, z = 0, o) => { const m = new THREE.Mesh(geo, mat(c, o)); m.position.set(x, y, z); return m; };
@@ -41,8 +42,21 @@ export const ITEMS = {
 ITEMS.warmstone.model = () => { const m = mesh(new THREE.IcosahedronGeometry(0.14, 0), 0xe4772e, 0, 0.12); m.scale.set(1.2, 0.8, 1); return G(m, mesh(new THREE.IcosahedronGeometry(0.06, 0), 0xffc27a, 0.03, 0.2, 0.05)); };
 
 const COOKED = [new THREE.Color(1, 1, 1), new THREE.Color(0.78, 0.5, 0.28), new THREE.Color(0.55, 0.32, 0.2), new THREE.Color(0.14, 0.1, 0.09)];
+// The Blender-made item models (assets/items.glb). Each item is a node named after its id; if the file cannot load, the plain built-in shapes below are used instead.
+const BLENDER = {}, toonCache = new Map();
+export async function loadItemModels() {
+  try { const g = await new GLTFLoader().loadAsync(new URL('./assets/items.glb', import.meta.url).href); g.scene.updateMatrixWorld(true); for (const id of Object.keys(ITEMS)) { const n = g.scene.getObjectByName(id); if (n) BLENDER[id] = n; } }
+  catch (e) { console.warn('item models failed to load, using the built-in shapes', e); }
+}
+function fromBlender(id) {
+  const g = BLENDER[id].clone(true);
+  g.traverse((o) => { if (!o.isMesh) return; const m = o.material, k = m.color.getHex() + '|' + m.opacity; let t = toonCache.get(k);
+    if (!t) { t = toonMat({ color: m.color.clone(), transparent: m.opacity < 0.999 || m.transparent, opacity: m.opacity }); toonCache.set(k, t); }
+    o.material = t.clone(); o.castShadow = true; });
+  return g;
+}
 export function buildItemModel(id, cooked = 0) {
-  const g = ITEMS[id].model();
+  const g = BLENDER[id] ? fromBlender(id) : ITEMS[id].model();
   if (cooked > 0) g.traverse((o) => { if (o.isMesh) o.material.color.multiply(COOKED[Math.min(3, cooked)]); });
   g.userData.id = id;
   return g;
