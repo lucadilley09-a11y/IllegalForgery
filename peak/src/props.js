@@ -7,6 +7,7 @@ import { BIOMES, biomeIndex } from './biomes.js';
 import { mulberry32, smoothstep, clamp } from './rng.js';
 import { CHUNK, tOfZ } from './terrain.js';
 import { addGrain, makeDetailTexture } from './detail.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), S = new THREE.Vector3(1, 1, 1);
 const col = (hex) => new THREE.Color().setRGB(((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255, THREE.SRGBColorSpace);
@@ -116,6 +117,23 @@ function build(T) {
   { const t = new Tpl(), IC = col(0xbfe7f5); for (let i = 0; i < 4; i++) t.add(cone(0.35, 1.8 + i * 0.5, 5), IC, { x: Math.cos(i * 1.6) * 0.5, z: Math.sin(i * 1.6) * 0.5, rx: Math.sin(i) * 0.25, rz: Math.cos(i) * 0.25, jitter: 0.3, seed: i }); T.ice = { tpl: t.done() }; }
 }
 build(T); DQ = 0.5; build(TF); DQ = 1;     // full-detail templates, then the cheap far versions of the same shapes
+
+// The Blender-made trees, rocks and plants (assets/props.glb) replace the built-in shapes one by one: every shape in the file (name, and name_lo for the cheap
+// far version) swaps in its mesh, with the colours and the wind-sway weights painted into it. Colliders stay as they are. If the file fails to load, nothing changes.
+function tplFrom(geo) {
+  const g = geo.index ? geo.toNonIndexed() : geo, p = g.attributes.position, n = p.count, c = g.attributes.color, sw = g.attributes._sway || g.attributes._SWAY, nm = g.attributes.normal;
+  const col = new Float32Array(n * 3), sway = new Float32Array(n), nrm = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { if (c) { col[i * 3] = c.getX(i); col[i * 3 + 1] = c.getY(i); col[i * 3 + 2] = c.getZ(i); } else col.fill(0.6, i * 3, i * 3 + 3); if (sw) sway[i] = sw.getX(i); nrm[i * 3] = nm.getX(i); nrm[i * 3 + 1] = nm.getY(i); nrm[i * 3 + 2] = nm.getZ(i); }
+  return { pos: new Float32Array(p.array.slice(0, n * 3)), col, sway, nrm, n };
+}
+export async function loadPropModels() {
+  if (new URLSearchParams(location.search).has('noprops')) return;       // ?noprops=1 shows the built-in shapes (for comparing)
+  try {
+    const gl = await new GLTFLoader().loadAsync(new URL('./assets/props.glb', import.meta.url).href); let n = 0;
+    for (const name of Object.keys(T)) for (const [tab, nm] of [[T, name], [TF, name]]) { const o = gl.scene.getObjectByName(tab === TF ? name + '_lo' : name); const mesh = o && (o.isMesh ? o : o.children.find((k) => k.isMesh)); if (mesh && tab[nm]) { tab[nm].tpl = tplFrom(mesh.geometry); n++; } }
+    if (!n) console.warn('props.glb had no matching shapes');
+  } catch (e) { console.warn('prop models failed to load, using the built-in shapes', e); }
+}
 
 const TABLES = {
   shore: [['palm0', 3], ['palm1', 3], ['palm2', 2], ['stack_shore0', 2], ['stack_shore1', 2], ['stack_shore2', 1], ['rock_shore0', 2], ['rock_shore1', 2], ['driftwood', 2], ['tuftDry', 22], ['grass', 3], ['bush', 2]],
