@@ -13,6 +13,7 @@ export async function loadPlaneModels() {
   catch (e) { console.warn('plane models failed to load, the flight is skipped', e); }
 }
 export const hasPlane = () => !!PLANE;
+export const planePart = (n) => PLANE?.getObjectByName(n) || null;
 export const wreckModel = () => PLANE?.getObjectByName('wreck') || null;
 const part = (n) => PLANE?.getObjectByName(n) || null;
 
@@ -32,6 +33,19 @@ export function mergeByColour(obj, places, { keepUV = false, mat = null } = {}) 
   });
   for (const b of buckets.values()) { const g = mergeGeometries(b.list, false); const m = new THREE.Mesh(g, mat ? mat(b.c) : toonMat({ color: b.c, side: THREE.DoubleSide })); m.frustumCulled = false; grp.add(m); }
   return grp;
+}
+
+// One mesh with the colours painted into its vertices (one draw call). `recolor` maps a placeholder colour (hex) to the colour to use instead.
+export function solidMesh(obj, recolor = {}) {
+  const geos = [], inv = new THREE.Matrix4().copy(obj.matrixWorld).invert(), tmp = new THREE.Color();
+  obj.updateWorldMatrix(true, true);
+  obj.traverse((o) => {
+    if (!o.isMesh) return; const g = o.geometry.clone(); for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+    g.applyMatrix4(new THREE.Matrix4().copy(inv).multiply(o.matrixWorld));
+    let c = o.material.color; const hx = c.getHex(); for (const [from, to] of Object.entries(recolor)) { const f = +from, d = Math.abs((f >> 16) - (hx >> 16)) + Math.abs(((f >> 8) & 255) - ((hx >> 8) & 255)) + Math.abs((f & 255) - (hx & 255)); if (d < 8) { c = tmp.setHex(to); break; } }
+    const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); geos.push(g);
+  });
+  const m = new THREE.Mesh(mergeGeometries(geos, false), toonMat({ vertexColors: true })); m.frustumCulled = false; return m;
 }
 
 // ------------------------------------------------------------------------------------------------------------------

@@ -6,6 +6,7 @@ import { toonMat } from './toon.js';
 import { buildScoutmaster, animateScoutmaster, buildPlush } from './avatar.js';
 import { mulberry32 } from './rng.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { planePart, solidMesh } from './intro.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // The Blender-made lobby props (assets/lobby.glb): benches, check-in desks, luggage, trolleys, palms, vending machines, bins and the airliner outside.
@@ -34,6 +35,7 @@ const box = (w, h, d, m) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
 const tex = (cv, rx = 1, ry = 1) => { const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.anisotropy = 4; return t; };
 // every picture is drawn at 2x (or 4x for the big tiling floor and carpet) resolution; the drawing code keeps using the logical size
 const canvas = (w, h, S = 2) => { const c = document.createElement('canvas'); c.width = w * S; c.height = h * S; const g = c.getContext('2d'); g.scale(S, S); return [c, g]; };
+const PA = ['Flight 7 to the island is now boarding at Gate 7.', 'Please keep your bags with you at all times.', 'Last call for Scout Troop 7: Gate 7.', 'The island flight is a little bumpy today. Keep your seat belt on.'];
 const HALL = { x0: -18, x1: 18, z0: -14, z1: 14, h: 9 };
 
 function checkerTexture() {
@@ -105,7 +107,7 @@ export class Lobby {
     // conveyor walkway (decor)
     const belt = box(2, 0.25, 9, mat(0x2b2f36)); belt.position.set(5.5, 0.12, 4); s.add(belt); const rail = box(0.12, 1, 9, mat(0x8a8f99)); for (const dx of [-1.05, 1.05]) { const r2 = rail.clone(); r2.position.set(5.5 + dx, 0.6, 4); s.add(r2); } this._solid(5.5, 4, 2.4, 9);
     if (PRO.bench) this._dress(hang);
-    this._kiosk(); this._gate(); this._characters(); this._mergeStatic();
+    this._kiosk(); this._gate(); this._characters(); this._mergeStatic(); this._travellers(); this._tarmac();
   }
   // The hall is built from a lot of separate boxes; those that share a look (same colour and texture) are merged into one mesh each, so the lobby costs far fewer draw calls.
   _mergeStatic() {
@@ -142,6 +144,57 @@ export class Lobby {
     const line = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 100), mat(0xf2c14e)); line.rotation.x = -Math.PI / 2; line.position.set(-24, -0.02, 0); s.add(line);
     d.place('plane', -34, 0, -4, 0, 1.5); d.place('plane', -50, 0, 34, 0.15, 1.1);
     d.flush(s);
+  }
+  // ---- life in the hall: queues at the check-in desks, people crossing the floor, a baggage tug out on the tarmac, and announcements --------------------------
+  _travellers() {
+    this.trav = []; const body = planePart('trav'), lL = planePart('travLegL'), lR = planePart('travLegR'); if (!body || !lL || !lR) return;
+    const SKIN = [0xf0c8a0, 0xd9a273, 0xb57a50, 0x8a5636, 0x6a3f27, 0xe8b894], SHIRT = [0xc9372c, 0x2f62a6, 0xf2c14e, 0x3aa6a0, 0x7a4a8c, 0x4a8a4a, 0xe8e2d0, 0xe0793a], HAT = [0x2f62a6, 0xc9372c, 0xf2c14e, 0x3aa6a0, 0x2b2f36], PACK = [0xd9692e, 0x4a8a4a, 0x2f62a6, 0x7a4a2e, 0xc9372c], PANTS = [0x24364d, 0x4a4036, 0x2b2f36, 0x5a6a50];
+    const rnd = mulberry32(2024), pick = (a) => a[(rnd() * a.length) | 0];
+    const make = (x, z, yaw, route, speed) => {
+      const rc = { 0xe0a070: pick(SKIN), 0xc9372c: pick(SHIRT), 0x2f62a6: pick(HAT), 0xd9692e: pick(PACK), 0x24364d: pick(PANTS) }, g = new THREE.Group(), sc = 0.88 + rnd() * 0.22;
+      const b = solidMesh(body, rc), l = solidMesh(lL, rc), r = solidMesh(lR, rc); const hipY = 0.46; l.position.set(-0.12, hipY, 0); r.position.set(0.12, hipY, 0); b.userData.base = 0; g.add(b, l, r);
+      g.position.set(x, 0, z); g.rotation.y = yaw; g.scale.setScalar(sc); this.scene.add(g);
+      const n = { g, b, l, r, route, speed, wp: 0, dir: 1, wait: rnd() * 2, ph: rnd() * 6, sc, face: yaw, idleT: rnd() * 6 }; this.trav.push(n); return n;
+    };
+    // standing in line at the two check-in desks
+    for (const [dx, n] of [[-14.2, 3], [-8.6, 2]]) for (let i = 0; i < n; i++) make(dx + 0.9 + (rnd() - 0.5) * 0.3, -9.9 + i * 1.05, (rnd() - 0.5) * 0.3, null, 0);
+    // two chatting by the windows
+    make(-15.3, -0.6, -1.1, null, 0); make(-15.3, 0.7, -2.0, null, 0);
+    // walking about (they keep to the open floor between the furniture)
+    make(-4, 8, 0, [[-4, 8], [3, 4], [8.5, 9], [2, 11], [-5, 6]], 1.25);
+    make(9, -9, 0, [[9, -9], [4, -5], [-3, -6], [-7, -2], [-6, 4]], 1.05);
+    make(13, 2, 0, [[13, 2], [9, 8], [1.5, 7], [-2.5, 1.5], [3, -7], [12, -6]], 1.35);
+    make(-2, 11, 0, [[-2, 11], [-10, 9], [-11.5, 5]], 0.95);
+  }
+  // a tug and two luggage carts shuttling along the tarmac outside the glass
+  _tarmac() {
+    const tug = planePart('tug'), cart = planePart('cart'); if (!tug || !cart) return;
+    const g = new THREE.Group(); g.add(solidMesh(tug)); for (const z of [-3.1, -5.7]) { const c = solidMesh(cart); c.position.z = z; g.add(c); }
+    g.position.set(-27.5, 0, -30); this.scene.add(g); this.tug = g;
+  }
+  _life(dt) {
+    const t = this.t;
+    for (const n of this.trav || []) {
+      const g = n.g; let moving = false;
+      if (n.route) {
+        if (n.wait > 0) n.wait -= dt;
+        else {
+          const [tx, tz] = n.route[n.wp], dx = tx - g.position.x, dz = tz - g.position.z, d = Math.hypot(dx, dz);
+          if (d < 0.25) { n.wp += n.dir; if (n.wp >= n.route.length || n.wp < 0) { n.dir = -n.dir; n.wp += n.dir * 2; } n.wait = 0.4 + Math.random() * 2.6; }
+          else { g.position.x += dx / d * n.speed * dt; g.position.z += dz / d * n.speed * dt; n.face = Math.atan2(-dx, -dz); moving = true; }
+        }
+        let dy = n.face - g.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); g.rotation.y += dy * Math.min(1, dt * 6);
+      }
+      n.ph += dt * (moving ? n.speed * 6.2 : 0); n.idleT += dt; const sw = moving ? Math.sin(n.ph) : 0;
+      n.l.rotation.x = sw * 0.55; n.r.rotation.x = -sw * 0.55; n.b.position.y = moving ? Math.abs(Math.cos(n.ph)) * 0.035 : Math.sin(n.idleT * 1.6) * 0.006; n.b.rotation.z = moving ? Math.sin(n.ph) * 0.04 : Math.sin(n.idleT * 0.7) * 0.015; n.b.rotation.x = moving ? -0.07 : 0;
+      if (!n.route && Math.sin(n.idleT * 0.5 + n.sc * 9) > 0.93) g.rotation.y += Math.sin(n.idleT * 3) * 0.003;     // a shift of weight while waiting
+    }
+    if (this.tug) { this.tug.position.z += 3.6 * dt; if (this.tug.position.z > 36) this.tug.position.z = -36; }
+    // announcements over the speakers
+    this.paT = (this.paT ?? 14) - dt; if (this.paT <= 0 && this.g.mode === 'lobby') {
+      this.paT = 38 + Math.random() * 20; const A = this.g.audio, msg = PA[this.paI = ((this.paI ?? -1) + 1) % PA.length];
+      if (A.ctx) { A._tone(784, 0.5, 0.06, 'sine'); setTimeout(() => A._tone(622, 0.8, 0.06, 'sine'), 260); } this.g.hud.toast(msg);
+    }
   }
   _kiosk() {
     const s = this.scene, g = new THREE.Group(); g.position.set(0, 0, -2);
@@ -202,7 +255,7 @@ export class Lobby {
     }
     P.pos.x = nx; P.pos.z = nz; P.pos.y = 0;
     if (P.flags.moving) { P.stepDist += Math.hypot(P.vel.x, P.vel.z) * dt; if (P.stepDist > (P.flags.sprinting ? 2.6 : 1.9)) { P.stepDist = 0; this.g.audio.step('stone', P.flags.sprinting); } }
-    this.door.material.color.setRGB(1, 0.93 + Math.sin(this.t * 2) * 0.03, 0.78);
+    this.door.material.color.setRGB(1, 0.93 + Math.sin(this.t * 2) * 0.03, 0.78); this._life(dt);
     animateScoutmaster(this.meyers, this.t); this.plush.userData.head.rotation.set(Math.sin(this.t * 0.8) * 0.06, Math.sin(this.t * 0.5) * 0.25, Math.sin(this.t * 0.6) * 0.05);
   }
   target() { // what the player is looking at, if close enough
