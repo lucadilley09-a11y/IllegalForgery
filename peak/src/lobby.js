@@ -142,7 +142,7 @@ export class Lobby {
     // the airliner parked outside the window, on a tarmac
     const tar = new THREE.Mesh(new THREE.PlaneGeometry(90, 100), mat(0x80858d)); tar.rotation.x = -Math.PI / 2; tar.position.set(-62, -0.03, 0); s.add(tar);
     const line = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 100), mat(0xf2c14e)); line.rotation.x = -Math.PI / 2; line.position.set(-24, -0.02, 0); s.add(line);
-    d.place('plane', -34, 0, -4, 0, 1.5); d.place('plane', -50, 0, 34, 0.15, 1.1);
+    d.place('plane', -34, 0, -4, 0, 1.5);
     d.flush(s);
   }
   // ---- life in the hall: queues at the check-in desks, people crossing the floor, a baggage tug out on the tarmac, and announcements --------------------------
@@ -159,12 +159,11 @@ export class Lobby {
     // standing in line at the two check-in desks
     for (const [dx, n] of [[-14.2, 3], [-8.6, 2]]) for (let i = 0; i < n; i++) make(dx + 0.9 + (rnd() - 0.5) * 0.3, -9.9 + i * 1.05, (rnd() - 0.5) * 0.3, null, 0);
     // two chatting by the windows
-    make(-15.3, -0.6, -1.1, null, 0); make(-15.3, 0.7, -2.0, null, 0);
+    make(-15.3, -0.2, -1.1, null, 0); make(-15.3, 0.9, -2.0, null, 0);
     // walking about (they keep to the open floor between the furniture)
     make(-4, 8, 0, [[-4, 8], [3, 4], [8.5, 9], [2, 11], [-5, 6]], 1.25);
     make(9, -9, 0, [[9, -9], [4, -5], [-3, -6], [-7, -2], [-6, 4]], 1.05);
     make(13, 2, 0, [[13, 2], [9, 8], [1.5, 7], [-2.5, 1.5], [3, -7], [12, -6]], 1.35);
-    make(-2, 11, 0, [[-2, 11], [-10, 9], [-11.5, 5]], 0.95);
   }
   // a tug and two luggage carts shuttling along the tarmac outside the glass
   _tarmac() {

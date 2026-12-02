@@ -18,7 +18,7 @@ export function makeSea(terrain) {
   const tex = new THREE.DataTexture(data, w, h, THREE.RedFormat, THREE.UnsignedByteType); tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
   const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
     uTime: { value: 0 }, uDepth: { value: tex }, uRect: { value: new THREE.Vector4(X0, Z0, X1 - X0, Z1 - Z0) },
-    uShallow: { value: new THREE.Color(0x8fe6d2) }, uMid: { value: new THREE.Color(0x35b5c4) }, uDeep: { value: new THREE.Color(0x1f7ea8) }, uFoam: { value: new THREE.Color(0xf4fbf6) }, uSun: { value: new THREE.Color(0xfff2c8) },
+    uShallow: { value: new THREE.Color(0x86d9cf) }, uMid: { value: new THREE.Color(0x3fa6bd) }, uDeep: { value: new THREE.Color(0x2b74a2) }, uFoam: { value: new THREE.Color(0xf4fbf6) }, uSun: { value: new THREE.Color(0xfff2c8) },
   }]);
   const mat = new THREE.ShaderMaterial({
     uniforms, fog: true, transparent: true, depthWrite: false,
@@ -56,4 +56,28 @@ export function makeSea(terrain) {
   });
   const m = new THREE.Mesh(new THREE.PlaneGeometry(1600, 900, 1, 1), mat); m.rotation.x = -Math.PI / 2; m.position.set(0, CFG.seaLevel, 400); m.renderOrder = 2;
   return m;
+}
+
+// Lava: a thick, slow, molten surface. A dark red crust with bright yellow-orange channels flowing through it and a few pulses of brighter glow; the colours go above 1 so
+// the glow blooms. One shared material for every pool (it uses world position, so each pool shows a different part of the pattern).
+export function makeLavaMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 } }, fog: false,
+    vertexShader: 'varying vec3 vW; void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }',
+    fragmentShader: `uniform float uTime; varying vec3 vW;
+      float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+      float fbm(vec2 p){ return noise(p) * 0.55 + noise(p * 2.1 + 7.0) * 0.3 + noise(p * 4.3 + 3.0) * 0.15; }
+      void main(){
+        vec2 p = vW.xz * 0.55; float t = uTime * 0.06;
+        vec2 q = vec2(fbm(p + vec2(t, 0.0)), fbm(p + vec2(0.0, -t) + 4.0));
+        float n = fbm(p + q * 1.6 + vec2(t * 0.7, t * 0.4));
+        float crack = 1.0 - smoothstep(0.0, 0.07, abs(n - 0.5));               // thin bright channels where the crust has split
+        float crust = smoothstep(0.38, 0.62, fbm(p * 1.7 - q * 1.2 + 11.0));    // darker, cooler skin that drifts over the top
+        vec3 base = mix(vec3(0.95, 0.20, 0.04), vec3(0.55, 0.07, 0.02), crust);
+        vec3 col = base + vec3(1.0, 0.62, 0.12) * crack * (1.3 + 0.5 * sin(uTime * 1.3 + n * 9.0)) + vec3(0.9, 0.35, 0.05) * smoothstep(0.55, 0.9, n) * 0.5;
+        col *= 1.9;
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+  });
 }

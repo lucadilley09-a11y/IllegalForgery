@@ -62,6 +62,13 @@ export class Terrain {
       const x = k === 0 ? 0 : Math.round((rnd() - 0.5) * 50 * (this.shape === 'open' ? 1 : 0.3) + (this.shape === 'open' ? 0 : this.spine(zOfT(t))));
       this.camps.push({ id: ids[k], x, z: Math.round(zOfT(t)), t, wallZ: k > 0 && k < 6 ? Math.round(zOfT(BIOMES[k - 1].t1 - 0.012)) : null, lit: k === 0 });
     });
+    // lava lakes (the Caldera and the Kiln): bowls cut into the slope, flattened in generate(), each with a ledge of rock round it
+    this.pools = []; { const pr = mulberry32(this.seed ^ 0x1a7a); let tries = 0;
+      while (this.pools.length < 12 && tries++ < 400) {
+        const t = 0.565 + pr() * (0.865 - 0.565), z = Math.round(zOfT(t)), r = 3 + pr() * pr() * 8, x = this.shape === 'open' ? (pr() - 0.5) * 150 : this.spine(z) + (pr() - 0.5) * 70;
+        if (Math.abs(x) > 85 || this.camps.some((c) => Math.hypot(c.x - x, c.z - z) < r + 26 || (c.wallZ !== null && Math.abs(c.wallZ - z) < r + 8)) || this.pools.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + r + 14)) continue;
+        this.pools.push({ x, z, r });
+      } }
     const plan = CFG.mountain.bands.map((n, i) => [i, Math.max(1, n + (i === 0 ? 0 : this.bandJit[i]))]);
     for (const [bi, count] of plan) {
       const b = BIOMES[bi];
@@ -119,6 +126,15 @@ export class Terrain {
         H[j * W1 + i] = h;
       }
       if (j % 40 === 0) { onProgress?.(j / NZ * 0.6); await new Promise((r) => setTimeout(r, 0)); }
+    }
+    // The lava bowls: level the ground under each pool (the slope above is cut back into a wall, the slope below is built up into a lip)
+    for (const q of this.pools) {
+      const ci = Math.round(q.x - X0), cj = Math.round(q.z - Z0); let sum = 0, cnt = 0;
+      for (let a = 0; a < 16; a++) { const i = Math.round(ci + Math.cos(a * 0.3927) * (q.r + 1)), j = Math.round(cj + Math.sin(a * 0.3927) * (q.r + 1)); if (i >= 0 && i <= NX && j >= 0 && j <= NZ) { sum += H[j * W1 + i]; cnt++; } }
+      q.y = sum / Math.max(1, cnt) - 0.4; const R1 = q.r + 5;
+      for (let j = Math.max(0, cj - Math.ceil(R1)); j <= Math.min(NZ, cj + Math.ceil(R1)); j++) for (let i = Math.max(0, ci - Math.ceil(R1)); i <= Math.min(NX, ci + Math.ceil(R1)); i++) {
+        const d = Math.hypot(i - ci, j - cj); if (d >= R1) continue; const w = 1 - smoothstep(q.r + 0.6, R1, d); H[j * W1 + i] = lerp(H[j * W1 + i], d < q.r + 0.6 ? q.y - 0.12 * (1 - d / (q.r + 0.6)) : q.y, w);
+      }
     }
     // Flatten a clearing for every camp so there is room to rest, cook and set up.
     for (const c of this.camps) {
@@ -269,4 +285,5 @@ export class Terrain {
     for (const c of camps) { const d = Math.hypot(x - c.x, z - c.z); if (d < 9) { const w = 1 - smoothstep(4, 9, d); out.lerp(_trail, w * 0.45); } }
   }
 }
+const _vein = new THREE.Color().setRGB(1.0, 0.42, 0.1, THREE.SRGBColorSpace), _pale = new THREE.Color().setRGB(0.55, 0.52, 0.58, THREE.SRGBColorSpace);
 const _trail = new THREE.Color().setRGB(0.62, 0.5, 0.36, THREE.SRGBColorSpace);

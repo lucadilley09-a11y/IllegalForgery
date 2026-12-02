@@ -230,6 +230,7 @@ export class Props {
         for (let a = 0; a < dens; a++) {
           const x = x0 + rnd() * CHUNK, z = z0 + rnd() * CHUNK;
           if (Math.abs(x) > 112) continue;
+          if (tr.pools?.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + 3)) continue;
           let nearCamp = false; for (const c of tr.camps) if (Math.hypot(x - c.x, z - c.z) < 14) nearCamp = true;
           for (const c of tr.camps) if (c.wallZ !== null && Math.abs(z - c.wallZ) < 14 && Math.abs(x - c.x) < 6) nearCamp = true;      // keep the way through each fog wall clear
           if (nearCamp) continue;

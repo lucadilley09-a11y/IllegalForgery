@@ -98,7 +98,7 @@ export class Intro {
   _skyTexture() {
     const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#6fa6dc'); gr.addColorStop(0.62, '#cfe4f2'); gr.addColorStop(1, '#f3efe4'); g.fillStyle = gr; g.fillRect(0, 0, 512, 256);
     const r = mulberry32(5); for (let i = 0; i < 46; i++) { const x = r() * 512, y = 120 + r() * 130, w = 30 + r() * 80; for (const dx of [-512, 0, 512]) { const rg = g.createRadialGradient(x + dx, y, 2, x + dx, y, w); rg.addColorStop(0, 'rgba(255,255,255,0.85)'); rg.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = rg; g.fillRect(x + dx - w, y - w, w * 2, w * 2); } }
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; return t;
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(0.3, 0.5); return t;
   }
   skip() { if (this.t < END - 0.3) { this.t = END - 0.3; this.skipped = true; } }
   update(dt) {

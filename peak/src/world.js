@@ -6,12 +6,12 @@ import { CFG } from './config.js';
 import { Terrain, tOfZ } from './terrain.js';
 import { Props, collideProps, nearestProp } from './props.js';
 import { Creatures } from './creatures.js';
-import { makeSea } from './water.js';
+import { makeSea, makeLavaMaterial } from './water.js';
 import { wreckModel, mergeByColour, campPart, solidGroup } from './intro.js';
 import { BIOMES, envAt } from './biomes.js';
 import { ITEMS, makeItem, buildItemModel, addHull } from './items.js';
 import { mulberry32, lerp, clamp, smoothstep } from './rng.js';
-import { makeDetailTexture, addGrain } from './detail.js';
+import { makeDetailTexture, addGrain, veinRange } from './detail.js';
 
 const _tc = {}, _pc = {}, _n = new THREE.Vector3(), _ax = new THREE.Vector3(), _q = new THREE.Vector3(), _m4 = new THREE.Matrix4(), _qt = new THREE.Quaternion(), _sc = new THREE.Vector3(), _Y = new THREE.Vector3(0, 1, 0);
 const LOOT = {
@@ -36,6 +36,7 @@ export class World {
   async init(onProgress) {
     const sc = this.scene, T = this.terrain;
     await T.generate(onProgress);
+    veinRange.value.set(40 - BIOMES[4].t0 * 1000, 40 - BIOMES[4].t1 * 1000, 40 - BIOMES[3].t0 * 1000, 40 - BIOMES[3].t1 * 1000);
     this.detail = makeDetailTexture(); this.terrainMat = addGrain(toonMat({ vertexColors: true }), this.detail, 1);
     T.buildMeshes(sc, this.terrainMat, onProgress);
     await new Promise((r) => setTimeout(r, 0));
@@ -159,7 +160,7 @@ export class World {
     for (let i = 0; i < 90; i++) { const x = rnd() * 512, y = rnd() * 256, r = 40 + rnd() * 80, gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(235,240,245,0.55)'); gr.addColorStop(1, 'rgba(235,240,245,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
     g.fillStyle = 'rgba(232,238,243,0.55)'; g.fillRect(0, 0, 512, 256);
     g.globalCompositeOperation = 'destination-in'; const fade = g.createLinearGradient(0, 0, 0, 256); fade.addColorStop(0, 'rgba(0,0,0,0)'); fade.addColorStop(0.28, 'rgba(0,0,0,1)'); fade.addColorStop(0.78, 'rgba(0,0,0,1)'); fade.addColorStop(1, 'rgba(0,0,0,0.25)'); g.fillStyle = fade; g.fillRect(0, 0, 512, 256); g.globalCompositeOperation = 'source-over';
-    const t = new THREE.CanvasTexture(cv); t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping; t.repeat.set(3, 1); t.colorSpace = THREE.SRGBColorSpace; return t;
+    const t = new THREE.CanvasTexture(cv); t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping; t.repeat.set(0.74, 1); t.offset.set(0.1, 0); t.colorSpace = THREE.SRGBColorSpace; return t;
   }
   // True when no tree, rock or bush collider is within r of the spot (used so crates, items and lava never spawn inside them).
   spotFree(x, z, r) { let ok = true; this.props.near(x, z, r + 4, (c) => { if (Math.hypot(c.x - x, c.z - z) < c.r + r) ok = false; }); return ok; }
@@ -177,18 +178,12 @@ export class World {
 
   // ---- lava, loot -----------------------------------------------------------------------------------------------
   _lava() {
-    const T = this.terrain, rnd = mulberry32(this.seed ^ 0x1a7a), lavaM = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff6a1a).multiplyScalar(3.4), fog: false });
+    const T = this.terrain, rnd = mulberry32(this.seed ^ 0x1a7a), lavaM = makeLavaMaterial(); this.lavaMat = lavaM; this.lavaLight = new THREE.PointLight(0xff6422, 0, 34, 1.3); this.scene.add(this.lavaLight);
     const rimM = toonMat({ color: 0x1e1615 });
-    const t0 = 0.56, t1 = 0.86; let tries = 0;
-    while (this.lava.length < 22 && tries++ < 2000) {
-      const relax = Math.min(1, tries / 1200);       // the mountain is steep, so flat spots are rare: the longer the search, the more tilt a pool may sit on
-      const t = t0 + rnd() * (t1 - t0), z = 40 - t * 1000, x = (rnd() - 0.5) * 190, r = 2 + rnd() * 3.6;
-      if (Math.abs(x) > 100) continue; if (this.camps.some((c) => Math.hypot(c.x - x, c.z - z) < r + 22)) continue; if (!this.spotFree(x, z, r + 1.2)) continue;
-      T.normalAt(x, z, _n); if (_n.y < 0.9 - 0.2 * relax) continue;
-      let flat = true, top = T.heightAt(x, z); for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r]]) { const hh = T.heightAt(x + dx, z + dz); top = Math.max(top, hh); if (Math.abs(hh - T.heightAt(x, z)) > 0.7 + 1.2 * relax) flat = false; } if (!flat) continue;
-      const y = top + 0.06;
-      const d = new THREE.Mesh(new THREE.CircleGeometry(r, 18), lavaM); d.rotation.x = -Math.PI / 2; d.position.set(x, y, z);
-      const rim = new THREE.Mesh(new THREE.RingGeometry(r, r + 0.5, 18), rimM); rim.rotation.x = -Math.PI / 2; rim.position.set(x, y + 0.02, z);
+    for (const q of T.pools) {
+      const x = q.x, z = q.z, r = q.r, y = q.y + 0.0;
+      const d = new THREE.Mesh(new THREE.CircleGeometry(r, 28), lavaM); d.rotation.x = -Math.PI / 2; d.position.set(x, y, z);
+      const rim = new THREE.Mesh(new THREE.RingGeometry(r, r + 0.6, 28), rimM); rim.rotation.x = -Math.PI / 2; rim.position.set(x, y + 0.02, z);
       this.scene.add(d, rim); d.add(rim); rim.position.set(0, 0, 0.02); rim.rotation.set(0, 0, 0); this.lava.push({ x, z, y, r, mesh: d });
     }
   }
@@ -428,7 +423,10 @@ export class World {
     for (const l of this.lava) l.mesh.visible = Math.hypot(p.x - l.x, p.z - l.z) < 260;
     for (const r of this.ropes) { const near = Math.hypot(p.x - r.x, p.z - r.z) < 160; r.mesh.visible = r.knot.visible = near; if (!near) continue; const moving = r.hold >= 0 || r.pts.some((q) => Math.abs(q.x - q.px) + Math.abs(q.y - q.py) + Math.abs(q.z - q.pz) > 1e-4); if (moving || (r.sleep += dt) < 1) { if (moving) r.sleep = 0; this._ropeStep(r, Math.min(dt, 1 / 30)); this._ropeDraw(r); } }
     // lava shimmer
-    for (const l of this.lava) l.mesh.material.color.setRGB(3.4, (0.35 + 0.12 * Math.sin(this.time * 2)) * 3.4, 0.27);
+    if (this.lavaMat) this.lavaMat.uniforms.uTime.value = this.time;
+    // the warm glow lava throws on the rock around it: one light, moved to the pool nearest the player
+    { let bl = null, bd = 60; for (const l of this.lava) { const d = Math.hypot(l.x - p.x, l.z - p.z) - l.r; if (d < bd) { bd = d; bl = l; } }
+      if (bl) { this.lavaLight.position.set(bl.x + (p.x - bl.x) * 0.15, bl.y + 1.6 + bl.r * 0.2, bl.z + (p.z - bl.z) * 0.15); this.lavaLight.intensity = (8 + bl.r * 2.2) * (1 - bd / 60) * (0.85 + 0.15 * Math.sin(this.time * 2.3 + bl.x)); } else this.lavaLight.intensity = 0; }
     // loose items: fall, bob, spin
     for (const it of this.items) { it.age += dt; this._itemPhysics(it, dt); }
     for (const it of this.items) {

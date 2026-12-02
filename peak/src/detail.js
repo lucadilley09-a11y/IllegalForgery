@@ -4,6 +4,8 @@ import * as THREE from 'three';
 
 // 1 = full grain (eight texture reads per pixel), 0 = only the broad painted blotches (two reads): the quality ladder flips this on slow GPUs
 export const grainLevel = { value: 1 };
+// z ranges (world) of the Caldera and the Kiln: (kiln start, kiln end, caldera start, caldera end). Inside them, rock shows hairline cracks: pale in the Caldera, glowing orange in the Kiln.
+export const veinRange = { value: new THREE.Vector4(1e9, 1e9, 1e9, 1e9) };
 // The 1024 x 1024 painted detail texture is made once, offline (assets/detail.png): broad brush blotches, chunky variation, fine grit and faint stone cracks, all tiling
 // seamlessly. It is loaded before the world is built; if it cannot load, the small texture made below is used instead.
 let HI = null;
@@ -35,10 +37,10 @@ export function makeDetailTexture(size = 256) {
 // Adds triplanar grain to a Lambert material: one coarse and one fine sample, fading out with distance.
 export function addGrain(material, tex, strength = 1, flat = false) {
   material.onBeforeCompile = (sh) => {
-    sh.uniforms.detailMap = { value: tex }; sh.uniforms.grain = { value: strength }; sh.uniforms.grainLevel = grainLevel;
+    sh.uniforms.detailMap = { value: tex }; sh.uniforms.grain = { value: strength }; sh.uniforms.grainLevel = grainLevel; sh.uniforms.veinRange = veinRange;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNor;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(position, 1.0)).xyz;\nvWNor = normalize(mat3(modelMatrix) * normal);');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNor;\nuniform sampler2D detailMap;\nuniform float grain;\nuniform float grainLevel;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNor;\nuniform sampler2D detailMap;\nuniform float grain;\nuniform float grainLevel;\nuniform vec4 veinRange;\nfloat kCrack = 0.0;')
       .replace('#include <color_fragment>', `#include <color_fragment>
       {
         float fade = 1.0 - smoothstep(35.0, 120.0, length(vViewPosition)), m = 1.0;
@@ -50,11 +52,25 @@ export function addGrain(material, tex, strength = 1, flat = false) {
           m = (0.62 + 0.9 * a) * (0.8 + 0.4 * b);
         }
         // broad painted blotches: patches of the surface a little lighter or darker, as if laid in with a wide brush
-        float mot = texture2D(detailMap, vWPos.xz * 0.011 + vWPos.y * 0.006).r, mot2 = texture2D(detailMap, vWPos.xz * 0.037 - vWPos.y * 0.02).r;
+        // (sampled from three directions like the grain, so a cliff face gets the same brush strokes as flat ground: nothing is smeared down the wall)
+        vec3 bn = ${flat ? 'normalize(cross(dFdx(vWPos), dFdy(vWPos)))' : 'normalize(vWNor)'}, bw = pow(abs(bn), vec3(3.0)); bw /= (bw.x + bw.y + bw.z);
+        float mot = texture2D(detailMap, vWPos.zy * 0.011).r * bw.x + texture2D(detailMap, vWPos.xz * 0.011).r * bw.y + texture2D(detailMap, vWPos.xy * 0.011).r * bw.z;
+        vec2 sideUV = abs(bn.x) > abs(bn.z) ? vWPos.zy : vWPos.xy;
+        float mot2 = texture2D(detailMap, vWPos.xz * 0.037 + 0.31).r * (bw.y * 0.9 + 0.1) + texture2D(detailMap, sideUV * 0.037 + 0.57).r * (1.0 - bw.y) * 0.9;
+        mot2 = mix(mot2, 0.5, 0.0);
         float farFade = 1.0 - smoothstep(70.0, 260.0, length(vViewPosition));
         diffuseColor.rgb *= mix(1.0, (0.80 + 0.46 * mot) * (0.92 + 0.16 * mot2), grain * farFade);
         diffuseColor.rgb *= mix(1.0, m, grain * fade);
-      }`);
+        // hairline cracks in the volcanic stages: the contour lines of the coarse stone pattern, drawn on whichever side of the rock faces you
+        float kMask = (1.0 - smoothstep(veinRange.x - 6.0, veinRange.x + 6.0, vWPos.z)) * smoothstep(veinRange.y - 6.0, veinRange.y + 6.0, vWPos.z), cMask = (1.0 - smoothstep(veinRange.z - 6.0, veinRange.z + 6.0, vWPos.z)) * smoothstep(veinRange.w - 6.0, veinRange.w + 6.0, vWPos.z);
+        if (kMask + cMask > 0.01) {
+          float cv = texture2D(detailMap, vWPos.zy * 0.035, 4.5).r * bw.x + texture2D(detailMap, vWPos.xz * 0.035, 4.5).r * bw.y + texture2D(detailMap, vWPos.xy * 0.035, 4.5).r * bw.z;
+          kCrack = 1.0 - smoothstep(0.0, 0.0042, abs(cv - 0.47)); kCrack *= 0.55 + 0.45 * mot2;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.6, 0.66), kCrack * cMask * 0.4);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.05, 0.02), kCrack * kMask * 0.6);
+          kCrack *= kMask;
+        }
+      }`).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.36, 0.08) * kCrack * 1.1;');
   };
   material.customProgramCacheKey = () => 'grain';
   return material;
