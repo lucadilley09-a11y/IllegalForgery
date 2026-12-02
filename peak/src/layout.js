@@ -3,7 +3,7 @@
 import { smoothstep, lerp, clamp } from './rng.js';
 
 export const SC = 1.6;                  // metres in the game for one u
-export const LEN_U = 3180;              // length of the route in u (from the water's edge to the summit)
+export const LEN_U = 2790;              // length of the route in u (from the water's edge to the summit)
 export const LEN = LEN_U * SC;
 export const START_Z = 40;              // z of the water's edge
 export const tOfZ = (z) => (START_Z - z) / LEN;
@@ -12,13 +12,13 @@ export const suOfZ = (z) => (START_Z - z) / SC;
 export const zOfSu = (s) => START_Z - s * SC;
 
 // Height (u) of the ground along the middle of the route, by distance from the water's edge (u). Between the points the ground eases from one level to the next.
-// No wall is steeper than about 60 degrees on average, so every ledge (see terrain.js) is wide enough to stand on in a 2 m grid.
+// In the real island these steps are smooth steep faces (about 55 to 80 degrees) covered in huge rocks that you climb, not stairs: see props.js, which strews the faces.
 const PROFILE = [
   [0, -4], [70, 0], [440, 26], [470, 36],                     // the beach: long, flat, sandy
-  [640, 300], [700, 258], [800, 255],                         // the Shore cliff, then the first plateau
-  [1010, 540], [1420, 536],                                   // the Tropics climb, then the first big plateau
-  [1500, 425], [1580, 422], [1660, 536], [1760, 536],         // a valley (the Mesa canyon) and out again
-  [1980, 888], [2100, 832], [2430, 830],                      // the big step up, then the plateau of the Caldera
+  [560, 300], [625, 262], [745, 255],                         // the Shore cliff, then the first plateau
+  [905, 540], [1350, 536],                                    // the Tropics climb, then the first big plateau
+  [1405, 405], [1490, 400], [1530, 536], [1630, 536],         // a valley (the Mesa canyon) and out again
+  [1745, 888], [1910, 832], [2330, 830],                      // the big step up, then the plateau of the Caldera
 ];
 export function profile(s) {
   if (s <= PROFILE[0][0]) return PROFILE[0][1];
@@ -32,7 +32,7 @@ export function profile(s) {
 export function slope(s) { return Math.abs(profile(s + 6) - profile(s - 6)) / 12; }
 
 // half-width of the island (u) at each distance: the sea on both sides of the beach, then the edge of each plateau
-const WIDTH = [[0, 215], [440, 230], [650, 170], [1010, 165], [1760, 200], [1990, 330], [2430, 345], [2860, 335], [3180, 300]];
+const WIDTH = [[0, 215], [440, 230], [620, 160], [1000, 160], [1700, 200], [1800, 330], [2300, 345], [2420, 215], [2790, 150]];
 export function halfWidth(s) {
   if (s <= WIDTH[0][0]) return WIDTH[0][1];
   for (let i = 1; i < WIDTH.length; i++) { const a = WIDTH[i - 1], b = WIDTH[i]; if (s <= b[0]) return lerp(a[1], b[1], smoothstep(a[0], b[0], s)); }
@@ -40,7 +40,7 @@ export function halfWidth(s) {
 }
 
 // The volcano: centre, the floor of the Kiln, the rim, and the outer foot. The way in is a gorge cut through the outer wall at the entry.
-export const VOLC = { s: 2857, floor: 770, rim: 1250, rIn: 60, rRim: 327, rOut: 427, entry: 2430 };
+export const VOLC = { s: 2565, floor: 770, rim: 1250, rIn: 45, rRim: 215, rOut: 290, entry: 2275 };
 // ground height of the volcano at radius r (u) from the centre
 export function volcanoHeight(r, base) {
   const V = VOLC;
@@ -50,8 +50,8 @@ export function volcanoHeight(r, base) {
   return V.floor;                                                                                           // the floor, with the lava lake on it
 }
 
-// where the camps are (u): the crash site, then the top of each stage, then the summit on the rim
-export const CAMP_SU = [190, 655, 1020, 1990, 2415, 3169];
+// where the camps are (u): the crash site (close to the foot of the Shore cliff), then the top of each stage, then the summit on the rim
+export const CAMP_SU = [330, 585, 910, 1738, 2262, 2770];
 // the stages along the route, as fractions of its length (the camp of each stage is at its end)
-export const STAGE_T = { shore: [0, 668 / LEN_U], jungle: [668 / LEN_U, 1033 / LEN_U], cold: [1033 / LEN_U, 2003 / LEN_U], caldera: [2003 / LEN_U, 2455 / LEN_U], kiln: [2455 / LEN_U, 3150 / LEN_U], peak: [3150 / LEN_U, 1] };
+export const STAGE_T = { shore: [0, 598 / LEN_U], jungle: [598 / LEN_U, 923 / LEN_U], cold: [923 / LEN_U, 1751 / LEN_U], caldera: [1751 / LEN_U, 2290 / LEN_U], kiln: [2290 / LEN_U, 2755 / LEN_U], peak: [2755 / LEN_U, 1] };
 export const clampSu = (s) => clamp(s, 0, LEN_U);

@@ -237,8 +237,11 @@ export class Props {
           if (T[name].hazard) { rec.hazard = T[name].hazard; this.hazards.push(rec); } this.addCollider(rec); return rec;
         };
         const clear = (x, z, r) => { let ok = !this.reserved.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + r); this.near(x, z, r + 4, (c) => { if (Math.hypot(c.x - x, c.z - z) < c.r + r + 0.25) ok = false; }); return ok; };
+        // the real island plants things in groups (clumps of stone pillars on the beach, stands of trees): about half of everything goes round a few centres per chunk
+        const cl = [0, 1, 2, 3].map(() => [x0 + rnd() * CHUNK_M, z0 + rnd() * CHUNK_M, 9 + rnd() * 16]);
         for (let a = 0; a < dens; a++) {
-          const x = x0 + rnd() * CHUNK_M, z = z0 + rnd() * CHUNK_M;
+          let x = x0 + rnd() * CHUNK_M, z = z0 + rnd() * CHUNK_M;
+          if (rnd() < 0.5) { const c = cl[(rnd() * 4) | 0], ang = rnd() * 6.283, d = Math.abs(rnd() + rnd() - 1) * c[2]; x = c[0] + Math.cos(ang) * d; z = c[1] + Math.sin(ang) * d; }
           if (Math.abs(x) > tr.limitX(z) - 6) continue;
           if (tr.pools?.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + 3)) continue;
           let nearCamp = false; for (const c of tr.camps) if (Math.hypot(x - c.x, z - c.z) < 14) nearCamp = true;
@@ -258,13 +261,15 @@ export class Props {
           placed.push(q); reg(name, q.x, q.y, q.z, q.sc, q.rot); q.reg = true;
         }
         // rock outcrops studding the steep faces: they break up the cliff silhouette and give the hands something to hold
-        const rid = 'rock_' + id, outs = id === 'shore' ? 3 : 14 + ((rnd() * 8) | 0);
-        for (let a = 0; a < outs * 3 && placed.filter((q) => q.out).length < outs; a++) {
+        // How much of this chunk is steep decides how many rocks it gets: the real island's steep faces are smooth and covered in big rocks (about one per 100 m^2), and those rocks are what you climb.
+        let steep = 0; for (let k = 0; k < 24; k++) { const sx = x0 + rnd() * CHUNK_M, sz = z0 + rnd() * CHUNK_M; tr.normalAt(sx, sz, nrm); if (nrm.y < 0.6) steep++; }
+        const rid = 'rock_' + id, outs = Math.round(steep / 24 * 170) + (id === 'shore' ? 2 : 6); let outN = 0;
+        for (let a = 0; a < outs * 6 && outN < outs; a++) {
           const x = x0 + rnd() * CHUNK_M, z = z0 + rnd() * CHUNK_M; if (Math.abs(x) > tr.limitX(z) - 8) continue;
-          tr.normalAt(x, z, nrm); if (nrm.y > 0.55) continue;
-          const v = [1, 2, 3, 4][(rnd() * 4) | 0], sc = 0.8 + rnd() * 0.9, R = [1, 1.55, 2.1, 1.35, 1.75][v] * sc, y = tr.heightAt(x, z);
+          tr.normalAt(x, z, nrm); if (nrm.y > 0.6) continue;
+          const v = [1, 2, 3, 4][(rnd() * 4) | 0], sc = (1.1 + rnd() * 1.6) * (rnd() < 0.22 ? 1.7 : 1), R = [1, 1.55, 2.1, 1.35, 1.75][v] * sc, y = tr.heightAt(x, z);
           const ox = x + nrm.x * R * 0.4, oz = z + nrm.z * R * 0.4; if (buriedAt(tr, ox, y + nrm.y * R * 0.4 - R * 0.3 + R * 0.4, oz, R * 0.8) || !clear(ox, oz, R * 0.8) || tr.camps.some((c) => Math.hypot(ox - c.x, oz - c.z) < 14 || (c.wallZ !== null && Math.abs(oz - c.wallZ) < 12 && Math.abs(ox - c.x) < 6))) continue;
-          const q = { name: T[rid + v] ? rid + v : rid + (1 + (v & 1)), x: ox, y: y + nrm.y * R * 0.4 - R * 0.3, z: oz, rot: rnd() * 6.283, sc, tint: 0.85 + rnd() * 0.25, out: true }; placed.push(q); reg(q.name, q.x, q.y, q.z, q.sc); q.reg = true;
+          const q = { name: T[rid + v] ? rid + v : rid + (1 + (v & 1)), x: ox, y: y + nrm.y * R * 0.4 - R * 0.3, z: oz, rot: rnd() * 6.283, sc, tint: 0.85 + rnd() * 0.25, out: true }; placed.push(q); outN++; reg(q.name, q.x, q.y, q.z, q.sc); q.reg = true;
         }
         if (!placed.length) { this._cur = null; return; }
         for (const small of [false, true]) {

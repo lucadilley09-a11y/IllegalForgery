@@ -86,28 +86,22 @@ export class Terrain {
       const vcs = suOfZ(z) - VOLC.s, inVol = Math.abs(vcs) < VOLC.rOut + 12;
       for (let i = 0; i <= NX; i++) {
         const x = X0 + i * CELL, ax = Math.abs(x);
-        let h = P, tf = tfRow;
+        let h = P; const flat = 1 - tfRow;
         // the hills on top of the plateaus, and the grain of the ground
-        h += fade * ((n.fbm(x / 70, z / 70, 4) - 0.5) * 2 * amp + (n.fbm(x / 17, z / 17, 3) - 0.5) * 2 * 2.6 + (n.fbm(x / 170 + ph, z / 170, 3) - 0.5) * 2 * 9 * (1 - tf));
+        // gentle rolling ground (the real island's base is smooth: hills of 10 to 25 degrees), with rocks added on top by props.js
+        h += fade * ((n.fbm(x / 70, z / 70, 4) - 0.5) * 2 * amp * 0.7 + (n.fbm(x / 24, z / 24, 3) - 0.5) * 2 * 1.8 + (n.fbm(x / 170 + ph, z / 170, 3) - 0.5) * 2 * 15 * flat + (n.fbm(x / 90 + ph, z / 90 + 9, 3) - 0.5) * 2 * 7 * flat);
         const rk = smoothstep(0.58, 0.78, n.fbm(x / 26 + 40, z / 26 - 12, 3));
-        h += fade * rk * ramp * (0.35 + n.ridged(x / 14, z / 14, 3));
+        h += fade * rk * ramp * 0.4 * (0.35 + n.ridged(x / 20, z / 20, 3));
         let lava = false;
         if (inVol) {      // the volcano: the outer slope, the crater wall inside, the floor, and a gorge cut through the rim for the way in
           const dx = x / SC, r = Math.hypot(dx, vcs);
           if (r < VOLC.rOut) {
-            const base = pu, hv = volcanoHeight(r, base) * SC; h = hv + (h - P) * 0.5; tf = 1;
+            const base = pu, hv = volcanoHeight(r, base) * SC; h = hv + (h - P) * 0.5;
             if (vcs < 0 && r > VOLC.rIn - 4) {        // the gorge through the outer wall: a floor that runs down to the crater, with the wall left standing on either side
               const ramp2 = lerp(base, VOLC.floor, smoothstep(VOLC.rOut, VOLC.rIn + 2, r)) * SC, ch = 1 - smoothstep(7, 16, ax);
-              h = lerp(h, ramp2, ch); if (ch > 0.5) tf = 0;
+              h = lerp(h, ramp2, ch);
             }
-            if (r < VOLC.rIn) tf = 0;
           }
-        }
-        // terraces: the steep parts of the route become ledges with short walls between them, and the lane is cut into smaller steps
-        if (tf > 0.02) {
-          const lm = 1 - smoothstep(10, 26, Math.abs(x - lane)), warp = (n.fbm(x / 55 + ph, z / 55 + 31, 2) - 0.5) * 22 + (n.fbm(x / 14, z / 14 + 5, 2) - 0.5) * 3;
-          const q = (st) => { const v = (h + warp) / st, f = Math.floor(v), fr = v - f; return (f + smoothstep(0.72, 1.0, fr)) * st; };
-          h = lerp(h, lerp(q(16), q(8), lm), tf);
         }
         for (let k = 0; k < towers.length; k++) { const q = towers[k], d = Math.hypot(x - q.x, z - q.z); if (d < q.r * 1.9) h += q.h * (1 - smoothstep(q.r * 0.7, q.r * 1.9, d)); }
         h -= 260 * smoothstep(W - 36, W + 30, ax);             // beyond the edge of the plateau the ground falls away (and at the Shore, into the sea)

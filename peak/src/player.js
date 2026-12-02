@@ -83,7 +83,7 @@ export class Player {
       v3.copy(v2).sub(this.vel); const l = v3.length(), mx = P.accel * dt; if (l > mx) v3.multiplyScalar(mx / l); this.vel.add(v3);
       this.vel.y -= 1.2 * dt * 30 * 0; // contact is kept by the push below
     } else this.vel.set(0, 0, 0);
-    this.vel.y -= 1.0; // gentle press into the ground keeps contact on slopes
+    this.vel.addScaledVector(gn, -1.0); // a gentle press straight into the ground keeps contact on slopes (straight into it, so you never creep downhill when standing still)
     if (F.sprinting) { sv.drain(S.sprint, dt); F.exert = true; }
     this.coyote = 0.12;
     if (this.jumpBuf > 0 && sv.canExert && this.recover < 0.28) {

@@ -47,10 +47,10 @@ export class Hands {
     if (this.armRig) { const sync = () => { this.armRig.root.visible = this.arms.some((a) => a._vis); }; for (const a of this.arms) { a._vis = true; Object.defineProperty(a.group, 'visible', { get() { return a._vis; }, set(v) { a._vis = v; sync(); } }); } }   // hiding the arms hides the rig
     this.heldGroup = new THREE.Group(); scene.add(this.heldGroup); this.model = null; this.hold = null;
     this.nr = {};
-    // your own shoes, seen when you look down: brown shoe, cream sock, a short leg
+    // your own shoes, seen when you look down (just the shoes, no leg)
     const shoeMat = toonMat({ color: 0x7a4a2c }), sole = toonMat({ color: 0x2b2521 }), sock = toonMat({ color: 0xf1ead6 }), pants = toonMat({ color: 0x55657a });
     this.feet = [0, 1].map(() => { const g = new THREE.Group(); const sh = new THREE.Mesh(new THREE.SphereGeometry(0.15, 24, 16), shoeMat); sh.scale.set(1, 0.78, 1.5); sh.position.set(0, 0.1, -0.06); const so = new THREE.Mesh(new THREE.SphereGeometry(0.15, 20, 10), sole); so.scale.set(1.04, 0.3, 1.52); so.position.set(0, 0.035, -0.06);
-      const sk = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.115, 0.14, 18), sock); sk.position.set(0, 0.24, 0.07); const lg = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.09, 0.5, 18), pants); lg.position.set(0, 0.57, 0.08); g.add(sh, so, sk, lg); g.visible = false; scene.add(g); return g; });
+      const sk = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.115, 0.14, 18), sock); sk.position.set(0, 0.24, 0.07); const lg = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.09, 0.5, 18), pants); lg.position.set(0, 0.57, 0.08); g.add(sh, so); g.visible = false; scene.add(g); return g; });
   }
   // Your own first-person arms from a custom model (the same upper arm, forearm and hand pieces the scouts use), or null for the default arms.
   // your own arms take the colour other players see on your scout (your slot's colour), so first person and third person agree

@@ -1,6 +1,6 @@
 // Every number that decides how the game feels lives here, so tuning never means hunting through code.
 export const CFG = {
-  grid: { X0: -560, NX: 560, Z0: -5060, NZ: 2550, CELL: 2 }, // terrain grid (2 m cells): x is 1,120 m wide, z runs from the water's edge (+40) up the whole 4.5 km route
+  grid: { X0: -560, NX: 560, Z0: -4540, NZ: 2290, CELL: 2 }, // terrain grid (2 m cells): x is 1,120 m wide, z runs from the water's edge (+40) up the whole 4.5 km route
   startZ: 20,
   // The mountain is mostly a vertical climb, like the real game: a steep overall rise, and several tall cliff bands in every stage with ledges to rest on between them.
   mountain: { rise: 520, cliffMul: 1.9, bands: [1, 4, 4, 4, 3, 3] },
@@ -9,8 +9,8 @@ export const CFG = {
   player: {
     R: 0.35, offs: [0.35, 0.95, 1.45], eye: 1.58, eyeCrouch: 1.05,
     walk: 4.3, sprint: 7.4, crouch: 2.2, jump: 7.3, gravity: 24, accel: 40, airAccel: 7, friction: 12,
-    walkableNy: 0.342,         // steeper than this (70 degrees) and you slip; on the way up to it you slow down more and more (see slope below)
-    slope: { from: 20, to: 70, uphill: 0.72, level: 0.5 },   // degrees where the slowdown starts and ends, and how much speed is lost at the steepest (going up / across or down)
+    walkableNy: 0.5,           // steeper than this (60 degrees) and you slip; below it you never slide, you only slow down a little (see slope below)
+    slope: { from: 15, to: 60, uphill: 0.45, level: 0.4 },   // degrees where the slowdown starts and ends, and how much speed is lost at the steepest (going up / across or down)
     reach: 1.0,                // how far from your chest a surface can be and still be grabbed
     hold: 0.52,                // distance your chest keeps from the wall while climbing
     climbUp: 1.55, climbSide: 1.35, climbDown: 1.9,
