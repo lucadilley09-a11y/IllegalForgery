@@ -5,6 +5,28 @@ import * as THREE from 'three';
 import { toonMat } from './toon.js';
 import { buildScoutmaster, animateScoutmaster, buildPlush } from './avatar.js';
 import { mulberry32 } from './rng.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+// The Blender-made lobby props (assets/lobby.glb): benches, check-in desks, luggage, trolleys, palms, vending machines, bins and the airliner outside.
+// Every placed copy is merged into one mesh per colour, so the whole set costs only a dozen draw calls. If the file cannot load, the plain hall is used.
+const PRO = {};
+export async function loadLobbyModels() {
+  try { const g = await new GLTFLoader().loadAsync(new URL('./assets/lobby.glb', import.meta.url).href); g.scene.updateMatrixWorld(true); for (const n of ['bench', 'desk', 'suitcase', 'suitcase_s', 'duffel', 'trolley', 'palm', 'vending', 'bin', 'plane']) { const o = g.scene.getObjectByName(n); if (o) PRO[n] = o; } }
+  catch (e) { console.warn('lobby models failed to load, using the plain hall', e); }
+}
+class Dress {
+  constructor() { this.buckets = new Map(); this.M = new THREE.Matrix4(); this.Q = new THREE.Quaternion(); this.E = new THREE.Euler(); }
+  place(name, x, y, z, ry = 0, sc = 1, recolor = []) {
+    const proto = PRO[name]; if (!proto) return false;
+    const m4 = this.M.compose(new THREE.Vector3(x, y, z), this.Q.setFromEuler(this.E.set(0, ry, 0)), new THREE.Vector3(sc, sc, sc)).clone();
+    proto.traverse((o) => { if (!o.isMesh) return; const g = o.geometry.clone(); for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+      g.applyMatrix4(m4.clone().multiply(o.matrixWorld)); let c = o.material.color.clone(); for (const [from, to] of recolor) { const f = new THREE.Color(from); if (Math.abs(f.r - c.r) + Math.abs(f.g - c.g) + Math.abs(f.b - c.b) < 0.02) c = new THREE.Color(to); }
+      const op = o.material.opacity < 0.999 ? o.material.opacity : 1, key = c.getHex() + '|' + op; let b = this.buckets.get(key); if (!b) this.buckets.set(key, (b = { c, op, list: [] })); b.list.push(g); });
+    return true;
+  }
+  flush(scene) { for (const b of this.buckets.values()) { const m = new THREE.Mesh(mergeGeometries(b.list, false), toonMat({ color: b.c, transparent: b.op < 1, opacity: b.op })); m.frustumCulled = false; scene.add(m); } this.buckets.clear(); }
+}
 
 const mat = (c, o = {}) => toonMat({ color: c, ...o });
 const basic = (c, o = {}) => new THREE.MeshBasicMaterial({ color: c, ...o });
@@ -51,11 +73,11 @@ export class Lobby {
     const out = new THREE.Mesh(new THREE.PlaneGeometry(120, 60), basic(0xbfe3f2)); out.rotation.y = Math.PI / 2; out.position.set(x0 - 30, 12, 0); s.add(out);
     // columns, benches, palms
     for (const [x, z] of [[-3, -9], [-3, 9], [9, -9], [9, 9]]) { const c = box(1.1, h, 1.1, mat(0xf3efe3)); c.position.set(x, h / 2, z); s.add(c); const cap = box(1.5, 0.35, 1.5, bandM); cap.position.set(x, 0.5, z); s.add(cap); this._solid(x, z, 1.5, 1.5); }
-    for (const [x, z, r] of [[-12, -12, 0], [-8, 12, 0], [13, 12, 0], [13, -3, 1.57]]) { const b = new THREE.Group(); const seat = box(3.2, 0.25, 0.9, mat(0x2f62a6)); seat.position.y = 0.55; const back2 = box(3.2, 0.7, 0.18, mat(0x2a5594)); back2.position.set(0, 0.95, 0.4); b.add(seat, back2); for (const lx of [-1.4, 1.4]) { const leg = box(0.12, 0.55, 0.7, mat(0x333b46)); leg.position.set(lx, 0.27, 0); b.add(leg); } b.position.set(x, 0, z); b.rotation.y = r; s.add(b); this._solid(x, z, r ? 1.2 : 3.3, r ? 3.3 : 1.2); }
+    if (!PRO.bench) for (const [x, z, r] of [[-12, -12, 0], [-8, 12, 0], [13, 12, 0], [13, -3, 1.57]]) { const b = new THREE.Group(); const seat = box(3.2, 0.25, 0.9, mat(0x2f62a6)); seat.position.y = 0.55; const back2 = box(3.2, 0.7, 0.18, mat(0x2a5594)); back2.position.set(0, 0.95, 0.4); b.add(seat, back2); for (const lx of [-1.4, 1.4]) { const leg = box(0.12, 0.55, 0.7, mat(0x333b46)); leg.position.set(lx, 0.27, 0); b.add(leg); } b.position.set(x, 0, z); b.rotation.y = r; s.add(b); this._solid(x, z, r ? 1.2 : 3.3, r ? 3.3 : 1.2); }
     const palm = (x, z) => { const g = new THREE.Group(), pot = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.65, 0.7, 10), mat(0x2f62a6)); pot.position.y = 0.35; g.add(pot); const soil = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.72, 0.08, 10), mat(0x4a3a2a)); soil.position.y = 0.72; g.add(soil);
       const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.17, 3.2, 8), mat(0x6b4a32)); tr.position.y = 2.3; tr.rotation.z = 0.08; g.add(tr);
       for (let i = 0; i < 13; i++) { const a = i * 0.483, up = i % 3 === 0 ? 0.7 : 1.2; const f = new THREE.Mesh(new THREE.SphereGeometry(0.5, 8, 5), mat(i % 2 ? 0x2a8a4a : 0x3aa858)); f.scale.set(0.42, 0.08, 1.6); f.position.set(0.12 + Math.cos(a) * 0.9, 3.75 - (up - 0.7) * 0.4, Math.sin(a) * 0.9); f.rotation.set(0, -a + Math.PI / 2, 0); f.rotateX(-up * 0.45); g.add(f); } g.position.set(x, 0, z); s.add(g); this._solid(x, z, 1.7, 1.7); };
-    palm(-16.2, -12); palm(-16.2, 12); palm(16, -12); palm(16, 6);
+    if (!PRO.palm) { palm(-16.2, -12); palm(-16.2, 12); palm(16, -12); palm(16, 6); }
     // hanging signs and boards
     // Hanging signs: the top sign hangs from the ceiling; signs stacked under it hang from the sign above (short rods), so no rod crosses a sign.
     const hang = (text, x, y, z, w = 4.4, ry = 0, from = h, o = {}) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4), basic(0xffffff, { map: signTexture(text, o), side: THREE.DoubleSide })); m.position.set(x, y, z); m.rotation.y = ry; s.add(m);
@@ -65,7 +87,42 @@ export class Lobby {
     const dep = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 2.4), basic(0xffffff, { map: (() => { const [c, g] = canvas(420, 240); g.fillStyle = '#1d4fc4'; g.fillRect(0, 0, 420, 240); g.fillStyle = '#cfe0ff'; g.font = "400 26px 'Darumadrop One', sans-serif"; g.fillText('DEPARTURES', 16, 36); const r = mulberry32(4); for (let i = 0; i < 6; i++) { g.fillStyle = i === 0 ? '#ffd84a' : '#9fc0ff'; g.fillRect(16, 56 + i * 28, 120 + r() * 160, 12); g.fillRect(330, 56 + i * 28, 70, 12); } return tex(c); })() })); dep.position.set(-17.7, 3.4, -6); dep.rotation.y = Math.PI / 2; s.add(dep);
     // conveyor walkway (decor)
     const belt = box(2, 0.25, 9, mat(0x2b2f36)); belt.position.set(5.5, 0.12, 4); s.add(belt); const rail = box(0.12, 1, 9, mat(0x8a8f99)); for (const dx of [-1.05, 1.05]) { const r2 = rail.clone(); r2.position.set(5.5 + dx, 0.6, 4); s.add(r2); } this._solid(5.5, 4, 2.4, 9);
-    this._kiosk(); this._gate(); this._characters();
+    if (PRO.bench) this._dress(hang);
+    this._kiosk(); this._gate(); this._characters(); this._mergeStatic();
+  }
+  // The hall is built from a lot of separate boxes; those that share a look (same colour and texture) are merged into one mesh each, so the lobby costs far fewer draw calls.
+  _mergeStatic() {
+    const groups = new Map(), drop = [];
+    for (const o of this.scene.children) { if (!o.isMesh || !o.geometry || !o.material || Array.isArray(o.material)) continue; const m = o.material, g = o.geometry; if (!g.attributes.position || !g.attributes.normal || !g.attributes.uv || !g.index) continue;
+      const key = [m.type, m.color ? m.color.getHex() : 0, m.map ? m.map.uuid : '', m.transparent ? m.opacity : 1, m.side, m.fog].join('|'); (groups.get(key) || groups.set(key, []).get(key)).push(o); }
+    for (const list of groups.values()) { if (list.length < 2) continue; const geos = list.map((o) => { o.updateMatrix(); const g = o.geometry.clone(); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); g.applyMatrix4(o.matrix); return g; });
+      const merged = new THREE.Mesh(mergeGeometries(geos, false), list[0].material); merged.frustumCulled = false; this.scene.add(merged); drop.push(...list); }
+    for (const o of drop) this.scene.remove(o);
+  }
+  // the furnished hall: everything from lobby.glb, merged
+  _dress(hang) {
+    const s = this.scene, d = new Dress(), PI = Math.PI;
+    const CASES = [0xc9372c, 0x2f62a6, 0xf2c14e, 0x3aa6a0, 0x7a4a2e, 0x4a8a4a], RED = [[0xc9372c, 0]];
+    const bag = (n, x, y, z, ry, col) => d.place(n, x, y, z, ry, 1, [[0xc9372c, col]]);
+    // benches: against the walls, and a row facing the windows
+    for (const [x, z, r] of [[-12, -12.6, 0], [-8, 12.6, PI], [13, 12.6, PI], [16.9, -3, -PI / 2], [-16.6, -5, PI / 2], [-16.6, 5, PI / 2]]) { d.place('bench', x, 0, z, r); this._solid(x, z, Math.abs(Math.cos(r)) > 0.5 ? 3 : 1, Math.abs(Math.cos(r)) > 0.5 ? 1 : 3); }
+    // check-in desks along the back wall, each with a belt and a scale
+    for (const x of [-14.2, -8.6]) { d.place('desk', x, 0, -12.5, 0); this._solid(x + 0.9, -12.5, 5, 2.4); }
+    hang('CHECK-IN', -10.6, 6.4, -12.2, 4.4);
+    // luggage: waiting at the desks, by the benches, and on trolleys along the right wall
+    [[-11.6, -10.7, 0.3, 'suitcase', 1], [-12.3, -10.4, -0.2, 'suitcase_s', 2], [-6.7, -10.9, 0.5, 'suitcase', 5], [-6.0, -10.6, 0.1, 'duffel', 3],
+     [-6.4, 11.3, 0.6, 'suitcase', 0], [-5.7, 11.1, 0.1, 'duffel', 3], [-9.8, 11.5, -0.3, 'suitcase_s', 4], [15.6, 11.0, 0.5, 'suitcase_s', 5], [14.9, 11.2, -0.4, 'suitcase', 2],
+     [-15.0, -2.4, 1.2, 'suitcase', 1], [-15.1, 7.6, 0.4, 'duffel', 0]].forEach(([x, z, r, n, c]) => bag(n, x, 0, z, r, CASES[c]));
+    for (const [x, z, k] of [[16.8, 6.5, 0], [16.8, 8.4, 3]]) { d.place('trolley', x, 0, z, PI / 2); bag('suitcase', x, 0.27, z, PI / 2, CASES[k]); this._solid(x, z, 1, 1.1); }
+    // vending machines, bins and palms
+    for (const z of [-6.6, -5.3]) { d.place('vending', 17.2, 0, z, -PI / 2); } this._solid(17.2, -5.95, 1.1, 2.6);
+    for (const [x, z] of [[-4.6, 12.9], [4.0, -13.0], [16.9, 10.2], [-16.9, 1]]) d.place('bin', x, 0, z, 0);
+    for (const [x, z] of [[-16.2, -12], [-16.2, 12], [16, -12], [16, 6]]) { d.place('palm', x, 0, z, x * 0.31, 0.85); this._solid(x, z, 1.5, 1.5); }
+    // the airliner parked outside the window, on a tarmac
+    const tar = new THREE.Mesh(new THREE.PlaneGeometry(90, 100), mat(0x80858d)); tar.rotation.x = -Math.PI / 2; tar.position.set(-62, -0.03, 0); s.add(tar);
+    const line = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 100), mat(0xf2c14e)); line.rotation.x = -Math.PI / 2; line.position.set(-24, -0.02, 0); s.add(line);
+    d.place('plane', -34, 0, -4, 0, 1.5); d.place('plane', -50, 0, 34, 0.15, 1.1);
+    d.flush(s);
   }
   _kiosk() {
     const s = this.scene, g = new THREE.Group(); g.position.set(0, 0, -2);

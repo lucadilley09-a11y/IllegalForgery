@@ -16,7 +16,7 @@ import { Badges } from './badges.js';
 import { Post } from './post.js';
 import { Menu } from './menu.js';
 import { Net } from './net.js';
-import { Lobby } from './lobby.js';
+import { Lobby, loadLobbyModels } from './lobby.js';
 import { Party } from './party.js';
 import { Avatar } from './avatar.js';
 import { grainLevel } from './detail.js';
@@ -62,6 +62,7 @@ class Game {
     // The Blender-made rigged arms (armrig.js) are switched off for now: the game's own smooth arms and mitten hands are used. Turn on with ?blenderarms=1 to try them.
     if (params.has('blenderarms')) await loadArmRigs();
     await loadItemModels();
+    await loadLobbyModels();
     const canvas = this.canvas = $('c');
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.pixelRatio = Math.min(devicePixelRatio || 1, 1.25); r.setPixelRatio(this.pixelRatio); r.autoClear = false;
