@@ -61,12 +61,12 @@ export class Terrain {
       for (let c = 0; c < count; c++) {
         const t = lo + (hi - lo) * ((c + 0.5 + (rnd() - 0.5) * 0.45) / count);
         const style = rnd();
-        const mesa = b.id === 'mesa', total = (bi === 0 ? 7 : 9 + rnd() * 5) * (bi === 3 ? 1.05 : 1) * (mesa ? 1.3 : 1) * (bi === 0 ? 1 : CFG.mountain.cliffMul);
+        const mesa = b.id === 'mesa', total = (bi === 0 ? 7 : 9 + rnd() * 5) * (bi === 3 ? 1.05 : 1) * (mesa ? 1.12 : 1) * (bi === 0 ? 1 : CFG.mountain.cliffMul);
         let steps;
         if (style < (mesa ? 0.42 : 0.22) && bi > 0) steps = [{ dz: 0, h: total * 0.95 }];                      // one sheer wall
         else if (style < 0.65) steps = [{ dz: 0, h: total * 0.5 }, { dz: -(3.5 + rnd() * 2), h: total * 0.5 }]; // two steps and a ledge
         else steps = [{ dz: 0, h: total * 0.36 }, { dz: -(3 + rnd() * 2), h: total * 0.34 }, { dz: -(7 + rnd() * 2.5), h: total * 0.3 }];
-        const z0 = zOfT(t);
+        const z0 = zOfT(t), lane = (rnd() - 0.5) * 120;       // every cluster of walls has one lane where they are all low: a guaranteed way up
         for (const s of steps) {
           const k = this.cliffs.length;
           const ZC = new Float32Array(W1), HG = new Float32Array(W1);
@@ -75,7 +75,7 @@ export class Terrain {
             const x = X0 + i;
             ZC[i] = z0 + s.dz + (n.fbm(x / 38 + ph, k * 3.1, 3) - 0.5) * 30;
             // Some stretches of every wall are lower: those are the easier routes.
-            const g = clamp((n.fbm(x / 46 + ph * 0.3, k * 7.7, 2) - 0.3) * 3.2, 0.34, 1);
+            const g = Math.min(clamp((n.fbm(x / 46 + ph * 0.3, k * 7.7, 2) - 0.3) * 3.2, 0.3, 1), 0.3 + 0.7 * smoothstep(0, 26, Math.abs(x - lane)));
             HG[i] = s.h * g * (0.9 + 0.2 * n.n2(x / 6, k));
           }
           this.cliffs.push({ ZC, HG, w: 0.85 });

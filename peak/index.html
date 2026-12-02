@@ -10,7 +10,7 @@
     * { box-sizing: border-box; }
     html, body { margin:0; height:100%; overflow:hidden; background:#9fc4d8; color:var(--paper); font-family:'Darumadrop One', system-ui, sans-serif; font-weight:400; user-select:none; }
     canvas { display:block; width:100%; height:100%; }
-    body.menu #hud, body.menu #slots, body.menu #alt, body.menu #cross { display:none; }
+    body.menu #hud, body.menu #slots, body.menu #alt, body.menu #cross, body.intro #hud, body.intro #slots, body.intro #alt, body.intro #cross, body.intro #prompt { display:none; }
     .shadowtext { text-shadow: 0 2px 0 #1d2318, 0 0 8px #1d2318aa; }
     /* HUD matched to the reference screenshots. Everything is sized from a 1920x1080 grid (--u) so it scales with the window. */
     :root { --u: max(calc(min(100vw, 177.78vh) / 1920), 0.44px); --cream: #efe7cf; --ink2: #18200f; --hand: 'Darumadrop One', 'Fredoka Variable', system-ui, sans-serif; }
@@ -83,6 +83,10 @@
     #toasts { position:fixed; left:50%; top:6vh; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:calc(var(--u)*8); pointer-events:none; font-family:var(--hand); }
     .toast { padding:calc(var(--u)*7) calc(var(--u)*18); border-radius:calc(var(--u)*10); background:#18200fcc; border:calc(var(--u)*2) solid #efe7cf66; font-size:calc(var(--u)*24); font-weight:400; animation:toast 3.6s ease-out forwards; }
     @keyframes toast { 0% { opacity:0; transform:translateY(8px); } 8%, 80% { opacity:1; transform:none; } 100% { opacity:0; } }
+    #introcap { position:fixed; left:50%; bottom:13vh; transform:translateX(-50%); max-width:min(calc(var(--u)*1100), 88vw); text-align:center; font-family:var(--hand); font-size:calc(var(--u)*38); line-height:1.25; color:var(--cream); opacity:0; pointer-events:none; transition:opacity 260ms ease-out; paint-order:stroke fill; -webkit-text-stroke:calc(var(--u)*8) var(--ink2); z-index:60; }
+    #introcap.on { opacity:1; } #introcap.alarm { color:#ff6a50; letter-spacing:.08em; font-size:calc(var(--u)*56); }
+    #introskip { position:fixed; right:calc(var(--u)*36); bottom:calc(var(--u)*28); font-family:var(--hand); font-size:calc(var(--u)*22); color:var(--cream); opacity:0; pointer-events:none; transition:opacity 400ms; paint-order:stroke fill; -webkit-text-stroke:calc(var(--u)*5) var(--ink2); z-index:61; }
+    #introskip.on { opacity:.75; }
     #banner { position:fixed; left:0; right:0; top:25vh; text-align:center; font-family:var(--hand); font-size:calc(var(--u)*84); font-weight:400; letter-spacing:.05em; text-transform:uppercase; color:var(--cream); opacity:0; pointer-events:none; paint-order:stroke fill; -webkit-text-stroke:calc(var(--u)*10) var(--ink2); }
     #banner.on { animation:banner 4.2s ease-out forwards; } #banner small { display:block; font-size:calc(var(--u)*28); letter-spacing:.16em; margin-top:calc(var(--u)*6); -webkit-text-stroke:calc(var(--u)*5) var(--ink2); }
     @keyframes banner { 0% { opacity:0; transform:scale(.96); } 14%, 70% { opacity:1; transform:none; } 100% { opacity:0; } }
@@ -164,7 +168,7 @@
   <div id="pack"></div>
   <div id="slots"><div id="slotname"></div><div id="slotdesc"></div></div>
   <div id="prompt"></div><div id="toasts"></div><div id="banner"></div>
-  <div id="stats"></div><div id="fade"></div>
+  <div id="stats"></div><div id="fade"></div><div id="introcap"></div><div id="introskip">Press E or click to skip</div>
 
   <div class="screen center on" id="load"><div><h1>PEAK</h1><div id="loadmsg" style="margin-top:8px;font-weight:400">Shaping today's mountain…</div><div class="lb"><i></i></div></div></div>
 

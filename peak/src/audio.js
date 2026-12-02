@@ -56,7 +56,7 @@ export class AudioSys {
   piton() { for (let i = 0; i < 3; i++) setTimeout(() => { this._tone(2400 + i * 200, 0.12, 0.18, 'square', 0.7); this._burst(3500, 2, 0.04, 0.2); }, i * 130); }
   rope() { this._burst(500, 1, 0.5, 0.2, 'bandpass', 0.5); }
   ignite() { this._burst(900, 0.5, 0.9, 0.3, 'bandpass', 2.5); this._tone(98, 1.2, 0.12, 'sawtooth', 1.5); }
-  hurt(kind) { if (kind === 'lava') { this._burst(3000, 0.6, 0.5, 0.35, 'highpass'); this._tone(160, 0.4, 0.2, 'sawtooth', 0.4); } else { this._burst(2400, 1, 0.1, 0.2); this._tone(240, 0.18, 0.12, 'square', 0.6); } }
+  hurt(kind) { if (kind === 'boom') { this._burst(160, 0.7, 0.45, 0.5, 'lowpass', 0.4); this._burst(1800, 0.6, 0.2, 0.25, 'highpass'); this._tone(70, 0.4, 0.3, 'sine', 0.5); } else if (kind === 'bee') { this._tone(420, 0.12, 0.1, 'sawtooth', 1.3); this._burst(3200, 2, 0.08, 0.15); } else if (kind === 'lava') { this._burst(3000, 0.6, 0.5, 0.35, 'highpass'); this._tone(160, 0.4, 0.2, 'sawtooth', 0.4); } else { this._burst(2400, 1, 0.1, 0.2); this._tone(240, 0.18, 0.12, 'square', 0.6); } }
   passOut() { this._tone(180, 1.4, 0.25, 'sine', 0.35); this._burst(200, 0.6, 1.2, 0.35, 'lowpass'); }
   win() { [0, 4, 7, 12].forEach((s, i) => setTimeout(() => this._tone(262 * Math.pow(2, s / 12), 1.6, 0.16, 'triangle', 1, this.musicBus), i * 260)); }
   uiClick() { this._tone(900, 0.05, 0.06, 'square', 0.8); }

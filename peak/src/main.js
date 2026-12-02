@@ -17,6 +17,7 @@ import { Post } from './post.js';
 import { Menu } from './menu.js';
 import { Net } from './net.js';
 import { Lobby, loadLobbyModels } from './lobby.js';
+import { Intro, loadPlaneModels, hasPlane, wakePose } from './intro.js';
 import { loadPropModels } from './props.js';
 import { loadDetailTexture } from './detail.js';
 import { Party } from './party.js';
@@ -64,7 +65,7 @@ class Game {
     // The Blender-made rigged arms (armrig.js) are switched off for now: the game's own smooth arms and mitten hands are used. Turn on with ?blenderarms=1 to try them.
     if (params.has('blenderarms')) await loadArmRigs();
     await loadItemModels();
-    await loadLobbyModels();
+    await loadLobbyModels(); await loadPlaneModels();
     await loadPropModels();
     await loadDetailTexture();
     const canvas = this.canvas = $('c');
@@ -166,9 +167,33 @@ class Game {
     else this._lock();
   }
   startFlight() { this.net?.send({ t: 'start' }); this.beginRun(); }
+  // Boarding: play the flight (unless ?nointro=1, debug mode, or the plane file is missing), then wake up on the beach.
   beginRun() {
-    this.leaveMenu(); this.mode = 'run'; this.party?.setScene(this.scene); this.respawn(true); this.player.pos.x += (this.net?.idx || 0) * 1.4;
+    if (DEBUG || params.has('nointro') || !hasPlane()) { this._enterRun(false); return; }
+    this.leaveMenu(); document.body.classList.add('intro'); this.mode = 'intro'; this.intro = new Intro(this); this.audio.init(); this.paused = false;
+    this.hands.arms.forEach((a) => { a.group.visible = false; }); this.hands.heldGroup.visible = false; this.camera.fov = this.intro.cam.fov; this.camera.updateProjectionMatrix();
+    if (this.intro.done) { this._enterRun(false); return; }
+    this._lock(); document.getElementById('introskip')?.classList.add('on');
+  }
+  _enterRun(wake) {
+    this.leaveMenu(); document.body.classList.remove('intro'); this.mode = 'run'; this.party?.setScene(this.scene); this.respawn(true); this.player.pos.x += (this.net?.idx || 0) * 1.4;
     this.world.resolveBody(this.player.pos, this.player.c); this._lock(); this.start();
+    this.wakeT = wake ? 0 : 99;      // wake > 0: eyes open on the sand, then you stand up (see wakeTick)
+  }
+  introTick(dt, inp) {
+    const I = this.intro, cam = this.camera, c = I.cam;
+    if ((inp.interact || inp.jumpPressed || this.input.buttons[0]) && I.t > 1.2 && !I.skipped) { I.skip(); }
+    I.update(dt);
+    cam.position.set(c.x, c.y, c.z); cam.rotation.set(c.pitch, c.yaw, c.roll, 'YXZ');
+    this.audio.update(dt, { altitude: 0, wind: 0, rain: 0, snow: 0, fireDist: 99, lowStamina: 0, climbing: false, biome: 'shore' });
+    if (I.done) { I.dispose(); this.intro = null; this._enterRun(true); const f = this.hud.el.fade; f.style.opacity = '1'; f.style.background = '#000'; }
+  }
+  // The first seconds after the crash: you lie on the sand, the world swims into focus, you get up. Movement is locked until you are standing.
+  wakeTick(dt, inp) {
+    this.wakeT += dt; const w = wakePose(this.wakeT, (this._wp ||= {})), cam = this.camera, f = this.hud.el.fade;
+    cam.position.y += w.drop; cam.rotation.z += w.roll; cam.rotation.x = Math.max(-1.5, cam.rotation.x + w.pitch * 0.5); cam.rotation.y += w.yaw; cam.position.x += w.sway;
+    f.style.transition = 'none'; f.style.background = '#000'; f.style.opacity = String(w.lids);
+    if (this.wakeT >= 3.8) { this.wakeT = 99; f.style.opacity = '0'; f.style.transition = ''; }
   }
   // How the scout's face looks right now, from how they are doing.
   faceCode() { const P = this.player, a = this.survival.aff, em = this.selfAv?.emote; return P.mode === 'down' ? 'out' : P.mode === 'air' && P.vel.y < -9 ? 'scream' : P.mode === 'air' && P.vel.y < -4.5 ? 'surprised' : this.survival.exhausted ? 'strain' : a.poison > 8 ? 'sick' : a.drowsy > 12 ? 'drowsy' : a.injury > 50 ? 'sad' : (em === 'cheer' || em === 'dance' || em === 'wave') ? 'happy' : P.mode === 'climb' && this.survival.stamina < 45 ? 'determined' : ''; }
@@ -319,6 +344,8 @@ class Game {
     const W = this.world, P = this.player, sv = this.survival, inp = this.input.frame(), F = P.flags;
     if (this.mode === 'menu') { this.menuTick(dt); return inp; }
     if (this.mode === 'lobby') { this.lobbyTick(dt, inp); return inp; }
+    if (this.mode === 'intro') { this.introTick(dt, inp); return inp; }
+    if (this.wakeT < 99) { inp.move.x = inp.move.z = 0; inp.sprint = inp.jumpPressed = inp.jumpHeld = inp.grab = inp.use = inp.usePressed = inp.interact = inp.crouch = false; }       // still lying on the sand
     if (this.mode === 'run') this.emoteTick(inp);
     if (inp.persp && this.mode === 'run') { this.thirdPerson = !this.thirdPerson; $('downscr').classList.toggle('thirdp', this.thirdPerson); this.hud.toast(this.thirdPerson ? 'Third-person view (F5 to go back)' : 'First-person view'); }
     if (inp.debug) { this.hud.el.stats.style.display = this.hud.el.stats.style.display === 'block' ? 'none' : 'block'; }
@@ -362,7 +389,7 @@ class Game {
       else if (e.type === 'hardLanding') { a.hard(e.fall); this.hud.flash('vigRed', 0.9, 700); this.shake = Math.min(1, 0.4 + e.fall * 0.05); this.stats.falls++; this.badges.award('fall'); this.hud.toast('Ouch: injury'); }
       else if (e.type === 'grab') a.grab(e.kind); else if (e.type === 'release') a.release(); else if (e.type === 'handhold') a.handhold();
       else if (e.type === 'lunge') { a.lunge(); this.badges.award('lunge'); } else if (e.type === 'gripLost') { a.gripLost(); this.hud.toast('Your grip is going!'); } else if (e.type === 'scrape') a.scrape(); else if (e.type === 'mantle') a.mantle();
-      else if (e.type === 'hurt') { a.hurt(e.kind); this.hud.flash(e.kind === 'lava' ? 'vigHot' : 'vigRed', 0.8, 600); this.shake = 0.5; this.hud.toast(e.kind === 'lava' ? 'Burned by lava!' : 'Thorns!'); }
+      else if (e.type === 'hurt') { a.hurt(e.kind); this.hud.flash(e.kind === 'lava' ? 'vigHot' : 'vigRed', 0.8, 600); this.shake = 0.5; this.hud.toast({ lava: 'Burned by lava!', urchin: 'Sea urchin spines!', bee: 'Bee sting!', scorpion: 'Scorpion sting!', boom: 'The bush blew up!' }[e.kind] || 'Thorns!'); }
       else if (e.type === 'passedOut') { a.passOut(); this.badges.award('faint'); }
     }
     P.events.length = 0;
@@ -370,7 +397,7 @@ class Game {
     W.update(dt, this);
     for (const e of W.events) if (e.type === 'thud') { const d = Math.hypot(e.x - P.pos.x, e.z - P.pos.z); if (d < 25) this.audio._burst?.(260 + Math.random() * 200, 0.8, 0.09, Math.min(0.3, e.v * 0.05) * (1 - d / 25), 'lowpass'); }
     W.events.length = 0;
-    this.updateCamera(dt, inp);
+    this.updateCamera(dt, inp); if (this.wakeT < 99) this.wakeTick(dt, inp);
     this.hands.update(dt, this);
     const lowSt = sv.stamina < 25 || sv.exhausted ? 1 - sv.stamina / 25 : 0;
     this.audio.update(dt, { altitude: P.pos.y, wind: W.weather.wind, rain: W.weather.rain, snow: W.weather.snow, fireDist: near && near.camp.lit ? near.d : 99, lowStamina: clamp(lowSt, 0, 1), climbing: P.climbing, biome: id });
@@ -457,7 +484,7 @@ class Game {
     const dt = Math.max(0, Math.min(0.033, (now - this.last) / 1000)); this.last = now; // never negative: the first frame can predate boot
     this.update(dt);
     const r = this.renderer; if (this.world.shadowDirty) { r.shadowMap.needsUpdate = true; this.world.shadowDirty = false; }
-    const sc = this.mode === 'lobby' ? this.lobby.scene : this.scene;
+    const sc = this.mode === 'lobby' ? this.lobby.scene : this.mode === 'intro' && this.intro ? this.intro.scene : this.scene;
     if (this.post.enabled) this.post.render(sc, this.handScene, this.camera, this.world.time);
     else { r.setRenderTarget(null); r.clear(); r.render(sc, this.camera); r.clearDepth(); r.render(this.handScene, this.camera); }
     // Keep the frame rate smooth. If frames run long, step down a quality ladder (resolution, then shadows, then view distance);

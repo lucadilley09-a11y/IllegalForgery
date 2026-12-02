@@ -5,6 +5,8 @@ import { toonMat } from './toon.js';
 import { CFG } from './config.js';
 import { Terrain, tOfZ } from './terrain.js';
 import { Props, collideProps, nearestProp } from './props.js';
+import { Creatures } from './creatures.js';
+import { wreckModel, mergeByColour } from './intro.js';
 import { BIOMES, envAt } from './biomes.js';
 import { ITEMS, makeItem, buildItemModel, addHull } from './items.js';
 import { mulberry32, lerp, clamp, smoothstep } from './rng.js';
@@ -35,9 +37,24 @@ export class World {
     this.detail = makeDetailTexture(); this.terrainMat = addGrain(toonMat({ vertexColors: true }), this.detail, 1);
     T.buildMeshes(sc, this.terrainMat, onProgress);
     await new Promise((r) => setTimeout(r, 0));
-    this.props.build(sc, onProgress);
+    this._wreck(); this.props.build(sc, onProgress);       // the wreck goes in first, so trees and rocks keep out of its way
     this._lights(); this._sky(); this._sea(); this._camps(); this._lava(); this._loot(); this._weatherFx();
+    this.creatures = new Creatures(this, this.seed); this.creatures.build();
     onProgress?.(1);
+  }
+
+  // The crashed plane on the beach, a short walk from the first camp: a fuselage section, the tail and an engine, with colliders so you can walk round it and climb on it.
+  _wreck() {
+    const src = wreckModel(); if (!src) return;
+    const c = this.camps[0], T = this.terrain, S = 1.25;
+    // which side of the camp has the flatter ground for a plane-sized wreck (the beach falls away to the sea on one side)?
+    const foot = (dir) => { const cx = c.x + dir * 17, cz = c.z + 3, yaw = dir * Math.PI / 2, cs = Math.cos(yaw), sn = Math.sin(yaw), hs = []; for (let lz = -5; lz <= 10.5; lz += 1.5) for (let lx = -2; lx <= 2; lx += 2) hs.push(T.heightAt(cx + (lx * cs + lz * sn) * S, cz + (-lx * sn + lz * cs) * S)); const mn = Math.min(...hs), mx = Math.max(...hs); return { dir, cx, cz, yaw, mn, spread: mx - mn, out: Math.abs(cx + dir * 12 * S) > 96 }; };
+    const cand = [foot(1), foot(-1)].filter((f) => !f.out).sort((a, b) => a.spread - b.spread)[0] || foot(c.x > 0 ? -1 : 1);
+    const { cx, cz, yaw, mn } = cand, cs = Math.cos(yaw), sn = Math.sin(yaw), W = (lx, lz) => [cx + (lx * cs + lz * sn) * S, cz + (-lx * sn + lz * cs) * S];
+    const y0 = mn + 0.6, m = mergeByColour(src, [{ x: cx, y: y0, z: cz, ry: yaw, s: S }]); m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); this.scene.add(m); this.wreck = { x: cx, z: cz, y: y0, mesh: m };
+    const sph = (lx, ly, lz, r) => { const [x, z] = W(lx, lz); this.props.addCollider({ type: 'sph', x, y: y0 + ly * S, z, r: r * S, group: 'wreck' }); };
+    for (let lz = -4; lz <= 4.1; lz += 1.6) sph(0, 1.0, lz, 1.65);
+    sph(0.5, 1.0, 6.4, 1.3); sph(0.8, 1.0, 8.4, 0.9); sph(0.9, 3.4, 9.3, 1.1); sph(0.9, 2.2, 9.3, 1.0); sph(-5.4, 0.8, 1.5, 0.9); sph(-5.4, 0.8, 2.6, 0.8);
   }
 
   _lights() {
@@ -129,12 +146,13 @@ export class World {
     const T = this.terrain, rnd = mulberry32(this.seed ^ 0x1a7a), lavaM = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff6a1a).multiplyScalar(3.4), fog: false });
     const rimM = toonMat({ color: 0x1e1615 });
     const t0 = 0.64, t1 = 0.8; let tries = 0;
-    while (this.lava.length < 16 && tries++ < 400) {
+    while (this.lava.length < 16 && tries++ < 1600) {
+      const relax = Math.min(1, tries / 1200);       // the mountain is steep, so flat spots are rare: the longer the search, the more tilt a pool may sit on
       const t = t0 + rnd() * (t1 - t0), z = 40 - t * 1000, x = (rnd() - 0.5) * 190, r = 2 + rnd() * 3.6;
       if (Math.abs(x) > 100) continue; if (this.camps.some((c) => Math.hypot(c.x - x, c.z - z) < r + 22)) continue; if (!this.spotFree(x, z, r + 1.2)) continue;
-      T.normalAt(x, z, _n); if (_n.y < 0.9) continue;
-      let flat = true; for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r]]) if (Math.abs(T.heightAt(x + dx, z + dz) - T.heightAt(x, z)) > 0.7) flat = false; if (!flat) continue;
-      const y = T.heightAt(x, z) + 0.06;
+      T.normalAt(x, z, _n); if (_n.y < 0.9 - 0.2 * relax) continue;
+      let flat = true, top = T.heightAt(x, z); for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r]]) { const hh = T.heightAt(x + dx, z + dz); top = Math.max(top, hh); if (Math.abs(hh - T.heightAt(x, z)) > 0.7 + 1.2 * relax) flat = false; } if (!flat) continue;
+      const y = top + 0.06;
       const d = new THREE.Mesh(new THREE.CircleGeometry(r, 18), lavaM); d.rotation.x = -Math.PI / 2; d.position.set(x, y, z);
       const rim = new THREE.Mesh(new THREE.RingGeometry(r, r + 0.5, 18), rimM); rim.rotation.x = -Math.PI / 2; rim.position.set(x, y + 0.02, z);
       this.scene.add(d, rim); d.add(rim); rim.position.set(0, 0, 0.02); rim.rotation.set(0, 0, 0); this.lava.push({ x, z, y, r, mesh: d });
@@ -280,7 +298,7 @@ export class World {
     // ...and count that as touching the ground, otherwise a fast fall never lands (no damage, speed keeps building)
     if (clamped && !c.ground) { T.normalAt(p.x, p.z, _n); if (_n.y >= P.walkableNy) { c.ground = true; c.gnx = _n.x; c.gny = _n.y; c.gnz = _n.z; } else { c.wall = true; c.wnx = _n.x; c.wny = _n.y; c.wnz = _n.z; } }
     // thorns hurt on a brush, not only on a push
-    if (!c.hazard) for (const h of this.props.hazards) { if (Math.abs(h.x - p.x) < 1.6 && Math.abs(h.z - p.z) < 1.6 && Math.hypot(h.x - p.x, h.z - p.z, (h.y) - (p.y + 0.8)) < h.r + 0.6) { c.hazard = 'thorn'; break; } }
+    if (!c.hazard) for (const h of this.props.hazards) { if (Math.abs(h.x - p.x) < 1.6 && Math.abs(h.z - p.z) < 1.6 && Math.hypot(h.x - p.x, h.z - p.z, (h.y) - (p.y + 0.8)) < h.r + 0.6) { c.hazard = h.hazard || 'thorn'; break; } }
     return c;
   }
   // Nearest climbable surface to a point: terrain or prop. out: dist, x,y,z, nx,ny,nz (outward, smoothed on terrain).
@@ -333,7 +351,7 @@ export class World {
     if (id === 'crown') gust = clamp(0.35 + 0.65 * Math.sin(this.time * 0.37) * Math.sin(this.time * 0.11 + 1), 0, 1);
     const w = this.weather, k = Math.min(1, dt * 0.6);
     w.rain += (rain - w.rain) * k; w.snow += (snow - w.snow) * k; w.heat += (heat - w.heat) * k; w.gust += (gust - w.gust) * k; w.wind = e.wind * (0.6 + 0.4 * Math.sin(this.time * 0.5)) + w.gust;
-    this.props.update(this.time, 0.4 + w.wind * 1.2);
+    this.props.update(this.time, 0.4 + w.wind * 1.2); this.creatures?.update(dt, game);
     const far = this.scene.fog.far * 1.05 * this.viewScale; const ls = this.lodScale; this.terrain.updateLOD(cam.position, far, 70 * ls, 150 * ls, 250 * ls); this.props.lodD = this.propNear; this.props.lodS = ls; this.props.updateLOD(cam.position, far);
     // light & fog follow the environment
     const wetDim = 1 - w.rain * 0.18 - w.snow * 0.25;

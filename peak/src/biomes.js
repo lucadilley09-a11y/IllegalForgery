@@ -31,7 +31,10 @@ const MESA = { id: 'mesa', name: 'The Mesa', weather: 'heat',
 const SLOTS = [null, BIOMES[1], BIOMES[2]], ALT = [null, ROOTS, MESA];
 // the stage's range (t0, t1) always stays the slot's own, whichever biome is in it
 for (const [v, slot] of [[ROOTS, 1], [MESA, 2]]) { v.t0 = BIOMES[slot].t0; v.t1 = BIOMES[slot].t1; }
-export function dayPick(seed) { const h = Math.imul(seed ^ 0x9e3779b9, 2654435761) >>> 0; return { roots: !!((h >>> 7) & 1), mesa: !!((h >>> 15) & 1) }; }
+export function dayPick(seed) {
+  // ?classic=1 keeps the Tropics and the Alpine (the tests use it)
+  if (typeof location !== 'undefined' && /[?&]classic=1/.test(location.search)) return { roots: false, mesa: false };
+  const h = Math.imul(seed ^ 0x9e3779b9, 2654435761) >>> 0; return { roots: !!((h >>> 7) & 1), mesa: !!((h >>> 15) & 1) }; }
 export function applyDay(seed) { const d = dayPick(seed); BIOMES[1] = d.roots ? ALT[1] : SLOTS[1]; BIOMES[2] = d.mesa ? ALT[2] : SLOTS[2]; return d; }
 for (const b of [ROOTS, MESA]) for (const k of ['ground', 'ground2', 'rock', 'rock2', 'fog', 'sky', 'sun', 'hemiSky', 'hemiGround']) b[k + 'F'] = hex(b[k]);
 for (const b of BIOMES) for (const k of ['ground', 'ground2', 'rock', 'rock2', 'fog', 'sky', 'sun', 'hemiSky', 'hemiGround']) b[k + 'F'] = hex(b[k]);

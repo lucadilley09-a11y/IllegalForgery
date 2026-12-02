@@ -133,6 +133,7 @@ export async function loadPropModels() {
     const gl = await new GLTFLoader().loadAsync(new URL('./assets/props.glb', import.meta.url).href); let n = 0;
     for (const name of Object.keys(T)) for (const [tab, nm] of [[T, name], [TF, name]]) { const o = gl.scene.getObjectByName(tab === TF ? name + '_lo' : name); const mesh = o && (o.isMesh ? o : o.children.find((k) => k.isMesh)); if (mesh && tab[nm]) { tab[nm].tpl = tplFrom(mesh.geometry); n++; } }
     if (!n) console.warn('props.glb had no matching shapes');
+    for (const nm of ['urchin', 'boombush', 'hive', 'bee', 'scorpion']) { const o = gl.scene.getObjectByName(nm); const mesh = o && (o.isMesh ? o : o.children.find((k) => k.isMesh)); if (mesh) CREATURE_GEO[nm] = mesh.geometry; }
     for (const [name, def] of Object.entries(NEWCOLL)) { const o = gl.scene.getObjectByName(name), lo = gl.scene.getObjectByName(name + '_lo'), mesh = (x) => x && (x.isMesh ? x : x.children.find((k) => k.isMesh)); if (!mesh(o)) continue; T[name] = { tpl: tplFrom(mesh(o).geometry), ...def }; TF[name] = { tpl: tplFrom((mesh(lo) || mesh(o)).geometry), ...def }; }
     // extra variants of the same kind (so no two trees or rocks in a row look alike): they share the collider of a similar-sized original and join the same spawn tables
     const EXTRA = { palm3: 'palm0', palm4: 'palm1', jungle3: 'jungle0', jungle4: 'jungle1', pine3: 'pine0', pine4: 'pine1', dead2: 'dead0' };
@@ -162,6 +163,12 @@ const NEWCOLL = {
   rootArch1: { colls: [{ r: 0.85, x: -3.2, y: 1.0, z: 0 }, { r: 0.85, x: 3.2, y: 1.0, z: 0 }, { r: 0.75, x: -2.6, y: 2.3, z: 0 }, { r: 0.75, x: 2.6, y: 2.3, z: 0 }], rad: 3.8 },
   rootMound: { coll: { type: 'sph', r: 1.1, yo: 0.5 } }, mushroom0: { coll: { type: 'cyl', r: 0.55, h: 2.6 } }, mushroom1: { coll: { type: 'cyl', r: 0.6, h: 3.9 } },
 };
+const MISSING = new Set();
+const CREATURE_GEO = {};
+// geometry of one of the living hazards (urchin, boombush, hive, bee, scorpion) as made in Blender, or null if the file did not load
+export function creatureGeometry(name) { return CREATURE_GEO[name] || null; }
+// true when a sphere is completely inside the ground (such a collider could never be touched, and the shape would be invisible)
+const _bo = {}; function buriedAt(tr, x, y, z, r) { return tr.closest(x, y, z, 0.05, _bo) && _bo.dist < -(r + 1.0); }
 const SMALL = new Set(['dryBush', 'grass', 'fern', 'bush', 'thorn', 'driftwood', 'ice', 'tuftDry', 'tuftGreen', 'bigleaf']);
 const DENSITY = { shore: 56, canopy: 80, frost: 44, ember: 32, crown: 22, mesa: 42, roots: 84 };
 const MATERIAL_TINT = { frost: 1 };
@@ -211,7 +218,7 @@ export class Props {
         const tot = table.reduce((s, e) => s + e[1], 0), placed = [];
         const dens = DENSITY[id] * (0.6 + 0.8 * rnd());
         const reg = (name, x, y, z, sc, rot = 0) => { // collider record for a prop, registered immediately
-          if (T[name].colls) { const cs = Math.cos(rot), sn = Math.sin(rot); for (const k of T[name].colls) this.addCollider({ type: 'sph', x: x + (k.x * cs + k.z * sn) * sc, y: y + k.y * sc, z: z + (-k.x * sn + k.z * cs) * sc, r: k.r * sc, group: name + x }); return true; }
+          if (T[name].colls) { const cs = Math.cos(rot), sn = Math.sin(rot); for (const k of T[name].colls) { const rc = { type: 'sph', x: x + (k.x * cs + k.z * sn) * sc, y: y + k.y * sc, z: z + (-k.x * sn + k.z * cs) * sc, r: k.r * sc, group: name + x }; if (!buriedAt(this.terrain, rc.x, rc.y, rc.z, rc.r + 2.5)) this.addCollider(rc); } return true; }
           const c = T[name].coll; if (!c) return null;
           const rec = c.type === 'cyl' ? { type: 'cyl', x, z, y0: y - 0.2, y1: y + c.h * sc, r: c.r * sc } : { type: 'sph', x, y: y + c.yo * sc, z, r: c.r * sc };
           if (T[name].hazard) { rec.hazard = T[name].hazard; this.hazards.push(rec); } this.addCollider(rec); return rec;
@@ -221,17 +228,19 @@ export class Props {
           const x = x0 + rnd() * CHUNK, z = z0 + rnd() * CHUNK;
           if (Math.abs(x) > 112) continue;
           let nearCamp = false; for (const c of tr.camps) if (Math.hypot(x - c.x, z - c.z) < 14) nearCamp = true;
-          for (const c of tr.camps) if (c.wallZ !== null && Math.abs(z - c.wallZ) < 9 && Math.abs(x - c.x) < 6) nearCamp = true;      // keep the way through each fog wall clear
+          for (const c of tr.camps) if (c.wallZ !== null && Math.abs(z - c.wallZ) < 14 && Math.abs(x - c.x) < 6) nearCamp = true;      // keep the way through each fog wall clear
           if (nearCamp) continue;
           const y = tr.heightAt(x, z); if (y < 0.7 && id === 'shore') continue;
           tr.normalAt(x, z, nrm);
           let r = rnd() * tot, name = table[0][0]; for (const [n, w] of table) { if ((r -= w) <= 0) { name = n; break; } }
+          if (!T[name]) { if (!MISSING.has(name)) { MISSING.add(name); console.warn('prop shape missing, skipped:', name); } continue; }       // never plant a shape that was not made
           const isRock = name.startsWith('rock') || name.startsWith('spire') || name.startsWith('stack');
           if (nrm.y < (isRock ? 0.5 : 0.82)) continue;
           if (Math.abs(x) > 98 && !isRock) continue;
           const sc = 0.8 + rnd() * 0.55, co = T[name].coll, rr = T[name].rad ? T[name].rad * sc : co ? co.r * sc : 0.4 * sc;
           if (!clear(x, z, rr) || tr.camps.some((c) => Math.hypot(x - c.x, z - c.z) < 13 + rr)) continue; // big stacks need more room round a camp          // never grow into another tree or rock
           const q = { name, x, y: y - (isRock ? 0.15 : 0.05), z, rot: rnd() * 6.283, sc, tint: 0.88 + rnd() * 0.22 };
+          if (co && co.type === 'sph' && buriedAt(tr, x, q.y + co.yo * sc, z, co.r * sc)) continue;
           placed.push(q); reg(name, q.x, q.y, q.z, q.sc, q.rot); q.reg = true;
         }
         // rock outcrops studding the steep faces: they break up the cliff silhouette and give the hands something to hold
@@ -240,7 +249,7 @@ export class Props {
           const x = x0 + rnd() * CHUNK, z = z0 + rnd() * CHUNK; if (Math.abs(x) > 108) continue;
           tr.normalAt(x, z, nrm); if (nrm.y > 0.55) continue;
           const v = [1, 2, 3, 4][(rnd() * 4) | 0], sc = 0.8 + rnd() * 0.9, R = [1, 1.55, 2.1, 1.35, 1.75][v] * sc, y = tr.heightAt(x, z);
-          const ox = x + nrm.x * R * 0.4, oz = z + nrm.z * R * 0.4; if (!clear(ox, oz, R * 0.8) || tr.camps.some((c) => Math.hypot(ox - c.x, oz - c.z) < 14 || (c.wallZ !== null && Math.abs(oz - c.wallZ) < 9 && Math.abs(ox - c.x) < 6))) continue;
+          const ox = x + nrm.x * R * 0.4, oz = z + nrm.z * R * 0.4; if (buriedAt(tr, ox, y + nrm.y * R * 0.4 - R * 0.3 + R * 0.4, oz, R * 0.8) || !clear(ox, oz, R * 0.8) || tr.camps.some((c) => Math.hypot(ox - c.x, oz - c.z) < 14 || (c.wallZ !== null && Math.abs(oz - c.wallZ) < 12 && Math.abs(ox - c.x) < 6))) continue;
           const q = { name: T[rid + v] ? rid + v : rid + (1 + (v & 1)), x: ox, y: y + nrm.y * R * 0.4 - R * 0.3, z: oz, rot: rnd() * 6.283, sc, tint: 0.85 + rnd() * 0.25, out: true }; placed.push(q); reg(q.name, q.x, q.y, q.z, q.sc); q.reg = true;
         }
         if (!placed.length) continue;
