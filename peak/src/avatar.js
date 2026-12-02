@@ -13,13 +13,14 @@ const mat = (c) => toonMat({ color: c });
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _q = new THREE.Quaternion(), _tc = {}, _pc = {};
 
 // One sausage: a capsule between two points with a rounded end.
-function seg(r, color) {
-  const g = new THREE.Group(), s = new THREE.Mesh(new THREE.CapsuleGeometry(r, 1, 5, 10), mat(color)); s.rotation.x = Math.PI / 2; const h = new THREE.Group(); h.add(s); g.add(h);
-  const end = new THREE.Mesh(new THREE.SphereGeometry(r * 1.12, 10, 8), mat(color)); g.add(end);
-  return { g, set(a, b) { const len = Math.max(0.04, a.distanceTo(b)); h.position.copy(a).lerp(b, 0.5); h.quaternion.setFromUnitVectors(Z, _a.copy(b).sub(a).normalize()); s.scale.set(1, len / (1 + 2 * r), 1); end.position.copy(b); } };
+function seg(r, color, endScale = 1.12, startJoint = false, shoe = false) {
+  const g = new THREE.Group(), s = new THREE.Mesh(new THREE.CapsuleGeometry(r, 1, 6, 16), mat(color)); s.rotation.x = Math.PI / 2; const h = new THREE.Group(); h.add(s); g.add(h);
+  const end = new THREE.Mesh(new THREE.SphereGeometry(r * endScale, 20, 14), mat(color)); if (shoe) end.scale.set(1, 0.8, 1.45); g.add(end);
+  const start = startJoint ? new THREE.Mesh(new THREE.SphereGeometry(r * 1.18, 14, 10), mat(color)) : null; if (start) g.add(start);
+  return { g, set(a, b) { if (start) start.position.copy(a); if (shoe) end.position.z = -r * 0.5; const len = Math.max(0.04, a.distanceTo(b)); h.position.copy(a).lerp(b, 0.5); h.quaternion.setFromUnitVectors(Z, _a.copy(b).sub(a).normalize()); s.scale.set(1, len / (1 + 2 * r), 1); end.position.copy(b); if (shoe) end.position.z -= r * 0.5; } };
 }
 // A limb with a bend: upper and lower segment meeting at a joint (the elbow or knee).
-function limb(r, color) { const up = seg(r, color), lo = seg(r * 0.95, color); const g = new THREE.Group(); g.add(up.g, lo.g); return { g, set(a, j, b) { up.set(a, j); lo.set(j, b); } }; }
+function limb(r, color, hand = 1.5, shoe = false, side = 0) { const up = seg(r, color, 1.12, true), lo = seg(r * 0.95, color, hand, false, shoe); let thumb = null; if (side) { thumb = new THREE.Mesh(new THREE.SphereGeometry(r * 0.62, 12, 8), mat(color)); lo.g.add(thumb); } const g = new THREE.Group(); g.add(up.g, lo.g); return { g, set(a, j, b) { up.set(a, j); lo.set(j, b); if (thumb) thumb.position.set(b.x - side * r * 1.25, b.y + r * 0.3, b.z - r * 0.9); } }; }
 
 // Ragdoll layout: [name, rest-pose offset from the pelvis]. Rods join them (length = distance in the rest pose).
 const P = { head: 0, chest: 1, pelvis: 2, elL: 3, haL: 4, elR: 5, haR: 6, knL: 7, ftL: 8, knR: 9, ftR: 10 };
@@ -33,24 +34,28 @@ export class Avatar {
   constructor(index = 0, name = 'Scout') {
     this.root = new THREE.Group(); this.index = index; this.t = Math.random() * 10; this.gait = 0; this.name = name;
     const skin = SKINS[index % 4], shirt = SHIRTS[index % 4], pants = new THREE.Color(shirt).multiplyScalar(0.7).getHex();
-    this.body = new THREE.Mesh(new THREE.CapsuleGeometry(0.27, 0.34, 6, 12), mat(shirt)); this.body.position.y = 0.78; this.body.scale.set(1, 1, 0.88);
-    this.head = new THREE.Group(); this.head.position.y = 1.4;
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 12), mat(skin)); skull.scale.set(1.04, 1, 1); this.head.add(skull);
+    this.body = new THREE.Mesh(new THREE.CapsuleGeometry(0.29, 0.22, 12, 30), mat(shirt)); this.body.position.y = 0.74; this.body.scale.set(1, 1, 0.9);
+    this.head = new THREE.Group(); this.head.position.y = 1.46; this.head.scale.setScalar(1.22);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.36, 40, 28), mat(skin)); skull.scale.set(1.04, 1, 1); this.head.add(skull);
     for (const x of [-0.14, 0.14]) {
-      const ring = new THREE.Mesh(new THREE.SphereGeometry(0.115, 12, 10), mat(0x1c2a3a)); ring.position.set(x, 0.05, -0.3); ring.scale.set(1, 1.1, 0.5);
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.095, 12, 10), mat(0xffffff)); eye.position.set(x, 0.05, -0.325); eye.scale.set(1, 1.1, 0.5);
-      const pup = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), mat(0x1c2a3a)); pup.position.set(x * 0.9, 0.045, -0.352); pup.scale.set(1, 1.1, 0.5); pup.userData.pup = true;
-      const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), mat(new THREE.Color(skin).multiplyScalar(0.8).getHex())); cheek.position.set(x * 1.45, -0.1, -0.3); cheek.scale.set(1, 0.7, 0.4);
+      const ring = new THREE.Mesh(new THREE.SphereGeometry(0.115, 18, 12), mat(0x1c2a3a)); ring.position.set(x, 0.05, -0.3); ring.scale.set(1, 1.1, 0.5);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.095, 18, 12), mat(0xffffff)); eye.position.set(x, 0.05, -0.325); eye.scale.set(1, 1.1, 0.5);
+      const pup = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 8), mat(0x1c2a3a)); pup.position.set(x * 0.9, 0.045, -0.352); pup.scale.set(1, 1.1, 0.5); pup.userData.pup = true;
+      const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 8), mat(new THREE.Color(skin).multiplyScalar(0.8).getHex())); cheek.position.set(x * 1.45, -0.1, -0.3); cheek.scale.set(1, 0.7, 0.4);
       this.head.add(ring, eye, pup, cheek); (this.eyeRefs ||= []).push({ ring, eye, pup, x });
     }
     this.skull = skull; this.skinHex = skin;
-    this.mouth = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.012, 5, 10, Math.PI), mat(0x1c2a3a)); this.mouth.position.set(0, -0.11, -0.335); this.mouth.rotation.z = Math.PI; this.head.add(this.mouth);
-    const hat = new THREE.Mesh(new THREE.SphereGeometry(0.38, 14, 8, 0, 6.283, 0, 1.05), mat([0x6fae3a, 0xd9c8a0, 0xc43a4c, 0x5a7ad0][index % 4])); hat.position.y = 0.06; hat.scale.set(1.03, 1, 1.03); this.head.add(hat);
+    this.brows = [-1, 1].map((s) => { const b = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.035, 0.03), mat(0x1c2a3a)); b.position.set(s * 0.14, 0.2, -0.33); b.userData.s = s; this.head.add(b); return b; });
+    this.mouth = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.012, 8, 24, Math.PI), mat(0x1c2a3a)); this.mouth.position.set(0, -0.11, -0.335); this.mouth.rotation.z = Math.PI; this.head.add(this.mouth);
+    const hat = new THREE.Mesh(new THREE.SphereGeometry(0.38, 32, 10, 0, 6.283, 0, 1.05), mat([0x6fae3a, 0xd9c8a0, 0xc43a4c, 0x5a7ad0][index % 4])); hat.position.y = 0.06; hat.scale.set(1.03, 1, 1.03); this.head.add(hat);
     // the fixed badge sash: a cream band across the chest with a disc for each badge earned (up to six)
-    const sash = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.86, 0.05), mat(0xe8d9a8)); sash.position.set(0, 0.02, -0.255); sash.rotation.z = 0.62; sash.scale.set(1, 1, 1); this.body.add(sash);
-    this.discs = []; for (let k = 0; k < 6; k++) { const u = (k - 2.5) * 0.125, d = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.025, 12), mat(new THREE.Color().setHSL((k * 0.17 + 0.02) % 1, 0.75, 0.55).getHex())); d.rotation.x = Math.PI / 2; d.position.set(-Math.sin(0.62) * u, 0.02 + Math.cos(0.62) * u, -0.285); d.visible = false; this.body.add(d); this.discs.push(d); }
-    this.sq = 0; this.sqv = 0; this.face = '';
-    this.arms = [limb(0.1, skin), limb(0.1, skin)]; this.legs = [limb(0.115, pants), limb(0.115, pants)];
+    const sash = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.62, 0.05), mat(0xe8d9a8)); sash.position.set(0, 0.05, -0.272); sash.rotation.z = 0.62; sash.scale.set(1, 1, 1); this.body.add(sash);
+    this.discs = []; for (let k = 0; k < 6; k++) { const u = (k - 2.5) * 0.095, d = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.025, 12), mat(new THREE.Color().setHSL((k * 0.17 + 0.02) % 1, 0.75, 0.55).getHex())); d.rotation.x = Math.PI / 2; d.position.set(-Math.sin(0.62) * u, 0.05 + Math.cos(0.62) * u, -0.298); d.visible = false; this.body.add(d); this.discs.push(d); }
+    this.sq = 0; this.sqv = 0; this.face = ''; this.eyeY = 1.1; this.ringY = 1.1;
+    this.S = { spd: 0, prevSpeed: 0, acc: 0, yr: 0, prevYaw: 0, mode: 'ground', airT: 0, gait: Math.random() * 6, climb: 0, lookT: 1.5, blinkT: 2 + Math.random() * 3, blink: 0, jumpT: 0,
+      lean: { x: 0, v: 0 }, hx: { x: 0, v: 0 }, hz: { x: 0, v: 0 }, hy: { x: 0, v: 0 }, px: { x: 0, v: 0 }, py: { x: 0, v: 0 }, look: { y: 0, p: 0 } };
+    this.J = { hand: [V(0, 0, 0), V(0, 0, 0)], foot: [V(0, 0, 0), V(0, 0, 0)], elbow: [V(0, 0, 0), V(0, 0, 0)], knee: [V(0, 0, 0), V(0, 0, 0)], sh: [V(0, 0, 0), V(0, 0, 0)], hip: [V(0, 0, 0), V(0, 0, 0)] };
+    this.arms = [limb(0.105, skin, 1.55, false, -1), limb(0.105, skin, 1.55, false, 1)]; this.legs = [limb(0.12, pants, 1.25, true), limb(0.12, pants, 1.25, true)];
     this.pack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.5, 0.2), mat(0xd9692e)); this.pack.position.set(0, 0.85, 0.27);
     this.root.add(this.body, this.head, this.pack, ...this.arms.map((a) => a.g), ...this.legs.map((l) => l.g));
     this.label = this._label(name); this.label.position.y = 2.05; this.root.add(this.label);
@@ -66,8 +71,11 @@ export class Avatar {
   setFace(state) {
     if (state === this.face) return; this.face = state;
     const E = { '': [1.1, 1.1, 0.045, 1, 1, Math.PI], strain: [0.5, 0.6, 0.03, 1.6, 0.45, Math.PI * 2], drowsy: [0.5, 0.55, -0.02, 0.8, 0.8, Math.PI], sick: [0.9, 0.95, 0.02, 1.5, 0.7, Math.PI * 2], out: [0.08, 0.1, 0.05, 0.9, 0.9, Math.PI * 2], scream: [1.4, 1.5, 0.05, 1.3, 2.0, Math.PI] }[state] || [1.1, 1.1, 0.045, 1, 1, Math.PI];
+    this.eyeY = E[0]; this.ringY = E[1];
     for (const r of this.eyeRefs) { r.eye.scale.set(1, E[0], 0.5); r.ring.scale.set(1, E[1], 0.5); r.pup.position.y = E[2]; r.pup.scale.set(1, state === 'scream' ? 0.7 : 1.1, 0.5); r.pup.visible = state !== 'out'; }
-    this.mouth.scale.set(E[3], E[4], 1); this.mouth.rotation.z = E[5]; this.skull.material.color.setHex(state === 'sick' ? 0x9bbf55 : this.skinHex);
+    this.mouth.scale.set(E[3], E[4], 1); this.mouth.rotation.z = E[5];
+    const BR = { '': [0.2, 0], strain: [0.15, 0.5], drowsy: [0.14, -0.25], sick: [0.17, -0.45], out: [0.18, 0], scream: [0.27, -0.3] }[state] || [0.2, 0];   // [height, tilt]: angry-strained, droopy, worried, raised
+    for (const b of this.brows) { b.position.y = BR[0]; b.rotation.z = b.userData.s * BR[1]; } this.skull.material.color.setHex(state === 'sick' ? 0x9bbf55 : this.skinHex);
   }
   setBadges(n) { for (let k = 0; k < this.discs.length; k++) this.discs[k].visible = k < n; }
   land(strength) { this.sq = Math.max(this.sq, Math.min(1, strength)); this.sqv = 0; }    // squash on landing, then it springs back
@@ -78,20 +86,70 @@ export class Avatar {
   setLabel(text) { if (text === this._lt) return; this._lt = text; const cv = this.label.material.map.image, g = cv.getContext('2d'); g.clearRect(0, 0, 256, 64); g.font = "400 34px 'Darumadrop One', sans-serif"; g.textAlign = 'center'; g.lineWidth = 8; g.strokeStyle = '#18200f'; g.fillStyle = '#efe7cf'; g.strokeText(text, 128, 42); g.fillText(text, 128, 42); this.label.material.map.needsUpdate = true; }
 
   // ---- animation -----------------------------------------------------------------------------------------------------
-  // mode: ground | air | climb | (tumble / down are handled by the ragdoll).
-  pose(dt, speed, mode) {
+  // Everything here is procedural: a gait cycle with weight, springs for the parts that should lag and bounce (head, pack),
+  // two-bone IK so hands and feet reach their targets with the limb always joined, and separate poses for each way of moving.
+  // mode: ground | air | climb (rope and mantle too).  speed: m/s (3D when climbing).  vy: vertical speed.
+  pose(dt, speed, mode, vy = 0) {
     if (this.ragdoll) this.endRagdoll();
-    this._squash(dt); this.t += dt; this.gait += dt * (4 + speed * 1.5) * (speed > 0.3 ? 1 : 0);
-    const sh = [V(-0.34, 1.02, 0), V(0.34, 1.02, 0)], hip = [V(-0.15, 0.5, 0), V(0.15, 0.5, 0)], br = Math.sin(this.t * 1.8) * 0.01;
-    this.body.position.set(0, 0.78 + br, 0); this.head.position.set(0, 1.4 + br * 1.5, 0); this.head.rotation.set(0, 0, 0); this.body.rotation.set(0, 0, 0); this.pack.position.set(0, 0.85, 0.27); this.pack.quaternion.identity(); this.label.position.set(0, 2.05, 0);
-    for (let i = 0; i < 2; i++) {
-      const side = i ? 1 : -1, ph = this.gait + (i ? Math.PI : 0), s = Math.sin(ph), c = Math.cos(ph); let hand, foot, elbow, knee;
-      if (mode === 'climb') { // reaching up, alternating; knees drawn up
-        const t2 = this.t * 2.2 + (i ? Math.PI : 0); hand = V(side * 0.32, 1.7 + Math.sin(t2) * 0.2, -0.4); foot = V(side * 0.16, 0.22 + Math.max(0, Math.cos(t2)) * 0.2, -0.28); this.body.rotation.x = -0.12; this.head.rotation.x = 0.3;
-        elbow = V(side * 0.46, (hand.y + 1.02) / 2, -0.2); knee = V(side * 0.22, (foot.y + 0.5) / 2 + 0.1, -0.42);
-      } else if (mode === 'air') { hand = V(side * 0.62, 1.5 + Math.sin(this.t * 13 + i * 2) * 0.1, -0.1); foot = V(side * 0.18, 0.2 + Math.sin(this.t * 11 + i) * 0.07, 0); elbow = V(side * 0.52, 1.3, -0.05); knee = V(side * 0.2, 0.36, -0.1); }
-      else { const w = Math.min(1.4, speed / 4); hand = V(side * 0.4, 0.66 + Math.abs(c) * 0.03 * w, -s * 0.3 * w - 0.04); foot = V(side * 0.15, 0.1 + Math.max(0, c) * 0.14 * w, -s * 0.34 * w); this.body.position.y += Math.abs(c) * 0.03 * w; elbow = V(side * 0.5, 0.85, -s * 0.15 * w - 0.02); knee = V(side * 0.16, 0.3, -s * 0.2 * w - 0.06 * Math.max(0, -s) * w); }
-      this.arms[i].set(sh[i], elbow, hand); this.legs[i].set(hip[i], knee, foot);
+    dt = Math.min(Math.max(dt, 1e-4), 1 / 20); const S = this.S; this.t += dt; this._squash(dt);
+    const k10 = Math.min(1, dt * 10), k8 = Math.min(1, dt * 8);
+    S.spd += (speed - S.spd) * k10; S.acc += (((speed - S.prevSpeed) / dt) - S.acc) * k8; S.prevSpeed = speed;
+    const yaw = this.root.rotation.y; let dyw = Math.atan2(Math.sin(yaw - S.prevYaw), Math.cos(yaw - S.prevYaw)); S.prevYaw = yaw; S.yr += ((dyw / dt) - S.yr) * k8;
+    // transitions: pushing off stretches the body; touching down squashes it and bends the knees
+    if (S.mode !== 'air' && mode === 'air' && vy > 2) { this.sq = -0.32; this.sqv = 0; S.jumpT = 0.35; S.hx.v += 5; S.py.v += 4; }
+    if (S.mode === 'air' && mode !== 'air') { if (S.airT > 0.22) this.land(Math.min(1, S.airT * 0.8)); S.hx.v -= 7 * Math.min(1, S.airT); S.py.v -= 6 * Math.min(1, S.airT); }
+    S.airT = mode === 'air' ? S.airT + dt : 0; S.jumpT = Math.max(0, S.jumpT - dt); S.mode = mode;
+    const sp = (s, target, k, c) => { s.v += ((target - s.x) * k - s.v * c) * dt; s.x += s.v * dt; };
+    const moveK = Math.min(1.6, S.spd / 4.3), moving = Math.min(1, Math.max(0, (S.spd - 0.25) / 0.9)), run = Math.min(1, Math.max(0, (S.spd - 5) / 3));
+    const climbing = mode === 'climb', air = mode === 'air';
+    if (!climbing && !air) S.gait += dt * 2.7 * S.spd * (0.35 + 0.65 * moving);
+    const g = S.gait, sg = Math.sin(g), cg = Math.cos(g);
+    // ---- torso: lean into the motion, twist against the legs, sway side to side, breathe
+    const leanT = Math.max(-0.2, Math.min(0.4, S.spd / 8 * 0.2 + run * 0.1 + S.acc * 0.011));
+    sp(S.lean, climbing ? 0.12 : air ? (vy > 0 ? -0.12 : 0.1) : leanT, 90, 12);
+    const breath = Math.sin(this.t * 2.3) * 0.012 * (1 - moving), crouch = Math.max(0, this.sq) * 0.13 + (S.jumpT > 0 ? 0.05 : 0) * (air ? 0 : 1);
+    const bob = air || climbing ? 0 : Math.cos(2 * g) * 0.026 * moveK * (1 + run * 0.6);
+    let bx = 0, bz = 0, by = 0, bry = 0;
+    if (!climbing && !air) { bry = sg * 0.15 * moveK; bz = sg * 0.045 * moveK - S.yr * 0.025; bx = sg * 0.025 * moveK + Math.sin(this.t * 0.7) * 0.012 * (1 - moving); }
+    this.body.rotation.set(S.lean.x, bry, bz, 'YXZ');
+    this.body.position.set(bx, 0.74 + bob - crouch + breath, 0);
+    this.body.scale.set(1 + breath * 1.5, 1 - breath * 1.5, 0.9);
+    // ---- head: counter-rotates to stay level, lags behind with a spring, looks around when idle, blinks
+    S.lookT -= dt; if (S.lookT < 0) { S.lookT = 1.6 + Math.random() * 3; const idle = moving < 0.3 && !air && !climbing; S.look.y = idle ? (Math.random() - 0.5) * 1.2 : 0; S.look.p = idle ? (Math.random() - 0.5) * 0.3 : 0; }
+    sp(S.hy, S.look.y - bry * 0.9, 50, 9); sp(S.hz, -bz * 0.9, 90, 7); sp(S.hx, -S.lean.x * 0.7 + S.look.p + (climbing ? 0.45 : 0) + (air && vy > 0 ? -0.2 : 0), 85, 7);
+    this.head.rotation.set(S.hx.x, S.hy.x, S.hz.x + Math.sin(this.gait * 0.5 + 1) * 0.03 * moveK, 'YXZ');
+    this.head.position.set(bx * 1.3, 1.46 + bob * 1.4 - crouch * 0.9 + breath * 2.4 + S.py.x * 0.35, 0);
+    S.blinkT -= dt; if (S.blinkT < 0) { S.blink = 1; S.blinkT = 2 + Math.random() * 3.5; } S.blink = Math.max(0, S.blink - dt / 0.16);
+    const bl = (this.face === '' || this.face === 'drowsy') ? 1 - Math.sin(S.blink * Math.PI) * 0.92 : 1; for (const r of this.eyeRefs) { r.eye.scale.y = this.eyeY * bl; r.ring.scale.y = this.ringY * Math.max(bl, 0.25); }
+    // ---- backpack: swings and bounces on a spring
+    sp(S.px, S.lean.x * 0.6 + bz * 0.5, 70, 6); sp(S.py, bob * 1.2 + (S.jumpT > 0 ? 0.04 : 0), 100, 5);
+    this.pack.position.set(bx, 0.82 + S.py.x * 0.8 - crouch, 0.28 + Math.sin(S.px.x) * 0.08); this.pack.rotation.set(S.px.x * 0.8, bry * 0.5, bz * 0.6); this.label.position.set(0, 2.3, 0);
+    // ---- limb anchors follow the torso so arms stay attached when it leans and twists
+    const q = new THREE.Quaternion().setFromEuler(this.body.rotation), J = this.J;
+    for (let i = 0; i < 2; i++) { const side = i ? 1 : -1;
+      J.sh[i].set(side * 0.2, 0.24, 0).applyQuaternion(q).add(this.body.position); J.hip[i].set(side * 0.13, 0.46 - crouch + bob * 0.8, 0);
+      const phL = g + (i ? Math.PI : 0), phA = g + (i ? 0 : Math.PI), sL = Math.sin(phL), cL = Math.cos(phL), sA = Math.sin(phA), cA = Math.cos(phA);
+      let hand, foot, hp = V(side * 0.9, -0.2, -0.3), kp = V(side * 0.35, 0.1, -1);
+      if (climbing) {
+        const mv = Math.min(1, S.spd / 0.5); S.climb += dt * (1.3 + S.spd * 0.9) * mv; const cI = S.climb * 2 + (i ? Math.PI : 0), sc = Math.sin(cI), reach = Math.max(0, sc);
+        hand = V(side * (0.27 + 0.05 * Math.cos(cI) * mv), 1.5 + 0.2 * sc * mv + 0.1 * (1 - mv), -0.44 + reach * 0.02);
+        foot = V(side * 0.17, 0.22 + 0.2 * Math.max(0, -sc) * mv + (1 - mv) * (0.1 + Math.sin(this.t * 1.7 + i * 2) * 0.05), -0.3 + (1 - mv) * (0.12 + Math.sin(this.t * 1.5 + i) * 0.07)); hp.set(side * 0.9, 0.5, -0.1); kp.set(side * 1.0, 0.15, -0.6);
+        this.body.rotation.z = Math.sin(S.climb * 2) * 0.11 * mv + Math.sin(this.t * 1.3) * 0.035 * (1 - mv); this.body.position.x = Math.sin(S.climb * 2) * 0.035 * mv;
+      } else if (air) {
+        const fall = Math.min(1, Math.max(0, -vy / 6)), fl = Math.sin(this.t * 14 + i * 2.3), fl2 = Math.sin(this.t * 11.5 + i * 1.7);
+        hand = V(side * (0.34 + 0.4 * fall), 1.52 - 0.12 * fall + fl * 0.1 * fall, -0.18 + 0.12 * (1 - fall)); foot = V(side * (0.14 + 0.1 * fall), 0.2 + (1 - fall) * 0.04 + fl2 * 0.09 * fall, 0.16 * (1 - fall) - 0.04 + fl2 * 0.08 * fall);
+        hp.set(side * 0.8, 0.3, -0.2); kp.set(side * 0.3, 0.1, (1 - fall) * 1.0 - 0.5);
+      } else {
+        const stride = (0.2 + 0.07 * run) * Math.min(1.5, moveK) * moving, lift = (0.13 + 0.1 * run) * moving, swingA = (0.2 + 0.2 * run) * Math.min(1.4, moveK) * moving;
+        foot = V(side * 0.15, 0.09 + Math.max(0, cL) * lift, -sL * stride - Math.max(0, -cL) * 0.0);
+        hand = V(side * (0.4 - 0.05 * run * moving), 0.6 + run * 0.2 * moving + Math.max(0, -sA) * 0.05 * moving, -0.04 - sA * swingA - run * 0.12);
+        hand.x += Math.sin(this.t * 1.4 + i) * 0.01; hand.y += Math.sin(this.t * 1.9 + i * 2) * 0.012 * (1 - moving);
+        kp.set(side * 0.3, 0.05, -1);
+      }
+      // two-bone IK, with the end point clamped to what the limb can actually reach (so it is always joined)
+      const solve = (a, b, l1, l2, pole, out, end) => { const d = _a.copy(b).sub(a); let dist = Math.min(Math.max(d.length(), 0.06), l1 + l2 - 0.004); d.normalize(); const x = (l1 * l1 - l2 * l2 + dist * dist) / (2 * dist), h = Math.sqrt(Math.max(0, l1 * l1 - x * x)); _b.copy(pole).addScaledVector(d, -pole.dot(d)); if (_b.lengthSq() < 1e-5) _b.set(0, 0, -1); _b.normalize(); out.copy(a).addScaledVector(d, x).addScaledVector(_b, h); end.copy(a).addScaledVector(d, dist); };
+      solve(J.sh[i], hand, 0.34, 0.34, hp, J.elbow[i], J.hand[i]); solve(J.hip[i], foot, 0.25, 0.25, kp, J.knee[i], J.foot[i]);
+      this.arms[i].set(J.sh[i], J.elbow[i], J.hand[i]); this.legs[i].set(J.hip[i], J.knee[i], J.foot[i]);
     }
   }
 
@@ -137,7 +195,7 @@ export class Avatar {
     this.pack.position.copy(this.body.position).add(_a.set(0, 0.1, 0.27).applyQuaternion(this.torsoQ)); this.pack.quaternion.copy(this.torsoQ);
     const right = _c.set(1, 0, 0).applyQuaternion(this.torsoQ);
     for (let i = 0; i < 2; i++) { const side = i ? 1 : -1, el = pts[i ? P.elR : P.elL].p, ha = pts[i ? P.haR : P.haL].p, kn = pts[i ? P.knR : P.knL].p, ft = pts[i ? P.ftR : P.ftL].p;
-      this.arms[i].set(V(ch.x, ch.y, ch.z).addScaledVector(right, side * 0.3).addScaledVector(up, -0.1), el, ha); this.legs[i].set(V(pel.x, pel.y, pel.z).addScaledVector(right, side * 0.15), kn, ft); }
+      this.arms[i].set(V(ch.x, ch.y, ch.z).addScaledVector(right, side * 0.2).addScaledVector(up, -0.02), el, ha); this.legs[i].set(V(pel.x, pel.y, pel.z).addScaledVector(right, side * 0.15), kn, ft); }
     this.label.position.copy(hd).add(_a.set(0, 0.75, 0));
   }
 }

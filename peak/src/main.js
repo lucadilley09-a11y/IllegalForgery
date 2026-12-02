@@ -356,7 +356,7 @@ class Game {
     a.root.visible = true; if (a.root.parent !== this.scene) this.scene.add(a.root);
     if (P.mode === 'tumble' || P.mode === 'down') { a.setFace(this.faceCode() || 'scream'); if (!a.ragdoll) { a.root.position.copy(P.pos); a.root.rotation.y = P.yaw; a.startRagdoll(P.vel); } a.ragdollStep(dt, this.world, P.pos); return; }
     a.setFace(this.faceCode()); a.setBadges(this.badges.have.size);
-    a.root.position.copy(P.pos); a.root.rotation.y = P.yaw; a.pose(dt, Math.hypot(P.vel.x, P.vel.z), P.mode === 'climb' || P.mode === 'rope' || P.mode === 'mantle' ? 'climb' : P.mode === 'air' ? 'air' : 'ground');
+    a.root.position.copy(P.pos); a.root.rotation.y = P.yaw; const cm = P.mode === 'climb' || P.mode === 'rope' || P.mode === 'mantle'; a.pose(dt, cm ? P.vel.length() : Math.hypot(P.vel.x, P.vel.z), cm ? 'climb' : P.mode === 'air' ? 'air' : 'ground', P.vel.y);
   }
   updateCamera(dt, inp) {
     const P = this.player, cam = this.camera, F = P.flags, S = this.settings;

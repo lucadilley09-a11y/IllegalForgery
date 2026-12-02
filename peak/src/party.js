@@ -27,7 +27,8 @@ export class Party {
       const k = Math.min(1, dt * 10), prev = a.root.position.clone();
       if (a.ragdoll) { a.endRagdoll(); }
       a.root.position.lerp(a.target, k); let dy = a.tyaw - a.root.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); a.root.rotation.y += dy * k;
-      a.speed = a.root.position.clone().sub(prev).setY(0).length() / Math.max(dt, 1e-3); a.pose(dt, a.speed, a.mode === 'rope' || a.mode === 'mantle' ? 'climb' : a.mode);
+      const dl = a.root.position.clone().sub(prev), hs = Math.hypot(dl.x, dl.z) / Math.max(dt, 1e-3), vy = dl.y / Math.max(dt, 1e-3), cm = a.mode === 'rope' || a.mode === 'mantle' || a.mode === 'climb';
+      a._vy = (a._vy || 0) + (vy - (a._vy || 0)) * 0.35; a.speed = cm ? dl.length() / Math.max(dt, 1e-3) : hs; a.pose(dt, a.speed, cm ? 'climb' : a.mode, a._vy);
     }
   }
   down() { return [...this.av.entries()].filter(([, a]) => a.mode === 'down' && !a.fresh); }
