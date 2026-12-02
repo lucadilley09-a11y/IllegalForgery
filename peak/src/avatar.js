@@ -289,7 +289,7 @@ export class Avatar {
     const leanT = Math.max(-0.2, Math.min(0.4, S.spd / 8 * 0.2 + run * 0.1 + S.acc * 0.011));
     sp(S.lean, climbing ? 0.12 : air ? (vy > 0 ? -0.12 : 0.1) : leanT, 90, 12);
     const breath = Math.sin(this.t * 2.3) * 0.012 * (1 - moving), crouch = Math.max(0, this.sq) * 0.13 + (S.jumpT > 0 ? 0.05 : 0) * (air ? 0 : 1);
-    const bob = air || climbing ? 0 : Math.cos(2 * g) * 0.026 * moveK * (1 + run * 0.6);
+    const bob = air || climbing ? 0 : Math.cos(2 * g) * 0.016 * moveK * Math.max(0, 1 - run * 2.5);        // walking bobs a little; running does not move up and down at all, like the real game
     let bx = 0, bz = 0, by = 0, bry = 0;
     if (!climbing && !air) { bry = sg * 0.15 * moveK; bz = sg * 0.045 * moveK - S.yr * 0.025; bx = sg * 0.025 * moveK + Math.sin(this.t * 0.7) * 0.012 * (1 - moving); }
     // pelvis follows the ground under the feet (sinks to reach a lower foot on a slope)
@@ -355,14 +355,14 @@ export class Avatar {
         hp.set(side * 0.8, 0.3, -0.2); kp.set(side * 0.3, 0.1, (1 - fall) * 1.0 - 0.5); S.fy[i] *= 0.9;
       } else {
         // planted gait: during stance the foot slides back at exactly the body's speed (no skating); then it swings forward on an eased arc
-        const L = S.stride * moving, lift = (0.11 + 0.07 * run) * moving * this.T.legK, swingA = (0.2 + 0.2 * run) * Math.min(1.4, moveK) * moving * this.T.armK, u = (((g + (i ? Math.PI : 0) - Math.PI / 2) / TAU) % 1 + 1) % 1, beta = S.duty;
+        const L = S.stride * moving, lift = (0.11 + 0.07 * run) * moving * this.T.legK, swingA = (0.15 + 0.03 * run) * Math.min(1.4, moveK) * moving * this.T.armK, u = (((g + (i ? Math.PI : 0) - Math.PI / 2) / TAU) % 1 + 1) % 1, beta = S.duty;
         let fwd = 0, up = 0; if (u < beta) fwd = L / 2 - L * (u / beta); else { const w = (u - beta) / (1 - beta), e = w * w * (3 - 2 * w); fwd = -L / 2 + L * e; up = Math.sin(Math.PI * w); }
         foot = V(side * 0.15, FOOT_Y + up * lift, -fwd);
         if (this.groundFn) {          // follow the ground: each foot is raised or lowered by how much the terrain under it differs from under the body
           const rp = this.root.position, c0 = Math.cos(this.root.rotation.y), s0 = Math.sin(this.root.rotation.y), h0 = this.groundFn(rp.x, rp.z);
           const fh = this.groundFn(rp.x + foot.x * c0 + foot.z * s0, rp.z - foot.x * s0 + foot.z * c0) - h0; S.fy[i] += (clamp(fh, -0.3, 0.3) - S.fy[i]) * Math.min(1, dt * 16); foot.y += S.fy[i];
         }
-        hand = V(side * (0.4 - 0.05 * run * moving), 0.6 + run * 0.2 * moving + Math.max(0, -sA) * 0.05 * moving, -0.04 - sA * swingA - run * 0.12);
+        hand = V(side * 0.4, 0.6, -0.04 - sA * swingA);          // the arms hang at the sides and only swing back and forth a little (no raising, no bounce)
         hand.x += Math.sin(this.t * 1.4 + i) * 0.01; hand.y += Math.sin(this.t * 1.9 + i * 2) * 0.012 * (1 - moving);
         kp.set(side * 0.3, 0.05, -1);
         // emote layer: hands (and feet, when dancing or hopping) move toward the emote pose

@@ -70,61 +70,41 @@ function clipGeometry(g, rules) {
   mkG.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); mkG.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); if (U.length) mkG.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); if (C.length) mkG.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
   if (g.groups.length) { const gi = g.groups[0].materialIndex; mkG.addGroup(0, out.length, gi); } mkG.userData.src = srcT; return mkG;
 }
-// Split a hand piece (fingers along +Y) into a palm and separately bending fingers: each finger and the thumb gets a knuckle joint and a second joint.
-// Everything is found from the shape itself, and every cut is a clean flat plane (a triangle that crosses it is split), so the pieces meet in straight edges.
-function splitHand(g, mat) {
-  const Xn = new THREE.Vector3(1, 0, 0), len0 = (() => { let t = 0, l = 1e9; const p = g.attributes.position; for (let i = 0; i < p.count; i++) { t = Math.max(t, p.getY(i)); l = Math.min(l, p.getY(i)); } return [t, l]; })(), top = len0[0], ylo = len0[1], len = top - ylo; if (!(len > 0)) return null;
-  const tc = (geo, t) => { const p = geo.attributes.position; return [(p.getX(t * 3) + p.getX(t * 3 + 1) + p.getX(t * 3 + 2)) / 3, (p.getY(t * 3) + p.getY(t * 3 + 1) + p.getY(t * 3 + 2)) / 3, (p.getZ(t * 3) + p.getZ(t * 3 + 1) + p.getZ(t * 3 + 2)) / 3]; };
-  // loose shells made of the triangles above a height
-  const shellsAbove = (geo, thr) => {
-    const p = geo.attributes.position, n = p.count / 3, key = new Map(), q = 1 / 2e-4, par = []; let nv = 0;
-    const find = (x) => { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
-    const vid = (i) => { const k = Math.round(p.getX(i) * q) + ',' + Math.round(p.getY(i) * q) + ',' + Math.round(p.getZ(i) * q); let r = key.get(k); if (r === undefined) { r = nv++; par.push(r); key.set(k, r); } return r; };
-    const use = [], tv = []; for (let t = 0; t < n; t++) { const v = [vid(t * 3), vid(t * 3 + 1), vid(t * 3 + 2)]; tv.push(v); if (tc(geo, t)[1] > thr) { use.push(t); par[find(v[1])] = find(v[0]); par[find(v[2])] = find(v[0]); } }
-    const m = new Map(); for (const t of use) { const r = find(tv[t][0]); (m.get(r) || m.set(r, []).get(r)).push(t); } return [...m.values()].filter((a) => a.length >= 8);
-  };
-  // 1. where the hand forks: the lowest height at which it falls apart into three or more separate shells
-  let thr = 0, list = null; for (let f = 0.3; f <= 0.8; f += 0.025) { const c = shellsAbove(g, ylo + f * len); if (c.length >= 3 && c.length <= 6) { list = c; thr = ylo + f * len; break; } }
+// The hand is left exactly as it is in the file: not one triangle is cut, moved or added. Fingers and thumb bend by moving the file's own vertices smoothly about
+// their joints (a knuckle and a middle joint each). The finger shells are found from the shape itself: the height where the hand falls apart into three or more
+// separate shells is where the fingers start; the thumb is the part that sticks out furthest to one side. Returns per-vertex weights, or null if the shape is not recognised.
+function analyzeHand(g) {
+  const pos = g.attributes.position, n = pos.count / 3, key = new Map(), q = 1 / 2e-4;
+  let top = -1e9, ylo = 1e9, exMin = 1e9, exMax = -1e9; for (let i = 0; i < pos.count; i++) { top = Math.max(top, pos.getY(i)); ylo = Math.min(ylo, pos.getY(i)); exMin = Math.min(exMin, pos.getX(i)); exMax = Math.max(exMax, pos.getX(i)); } const len = top - ylo; if (!(len > 0)) return null;
+  const vid = (i) => { const k = Math.round(pos.getX(i) * q) + ',' + Math.round(pos.getY(i) * q) + ',' + Math.round(pos.getZ(i) * q); let r = key.get(k); if (r === undefined) key.set(k, (r = key.size)); return r; };
+  const vOf = new Int32Array(pos.count); for (let i = 0; i < pos.count; i++) vOf[i] = vid(i);
+  const cy = [], cx = [], cz = []; for (let t = 0; t < n; t++) { cx.push((pos.getX(t * 3) + pos.getX(t * 3 + 1) + pos.getX(t * 3 + 2)) / 3); cy.push((pos.getY(t * 3) + pos.getY(t * 3 + 1) + pos.getY(t * 3 + 2)) / 3); cz.push((pos.getZ(t * 3) + pos.getZ(t * 3 + 1) + pos.getZ(t * 3 + 2)) / 3); }
+  const shellsAbove = (thr) => { const par = new Map(), f = (a) => { while ((par.get(a) ?? a) !== a) { par.set(a, par.get(par.get(a))); a = par.get(a); } return a; }, use = [];
+    for (let t = 0; t < n; t++) if (cy[t] > thr) { use.push(t); const a = vOf[t * 3], b = vOf[t * 3 + 1], c = vOf[t * 3 + 2]; for (const v of [a, b, c]) if (!par.has(v)) par.set(v, v); par.set(f(b), f(a)); par.set(f(c), f(a)); }
+    const m = new Map(); for (const t of use) { const r = f(vOf[t * 3]); (m.get(r) || m.set(r, []).get(r)).push(t); } return [...m.values()].filter((a) => a.length >= 8); };
+  let thr = 0, list = null; for (let f = 0.3; f <= 0.8; f += 0.025) { const c = shellsAbove(ylo + f * len); if (c.length >= 3 && c.length <= 6) { list = c; thr = ylo + f * len; break; } }
   if (!list) return null;
-  // 2. the palm side: the side the hand sticks out furthest from the middle of its fingers (that is where the thumb is)
-  const p0 = g.attributes.position; let exMin = 1e9, exMax = -1e9; for (let i = 0; i < p0.count; i++) { exMin = Math.min(exMin, p0.getX(i)); exMax = Math.max(exMax, p0.getX(i)); }
-  let fx = 0, fn = 0; for (const c of list) for (const t of c) { fx += tc(g, t)[0]; fn++; } const cx0 = fx / (fn || 1), sgn = Math.abs(exMin - cx0) > Math.abs(exMax - cx0) ? -1 : 1, ext = sgn < 0 ? exMin : exMax, xt = cx0 + sgn * 0.5 * Math.abs(ext - cx0);
-  // 3. cut cleanly at the fork, and between the thumb and the palm
-  const g2 = clipGeometry(g, [{ test: () => true, planes: [{ n: Y, d: thr }] }, { test: (c) => c.y <= thr, planes: [{ n: Xn, d: xt }] }]);
-  const n2 = g2.attributes.position.count / 3, shells = shellsAbove(g2, thr + 1e-6), isF = new Int16Array(n2).fill(-1); shells.forEach((ts, i) => ts.forEach((t) => { isF[t] = i; }));
-  const isT = new Uint8Array(n2); let nT = 0; for (let t = 0; t < n2; t++) { const c = tc(g2, t); if (isF[t] < 0 && c[1] <= thr && (c[0] - xt) * sgn > 0) { isT[t] = 1; nT++; } }
-  // 4. cut each finger across the middle, and the thumb across its middle
-  const rng = shells.map((ts) => { let lo = 1e9, hi = -1e9; for (const t of ts) { const y = tc(g2, t)[1]; lo = Math.min(lo, y); hi = Math.max(hi, y); } return [lo, hi]; });
-  let tlo = 1e9, thi = -1e9; for (let t = 0; t < n2; t++) if (isT[t]) { const x = tc(g2, t)[0] * sgn; tlo = Math.min(tlo, x); thi = Math.max(thi, x); } const hasThumb = nT >= 8, tmid = (tlo + thi) / 2;
-  const rules = shells.map((ts, i) => ({ test: (c, ti) => isF[ti] === i, planes: [{ n: Y, d: (rng[i][0] + rng[i][1]) / 2 }] })); if (hasThumb) rules.push({ test: (c, ti) => isT[ti] === 1, planes: [{ n: Xn, d: sgn * tmid }] });
-  const g3 = clipGeometry(g2, rules), src = g3.userData.src, n3 = g3.attributes.position.count / 3;
-  // 5. sort every triangle into: palm, or the near / far half of a finger or the thumb
-  const parts = shells.map(() => ({ prox: [], dist: [] })), th = { prox: [], dist: [] }, palm = [];
-  for (let t = 0; t < n3; t++) { const s = src[t], c = tc(g3, t);
-    if (isF[s] >= 0) (c[1] <= (rng[isF[s]][0] + rng[isF[s]][1]) / 2 ? parts[isF[s]].prox : parts[isF[s]].dist).push(t);
-    else if (hasThumb && isT[s]) ((c[0] * sgn) <= tmid ? th.prox : th.dist).push(t);
-    else palm.push(t); }
-  const pos = g3.attributes.position, nor = g3.attributes.normal, uv = g3.attributes.uv;
-  const mk = (tris, org) => { const P = [], N = [], U = []; for (const t of tris) for (let k = 0; k < 3; k++) { const i = t * 3 + k; P.push(pos.getX(i) - org.x, pos.getY(i) - org.y, pos.getZ(i) - org.z); N.push(nor.getX(i), nor.getY(i), nor.getZ(i)); if (uv) U.push(uv.getX(i), uv.getY(i)); }
-    const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); gg.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); if (uv) gg.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); return gg; };
-  // the middle of a ring of triangles, measured on the two axes across the finger
-  const ringAt = (tris, axis, value, sg) => { const pts = []; for (const t of tris) for (let k = 0; k < 3; k++) { const i = t * 3 + k; if (Math.abs(sg * pos.getComponent(i, axis) - value) < 6e-4 * 1) pts.push(i); }
-    if (pts.length < 4) return null; const o = [0, 1, 2].filter((a) => a !== axis), c = o.map((a) => pts.reduce((s2, i) => s2 + pos.getComponent(i, a), 0) / pts.length), r = pts.reduce((s2, i) => s2 + Math.hypot(pos.getComponent(i, o[0]) - c[0], pos.getComponent(i, o[1]) - c[1]), 0) / pts.length; const v = [0, 0, 0]; v[o[0]] = c[0]; v[o[1]] = c[1]; v[axis] = sg * value; return { c: new THREE.Vector3(v[0], v[1], v[2]), r }; };
-  const sphere = (ring, ref) => { if (!ring) return null; const sp = new THREE.SphereGeometry(ring.r * 0.99, 12, 8); sp.translate(ring.c.x, ring.c.y, ring.c.z); if (uv && ref) { const a = sp.attributes.uv; for (let i = 0; i < a.count; i++) a.setXY(i, ref[0], ref[1]); } return sp; };
-  const fingers = [];
-  const add = (prox, dist, axis, sg, lo, mid, hi, z, thumb) => {
-    if (prox.length < 4 || dist.length < 4) return;
-    const bRing = ringAt(prox, axis, lo, sg) , mRing = ringAt(dist, axis, mid, sg), base = (bRing ? bRing.c.clone() : new THREE.Vector3()), midP = (mRing ? mRing.c.clone() : new THREE.Vector3());
-    const t0 = prox[0] * 3, ref = uv ? [uv.getX(t0), uv.getY(t0)] : null;
-    // balls in the skin colour fill the joints so a bent finger never shows a hollow tube: at the knuckle (put in the near piece) and at the middle joint (put in the far piece)
-    const capP = sphere(bRing && { c: bRing.c.clone().sub(base), r: bRing.r }, ref), capD = sphere(mRing && { c: new THREE.Vector3(), r: mRing.r }, ref);
-    fingers.push({ base, mid: midP, prox: mk(prox, base), dist: mk(dist, midP), capP, capD, capT: null, thumb, z, mat });
-  };
-  shells.forEach((ts, i) => { let sz = 0; for (const t of ts) sz += tc(g2, t)[2]; add(parts[i].prox, parts[i].dist, 1, 1, thr, (rng[i][0] + rng[i][1]) / 2, rng[i][1], sz / ts.length, false); });
-  if (hasThumb) { let sz = 0, k = 0; for (let t = 0; t < n3; t++) if (isT[src[t]]) { sz += tc(g3, t)[2]; k++; } add(th.prox, th.dist, 0, sgn, sgn * xt, tmid, thi, sz / (k || 1), true); }
-  if (fingers.length < 3) return null;
-  { const fs = fingers.filter((f) => !f.thumb), mz = fs.reduce((a, f) => a + f.z, 0) / fs.length; for (const f of fingers) f.z -= mz; }
-  return { palm: mk(palm, new THREE.Vector3()), fingers, thr, len, palmSign: sgn };
+  let fx = 0, fn = 0; for (const c of list) for (const t of c) { fx += cx[t]; fn++; } const cx0 = fx / (fn || 1), sgn = Math.abs(exMin - cx0) > Math.abs(exMax - cx0) ? -1 : 1, ext = sgn < 0 ? exMin : exMax, xt = cx0 + sgn * 0.5 * Math.abs(ext - cx0);
+  // which finger (or the thumb) each position belongs to: every vertex that any triangle of a finger shell touches
+  const owner = new Int16Array(key.size).fill(-1), inShell = new Uint8Array(n);
+  list.forEach((ts, i) => ts.forEach((t) => { inShell[t] = 1; for (let k = 0; k < 3; k++) if (owner[vOf[t * 3 + k]] < 0) owner[vOf[t * 3 + k]] = i; }));
+  const TH = list.length; let nT = 0; for (let t = 0; t < n; t++) if (!inShell[t] && cy[t] <= thr && (cx[t] - xt) * sgn > 0) { nT++; for (let k = 0; k < 3; k++) if (owner[vOf[t * 3 + k]] < 0) owner[vOf[t * 3 + k]] = TH; }
+  const hasThumb = nT >= 8, count = TH + (hasThumb ? 1 : 0);
+  const along = (i, f) => (f === TH ? sgn * pos.getX(i) : pos.getY(i));
+  const fingers = [], mean = (idx, f, lo, hi) => { let x = 0, y = 0, z = 0, k = 0; for (const i of idx) { const c = along(i, f); if (c >= lo && c <= hi) { x += pos.getX(i); y += pos.getY(i); z += pos.getZ(i); k++; } } return k ? [x / k, y / k, z / k] : null; };
+  const mine = Array.from({ length: count }, () => []); for (let i = 0; i < pos.count; i++) { const o = owner[vOf[i]]; if (o >= 0) mine[o].push(i); }
+  let zsum = 0, zn = 0;
+  for (let f = 0; f < count; f++) {
+    const idx = mine[f], thumb = f === TH; let lo = 1e9, hi = -1e9; for (const i of idx) { const c = along(i, f); lo = Math.min(lo, c); hi = Math.max(hi, c); }
+    const b1 = thumb ? sgn * xt : thr, b2 = (b1 + hi) / 2, span = hi - b1, blend = Math.max(0.06 * len, 0.18 * span);
+    const c1 = mean(idx, f, b1 - blend, b1 + blend) || mean(idx, f, lo, lo + 0.3 * (hi - lo)), c2 = mean(idx, f, b2 - blend, b2 + blend) || c1;
+    const p1 = thumb ? [sgn * b1, c1[1], c1[2]] : [c1[0], b1, c1[2]], p2 = thumb ? [sgn * b2, c2[1], c2[2]] : [c2[0], b2, c2[2]];
+    let zc = 0; for (const i of idx) zc += pos.getZ(i); zc /= idx.length || 1; fingers.push({ p1, p2, thumb, b1, b2, blend, z: zc }); if (!thumb) { zsum += zc; zn++; }
+  }
+  const mz = zsum / (zn || 1); for (const f of fingers) f.z -= mz;
+  const w1 = new Float32Array(pos.count), w2 = new Float32Array(pos.count), fid = new Int16Array(pos.count).fill(-1), sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  for (let i = 0; i < pos.count; i++) { const f = owner[vOf[i]]; if (f < 0) continue; const F = fingers[f], c = along(i, f); fid[i] = f; w1[i] = sm(F.b1 - F.blend, F.b1 + F.blend, c); w2[i] = sm(F.b2 - F.blend, F.b2 + F.blend, c); }
+  return { fingers, fid, w1, w2, palmSign: sgn, tz: Math.sign((fingers[TH] || { z: 0 }).z) || -1, hasThumb };
 }
 // quarter: how many 90 degree turns to add to the default (models normally face +Z, the game faces -Z)
 export function buildSpec(obj, quarter = 0) {
@@ -213,7 +193,7 @@ export function buildSpec(obj, quarter = 0) {
     restLen[side + ':up'] = pivots[side + ':lo'].distanceTo(A.sh); restLen[side + ':lo'] = pivots[side + ':hand'].distanceTo(pivots[side + ':lo']); restLen[side + ':hand'] = (1 - A.f2) * A.L;
     for (const k of ['up', 'lo', 'hand']) axes[side + ':' + k] = A.dir; }
   for (const side of ['legL', 'legR']) { const Lg = leg[side]; if (!Lg) continue; const ankle = 0.075 * H, knee = (crotch + ankle) / 2, x = Lg.hip.x; pivots[side + ':thigh'] = Lg.hip; pivots[side + ':shin'] = new THREE.Vector3(x, knee, 0); pivots[side + ':foot'] = new THREE.Vector3(x, ankle, 0); restLen[side + ':thigh'] = Lg.hip.y - knee; restLen[side + ':shin'] = knee - ankle; restLen[side + ':foot'] = ankle; for (const k of ['thigh', 'shin', 'foot']) axes[side + ':' + k] = new THREE.Vector3(0, -1, 0); }
-  const pieces = {}, count = {}, joints = {}, handSplit = {}, handInfo = {}, isSkin = (m, mt) => /body|skin|arm|hand|leg/i.test((m.name || '') + ' ' + ((mt && mt.name) || ''));
+  const pieces = {}, count = {}, joints = {}, handSkin = {}, handInfo = {}, isSkin = (m, mt) => /body|skin|arm|hand|leg/i.test((m.name || '') + ' ' + ((mt && mt.name) || ''));
   for (const bk of buckets.values()) {
     const piv = pivots[bk.sub] || pivots.torso, ax = axes[bk.sub], limb = !!ax && bk.sub.startsWith('arm');
     const q = limb ? new THREE.Quaternion().setFromUnitVectors(ax, Y) : new THREE.Quaternion(), mtx = new THREE.Matrix4().compose(new THREE.Vector3(), q, new THREE.Vector3(1, 1, 1)).multiply(new THREE.Matrix4().makeTranslation(-piv.x, -piv.y, -piv.z));
@@ -227,8 +207,9 @@ export function buildSpec(obj, quarter = 0) {
       for (let i = 0; i < pp.count; i++) if (Math.abs(pp.getY(i) - ry) < (ry === 0 ? 2e-4 * H : e)) ring.push(i);
       if (ring.length >= 6) { const cx = ring.reduce((a, i) => a + pp.getX(i), 0) / ring.length, cz = ring.reduce((a, i) => a + pp.getZ(i), 0) / ring.length, r = ring.reduce((a, i) => a + Math.hypot(pp.getX(i) - cx, pp.getZ(i) - cz), 0) / ring.length, jk = bk.sub + '|' + (bk.mat.name || bk.mat.uuid);
         if (!joints[jk] || ring.length > joints[jk].n) joints[jk] = { sub: bk.sub, endR: /:lo$/.test(bk.sub) ? (() => { const e2 = []; for (let i = 0; i < pp.count; i++) if (Math.abs(pp.getY(i) - mxy) < 2e-4 * H) e2.push(i); if (e2.length < 6) return 0; const ex = e2.reduce((a, i) => a + pp.getX(i), 0) / e2.length, ez = e2.reduce((a, i) => a + pp.getZ(i), 0) / e2.length; return e2.reduce((a, i) => a + Math.hypot(pp.getX(i) - ex, pp.getZ(i) - ez), 0) / e2.length; })() : 0, skin: isSkin(bk.m, bk.mat), n: ring.length, cx, cy: ry, cz, r, mat, u: hasUV ? [g.attributes.uv.getX(ring[0]), g.attributes.uv.getY(ring[0])] : null }; } } mesh.userData.skin = isSkin(bk.m, bk.mat); mesh.castShadow = true; mesh.frustumCulled = false;
-    const sp = /:hand$/.test(bk.sub) && !handSplit[bk.sub] && !hasC ? splitHand(g, mat) : null;
-    if (sp) { handSplit[bk.sub] = sp.fingers; const pm = new THREE.Mesh(sp.palm, mat); pm.userData.skin = true; handInfo[bk.sub] = { palmSign: sp.palmSign, tz: Math.sign((sp.fingers.find((f) => f.thumb) || { z: 0 }).z) || -1 }; pm.castShadow = true; pm.frustumCulled = false; (pieces[bk.sub] ||= []).push(pm); } else (pieces[bk.sub] ||= []).push(mesh); count[bk.sub] = (count[bk.sub] || 0) + bk.tri.length / 3;
+    const hs = /:hand$/.test(bk.sub) && !handSkin[bk.sub] && !hasC && isSkin(bk.m, bk.mat) ? analyzeHand(g) : null;       // the hand piece stays whole and untouched; this only works out where its joints are
+    if (hs) { handSkin[bk.sub] = hs; handInfo[bk.sub] = { palmSign: hs.palmSign, tz: hs.tz }; mesh.userData.hand = true; }
+    (pieces[bk.sub] ||= []).push(mesh); count[bk.sub] = (count[bk.sub] || 0) + bk.tri.length / 3;
   }
   for (const J of Object.values(joints)) { const sub = J.sub;          // a ball in the skin colour at every elbow, wrist, knee and ankle: bending never shows a hollow tube
     const sg = new THREE.SphereGeometry(J.r * 0.98, 14, 10); sg.translate(J.cx, J.cy, J.cz);
@@ -246,7 +227,7 @@ export function buildSpec(obj, quarter = 0) {
   // recognise the PEAK scout character by its mesh names, so the animation can be tuned for exactly this model
   const nm = baked.map((b) => String(b.m.name || '').toLowerCase().replace(/[^a-z]/g, '')), has = (r) => nm.some((n) => r.test(n));
   const profile = has(/head/) && has(/body/) && has(/cloth|shirt|jacket/) && has(/hat|cap/) ? 'peak-character' : 'generic';
-  return { ok: true, profile, pieces, fingers: handSplit, mitten, restLen, H, rig, info: { profile, crotch: +crotch.toFixed(2), neck: +neckY.toFixed(2), shoulderX: +shoulderX.toFixed(2), counts: count } };
+  return { ok: true, profile, pieces, hands: handSkin, mitten, restLen, H, rig, info: { profile, crotch: +crotch.toFixed(2), neck: +neckY.toFixed(2), shoulderX: +shoulderX.toFixed(2), counts: count } };
 }
 
 // ---- an instance of a spec on one scout (or one pair of first-person arms) ------------------------------------------------------------
@@ -267,23 +248,42 @@ export class CustomBody {
   // armsOnly: just the arm pieces (first person), all scaled evenly by k so the arms are your model's arms at a first-person size, not stretched
   constructor(spec, armsOnly = false, k = 1) {
     this.spec = spec; this.root = new THREE.Group(); this.nodes = {}; this.k = k;
-    this.fing = {};
     this.mit = {}; const skinOnly = armsOnly && Object.entries(spec.pieces).some(([k, ms]) => k.startsWith('arm') && ms.some((m) => m.userData && m.userData.skin));
+    this.hskin = {};
     for (const [k, meshes] of Object.entries(spec.pieces)) { if (armsOnly && !k.startsWith('arm')) continue; const g = new THREE.Group(); const mit = FP_MITTEN && armsOnly && /:hand$/.test(k) ? spec.mitten && spec.mitten[k.split(':')[0]] : null;
       if (mit) { const mg = makeMitten(mit); g.add(mg); this.mit[k] = mg; this.root.add(g); this.nodes[k] = g; continue; }
-      for (const m of meshes) { if (skinOnly && !(m.userData && m.userData.skin)) continue; const c = new THREE.Mesh(m.geometry, m.material); c.castShadow = true; c.frustumCulled = false; g.add(c); } this.root.add(g); this.nodes[k] = g;
-      for (const f of (spec.fingers && spec.fingers[k]) || []) {        // fingers: a knuckle joint and a second joint each
-        const a = new THREE.Group(); a.position.copy(f.base); const m1 = new THREE.Mesh(f.prox, f.mat); m1.frustumCulled = false; a.add(m1);
-        const b = new THREE.Group(); b.position.copy(f.mid).sub(f.base); const m2 = new THREE.Mesh(f.dist, f.mat); m2.frustumCulled = false; b.add(m2); for (const cg of [f.capD]) if (cg) { const cm = new THREE.Mesh(cg, f.mat); cm.frustumCulled = false; b.add(cm); } if (f.capP) { const cm = new THREE.Mesh(f.capP, f.mat); cm.frustumCulled = false; a.add(cm); } if (f.capT) { const cm = new THREE.Mesh(f.capT, f.mat); cm.frustumCulled = false; b.add(cm); } a.add(b); g.add(a); (this.fing[k] ||= []).push({ a, b, f });
-      } }
+      for (const m of meshes) { if (skinOnly && !(m.userData && m.userData.skin)) continue;
+        let geo = m.geometry; const hd = spec.hands && spec.hands[k];
+        if (hd && m.userData.hand) { geo = m.geometry.clone(); this.hskin[k] = { geo, base: Float32Array.from(geo.attributes.position.array), baseN: Float32Array.from(geo.attributes.normal.array), data: hd, key: '' }; }
+        const c = new THREE.Mesh(geo, m.material); c.castShadow = true; c.frustumCulled = false; g.add(c); }
+      this.root.add(g); this.nodes[k] = g; }
   }
-  // fingers curl toward the palm: curl 0 = open, 1 = a fist; spread fans the fingers apart. (the palm side of the hand is the side the thumb is on)
+  // Fingers curl toward the palm and spread apart by moving the hand file's own vertices about the knuckle and the middle joint of each finger (nothing is cut or added).
+  // curl 0 = exactly as in the file; the thumb is on the palm side.
   curlHand(i, curl, spread = 0) {
-    const key = (i ? 'armR' : 'armL') + ':hand', list = this.fing[key], s = i ? -1 : 1; if (this.mit[key]) { this.mit[key].rotation.z = s * curl * 0.4; this.mit[key].scale.set(1 - curl * 0.06, 1 - curl * 0.1, 1); return; } if (!list) return;
-    for (const { a, b, f } of list) {
-      if (f.thumb) { a.rotation.set(0, 0, -s * curl * 0.6); b.rotation.set(0, 0, -s * curl * 0.7); continue; }
-      const z = Math.sign(f.z) || 0; a.rotation.set(z * spread * 0.22, 0, s * curl * 1.15); b.rotation.set(0, 0, s * curl * 1.05);
+    const key = (i ? 'armR' : 'armL') + ':hand', s = i ? -1 : 1; if (this.mit[key]) { this.mit[key].rotation.z = s * curl * 0.4; this.mit[key].scale.set(1 - curl * 0.06, 1 - curl * 0.1, 1); return; }
+    const H = this.hskin[key]; if (!H) return;
+    // the angle grows faster than the grip value, so a relaxed hand stays almost as open as in the file while a real grip closes the fingers
+    const ang = Math.pow(Math.max(0, Math.min(1, curl)), 1.6) * 1.35, kk = ang.toFixed(3) + '|' + spread.toFixed(2); if (H.key === kk) return; H.key = kk;
+    const D = H.data, P = H.geo.attributes.position, N = H.geo.attributes.normal, bp = H.base, bn = H.baseN, nv = P.count;
+    const rz = (x, y, c, sn) => [x * c - y * sn, x * sn + y * c];
+    const info = D.fingers.map((F) => { const th = F.thumb, t1 = th ? -s * ang * 0.5 : s * ang * 0.95, t2 = th ? -s * ang * 0.6 : s * ang * 0.85, sa = th ? 0 : Math.sign(F.z) * spread * 0.22;
+      // where the middle joint ends up after the knuckle has moved (so the far half turns about the right place)
+      let y = F.p2[1] - F.p1[1], z = F.p2[2] - F.p1[2]; const cs = Math.cos(sa), sn = Math.sin(sa); [y, z] = [y * cs - z * sn, y * sn + z * cs]; let x = F.p2[0] - F.p1[0]; [x, y] = rz(x, y, Math.cos(t1), Math.sin(t1));
+      return { t1, t2, sa, q: [F.p1[0] + x, F.p1[1] + y, F.p1[2] + z] }; });
+    for (let v = 0; v < nv; v++) {
+      let x = bp[v * 3], y = bp[v * 3 + 1], z = bp[v * 3 + 2], nx = bn[v * 3], ny = bn[v * 3 + 1], nz = bn[v * 3 + 2]; const f = D.fid[v];
+      if (f >= 0) {
+        const F = D.fingers[f], I = info[f], a = D.w1[v], b = D.w2[v], p1 = F.p1;
+        let dx = x - p1[0], dy = y - p1[1], dz = z - p1[2];
+        const ca = Math.cos(I.sa * a), sa = Math.sin(I.sa * a); [dy, dz] = [dy * ca - dz * sa, dy * sa + dz * ca]; [ny, nz] = [ny * ca - nz * sa, ny * sa + nz * ca];        // spread (about the finger's own length direction)
+        const c1 = Math.cos(I.t1 * a), s1 = Math.sin(I.t1 * a); [dx, dy] = rz(dx, dy, c1, s1); [nx, ny] = rz(nx, ny, c1, s1);                                          // curl at the knuckle
+        x = p1[0] + dx; y = p1[1] + dy; z = p1[2] + dz;
+        const c2 = Math.cos(I.t2 * b), s2 = Math.sin(I.t2 * b); const q = I.q; let ex = x - q[0], ey = y - q[1]; [ex, ey] = rz(ex, ey, c2, s2); [nx, ny] = rz(nx, ny, c2, s2); x = q[0] + ex; y = q[1] + ey;      // curl at the middle joint
+      }
+      P.setXYZ(v, x, y, z); N.setXYZ(v, nx, ny, nz);
     }
+    P.needsUpdate = true; N.needsUpdate = true;
   }
   get ok() { return this.spec.ok; }
   // torso and head follow the scout's own torso and head
