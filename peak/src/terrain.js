@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { CFG } from './config.js';
 import { BIOMES, biomeIndex, applyDay } from './biomes.js';
 import { makeNoise, mulberry32, smoothstep, lerp, clamp } from './rng.js';
-import { SC, LEN_U, tOfZ, zOfT, suOfZ, zOfSu, profile, slope, halfWidth, VOLC, volcanoHeight, CAMP_SU } from './layout.js';
+import { SC, LEN_U, tOfZ, zOfT, suOfZ, zOfSu, profile, slope, halfWidth, VOLC, volcanoHeight, CAMP_SU, varyLayout } from './layout.js';
 
 const { X0, NX, Z0, NZ, CELL } = CFG.grid;
 const W1 = NX + 1;
@@ -43,6 +43,7 @@ export class Terrain {
     this.camps = []; // { id, x, z, y, t, wallZ }
     this.pools = []; this.towers = [];
     this.chunks = new Map(); this.shape = 'open'; this.rise = 1;
+    varyLayout(/[?&]classic=1/.test(typeof location !== 'undefined' ? location.search : '') ? () => 0.5 : mulberry32(seed ^ 0x7a11));       // today's macro shape (plateau heights, island width)
     this._plan();
   }
 
@@ -66,8 +67,14 @@ export class Terrain {
       this.pools.push({ x, z, r });
     }
     this.pools.push({ x: 0, z: zOfSu(VOLC.s), r: 46, kiln: true });
+    // competing peaks: big rock masses along the edges of the plateaus, so the skyline is never a smooth cone (like the real island's shoulders and buttresses)
+    for (let i = 0, pk = mulberry32(this.seed ^ 0x9ea5); i < 600 && this.towers.length < 60; i++) {
+      const su = 700 + pk() * 1560, z = zOfSu(su), W = halfWidth(su) * SC, side = pk() < 0.5 ? -1 : 1, x = side * (W - 70 - pk() * 70), r = 18 + pk() * 28;
+      if (this.towers.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + r + 6) || this.camps.some((c) => Math.hypot(c.x - x, c.z - z) < r + 40)) continue;
+      this.towers.push({ x, z, r, h: 45 + pk() * 85, peak: true });
+    }
     // the tall rock towers of the Caldera (and a few on the other plateaus): columns that the terracing turns into stacked ledges
-    for (let i = 0, k = 0; i < 400 && this.towers.length < 90; i++) {
+    for (let i = 0, k = 0; i < 400 && this.towers.length < 150; i++) {
       const su = 2040 + pr() * 360, z = zOfSu(su), W = halfWidth(su) * SC - 20, x = (pr() * 2 - 1) * W, r = 7 + pr() * 9;
       if (this.pools.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + r + 3) || this.camps.some((c) => Math.hypot(c.x - x, c.z - z) < r + 26)) continue;
       this.towers.push({ x, z, r, h: 16 + pr() * 34 });
@@ -103,6 +110,12 @@ export class Terrain {
             }
           }
         }
+        // Steep faces get broken up like the real ones: buttresses and gullies running up the face, and ledges that appear and vanish (not a staircase): a shelf chain here, a smooth ramp there
+        if (tfRow > 0.02) {
+          h += tfRow * (n.ridged(x / 34 + ph, z / 70, 2) - 0.45) * 9;
+          const mask = smoothstep(0.42, 0.62, n.fbm(x / 46 + ph, z / 52 + 17, 3)), warp = (n.fbm(x / 60 + ph, z / 60 + 31, 2) - 0.5) * 30, v = (h + warp) / 16, f = Math.floor(v), fr = v - f;
+          h = lerp(h, (f + smoothstep(0.58, 1.0, fr)) * 16, mask * tfRow * 0.85);
+        }
         for (let k = 0; k < towers.length; k++) { const q = towers[k], d = Math.hypot(x - q.x, z - q.z); if (d < q.r * 1.9) h += q.h * (1 - smoothstep(q.r * 0.7, q.r * 1.9, d)); }
         h -= 260 * smoothstep(W - 36, W + 30, ax);             // beyond the edge of the plateau the ground falls away (and at the Shore, into the sea)
         H[j * W1 + i] = h;
@@ -128,6 +141,22 @@ export class Terrain {
       }
     }
     onProgress?.(0.65);
+  }
+
+  // Checks that today's mountain can be climbed from the crash site to the summit (the real game does not check; we do). Walks a 4 m grid, letting a step of at most 20 m per 4 m (a climbable face, up to about 78 degrees) and never entering lava.
+  validate() {
+    const G = 4, x0 = -300, x1 = 300, nx = (x1 - x0) / G + 1, z0 = this.camps[5].z - 20, z1 = this.camps[0].z + 20, nz = Math.ceil((z1 - z0) / G) + 1, seen = new Uint8Array(nx * nz), h = new Float32Array(nx * nz), lava = new Uint8Array(nx * nz);
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const x = x0 + i * G, z = z0 + j * G; h[j * nx + i] = this.heightAt(x, z); if (Math.abs(x) > this.limitX(z) - 8) lava[j * nx + i] = 1; else for (const q of this.pools) if (Math.hypot(q.x - x, q.z - z) < q.r + 1.5) { lava[j * nx + i] = 1; break; } }
+    const c0 = this.camps[0], c5 = this.camps[5], sI = Math.round((c0.x - x0) / G), sJ = Math.round((c0.z - z0) / G), eI = Math.round((c5.x - x0) / G), eJ = Math.round((c5.z - z0) / G), stack = [sJ * nx + sI]; seen[stack[0]] = 1; let reached = false, count = 0;
+    while (stack.length) { const c = stack.pop(); count++; const ci = c % nx, cj = (c / nx) | 0; if (Math.abs(ci - eI) < 4 && Math.abs(cj - eJ) < 4) { reached = true; break; }
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ni = ci + di, nj = cj + dj; if (ni < 0 || nj < 0 || ni >= nx || nj >= nz) continue; const n = nj * nx + ni; if (seen[n] || lava[n] || Math.abs(h[n] - h[c]) > 20) continue; seen[n] = 1; stack.push(n); } }
+    return { route_connected: reached, cells_reached: count };
+  }
+  // The map as data (like the field guide's schema): the seed, the stage order and today's variants, and the result of the route check.
+  manifest(extra = {}) {
+    return { generator_version: '2.0.0', world_seed: this.seed, units: { u_in_game_metres: SC }, world_bounds: { length_game_m: Math.round(LEN_U * SC), height_game_m: Math.round(this.camps[5].y - this.camps[0].y) },
+      route: BIOMES.map((b, i) => ({ slot: i, biome: b.name, id: b.id })), camps: this.camps.map((c) => ({ id: c.id, x: Math.round(c.x), z: Math.round(c.z), y: Math.round(c.y) })), pools: this.pools.length, towers: this.towers.length,
+      spawner_passes: ['large landforms', 'rocks', 'biome objects', 'small clutter', 'hazards', 'luggage'], seed_streams: ['world', 'layout', 'spine', 'lava', 'peaks', 'props per chunk and pass', 'creatures', 'loot', 'ropes'], validation: this.validate(), ...extra };
   }
 
   // how far to either side the playable ground goes at a given z
@@ -276,6 +305,7 @@ export class Terrain {
       rr = lerp(rr, 0.20, moss * 0.75); rg = lerp(rg, 0.46, moss * 0.75); rb = lerp(rb, 0.26, moss * 0.75);
     }
     out.setRGB(lerp(r, rr, rockMix), lerp(g, rg, rockMix), lerp(bl, rb, rockMix), THREE.SRGBColorSpace);
+    if (BIOMES[bid].id === 'mesa') { const band = Math.floor(h / 5.5) % 4, wob = Math.sin(x * 0.05 + z * 0.03 + h * 0.4) * 0.04; const m = [1.0, 0.84, 1.12, 0.94][band] + wob; out.r *= m; out.g *= m * (band === 1 ? 0.95 : 1); out.b *= m * (band === 2 ? 1.08 : 0.97); }       // stratified sandstone: bands of sediment
     const j = 0.93 + 0.1 * n.n2(x * 0.9, z * 0.9);
     out.r *= j; out.g *= j; out.b *= j;
     for (const c of camps) { const d = Math.hypot(x - c.x, z - c.z); if (d < 9) { const w = 1 - smoothstep(4, 9, d); out.lerp(_trail, w * 0.45); } }

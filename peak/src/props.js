@@ -173,7 +173,7 @@ export function creatureGeometry(name) { return CREATURE_GEO[name] || null; }
 // true when a sphere is completely inside the ground (such a collider could never be touched, and the shape would be invisible)
 const _bo = {}; function buriedAt(tr, x, y, z, r) { return tr.closest(x, y, z, 0.05, _bo) && _bo.dist < -(r + 1.0); }
 const SMALL = new Set(['dryBush', 'grass', 'fern', 'bush', 'thorn', 'driftwood', 'ice', 'tuftDry', 'tuftGreen', 'bigleaf']);
-const DENSITY = { kiln: 30, shore: 56, canopy: 80, frost: 44, ember: 32, crown: 22, mesa: 42, roots: 84 };
+const DENSITY = { shore: 39, canopy: 81, frost: 51, ember: 54, kiln: 33, crown: 21, mesa: 39, roots: 84 };       // 60 times the field guide's multipliers (shore 0.65, tropics 1.35, roots 1.4, alpine 0.85, mesa 0.65, caldera 0.9, kiln 0.55, peak 0.35)
 const MATERIAL_TINT = { frost: 1 };
 
 let _detail = null;
@@ -237,9 +237,16 @@ export class Props {
           if (T[name].hazard) { rec.hazard = T[name].hazard; this.hazards.push(rec); } this.addCollider(rec); return rec;
         };
         const clear = (x, z, r) => { let ok = !this.reserved.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + r); this.near(x, z, r + 4, (c) => { if (Math.hypot(c.x - x, c.z - z) < c.r + r + 0.25) ok = false; }); return ok; };
-        // the real island plants things in groups (clumps of stone pillars on the beach, stands of trees): about half of everything goes round a few centres per chunk
-        const cl = [0, 1, 2, 3].map(() => [x0 + rnd() * CHUNK_M, z0 + rnd() * CHUNK_M, 9 + rnd() * 16]);
-        for (let a = 0; a < dens; a++) {
+        // The placement passes run in the real game's order, each with its own seed stream (so changing the trees never moves a rock): 1 big landforms (stacks, spires, buttes), 2 rocks (medium and small),
+        // 3 the plants and objects that give the biome its look, 4 small clutter. The things placed first claim their room first.
+        const cat = (n) => (/^(stack_|spire_|butte)/.test(n) ? 0 : n.startsWith('rock') ? 1 : SMALL.has(n) ? 3 : 2);
+        const catTot = [0, 0, 0, 0]; for (const [n, w] of table) catTot[cat(n)] += w;
+        const passRnd = (ci) => mulberry32((this.seed ^ Math.imul((cx * 73856093) ^ (cz * 19349663), 2654435761) ^ Math.imul(ci + 1, 0x9e3779b1)) >>> 0);
+        for (let ci = 0; ci < 4; ci++) {
+          const ptable = table.filter((e) => cat(e[0]) === ci); if (!ptable.length) continue;
+          const ptot = catTot[ci], rnd = passRnd(ci), attempts = dens * ptot / tot * (0.8 + 0.4 * rnd());
+          const cl = [0, 1, 2, 3].map(() => [x0 + rnd() * CHUNK_M, z0 + rnd() * CHUNK_M, 9 + rnd() * 16]);
+        for (let a = 0; a < attempts; a++) {
           let x = x0 + rnd() * CHUNK_M, z = z0 + rnd() * CHUNK_M;
           if (rnd() < 0.5) { const c = cl[(rnd() * 4) | 0], ang = rnd() * 6.283, d = Math.abs(rnd() + rnd() - 1) * c[2]; x = c[0] + Math.cos(ang) * d; z = c[1] + Math.sin(ang) * d; }
           if (Math.abs(x) > tr.limitX(z) - 6) continue;
@@ -249,7 +256,7 @@ export class Props {
           if (nearCamp) continue;
           const y = tr.heightAt(x, z); if (y < 0.7 && id === 'shore') continue;
           tr.normalAt(x, z, nrm);
-          let r = rnd() * tot, name = table[0][0]; for (const [n, w] of table) { if ((r -= w) <= 0) { name = n; break; } }
+          let r = rnd() * ptot, name = ptable[0][0]; for (const [n, w] of ptable) { if ((r -= w) <= 0) { name = n; break; } }
           if (!T[name]) { if (!MISSING.has(name)) { MISSING.add(name); console.warn('prop shape missing, skipped:', name); } continue; }       // never plant a shape that was not made
           const isRock = name.startsWith('rock') || name.startsWith('spire') || name.startsWith('stack');
           if (nrm.y < (isRock ? 0.5 : 0.82)) continue;
@@ -261,15 +268,16 @@ export class Props {
           placed.push(q); reg(name, q.x, q.y, q.z, q.sc, q.rot); q.reg = true;
         }
         // rock outcrops studding the steep faces: they break up the cliff silhouette and give the hands something to hold
+        }
         // How much of this chunk is steep decides how many rocks it gets: the real island's steep faces are smooth and covered in big rocks (about one per 100 m^2), and those rocks are what you climb.
-        let steep = 0; for (let k = 0; k < 24; k++) { const sx = x0 + rnd() * CHUNK_M, sz = z0 + rnd() * CHUNK_M; tr.normalAt(sx, sz, nrm); if (nrm.y < 0.6) steep++; }
+        const orn = passRnd(9); let steep = 0; for (let k = 0; k < 24; k++) { const sx = x0 + orn() * CHUNK_M, sz = z0 + orn() * CHUNK_M; tr.normalAt(sx, sz, nrm); if (nrm.y < 0.6) steep++; }
         const rid = 'rock_' + id, outs = Math.round(steep / 24 * 170) + (id === 'shore' ? 2 : 6); let outN = 0;
         for (let a = 0; a < outs * 6 && outN < outs; a++) {
-          const x = x0 + rnd() * CHUNK_M, z = z0 + rnd() * CHUNK_M; if (Math.abs(x) > tr.limitX(z) - 8) continue;
+          const x = x0 + orn() * CHUNK_M, z = z0 + orn() * CHUNK_M; if (Math.abs(x) > tr.limitX(z) - 8) continue;
           tr.normalAt(x, z, nrm); if (nrm.y > 0.6) continue;
-          const v = [1, 2, 3, 4][(rnd() * 4) | 0], sc = (1.1 + rnd() * 1.6) * (rnd() < 0.22 ? 1.7 : 1), R = [1, 1.55, 2.1, 1.35, 1.75][v] * sc, y = tr.heightAt(x, z);
+          const v = [1, 2, 3, 4][(orn() * 4) | 0], sc = (1.1 + orn() * 1.6) * (orn() < 0.22 ? 1.7 : 1), R = [1, 1.55, 2.1, 1.35, 1.75][v] * sc, y = tr.heightAt(x, z);
           const ox = x + nrm.x * R * 0.4, oz = z + nrm.z * R * 0.4; if (buriedAt(tr, ox, y + nrm.y * R * 0.4 - R * 0.3 + R * 0.4, oz, R * 0.8) || !clear(ox, oz, R * 0.8) || tr.camps.some((c) => Math.hypot(ox - c.x, oz - c.z) < 14 || (c.wallZ !== null && Math.abs(oz - c.wallZ) < 12 && Math.abs(ox - c.x) < 6))) continue;
-          const q = { name: T[rid + v] ? rid + v : rid + (1 + (v & 1)), x: ox, y: y + nrm.y * R * 0.4 - R * 0.3, z: oz, rot: rnd() * 6.283, sc, tint: 0.85 + rnd() * 0.25, out: true }; placed.push(q); outN++; reg(q.name, q.x, q.y, q.z, q.sc); q.reg = true;
+          const q = { name: T[rid + v] ? rid + v : rid + (1 + (v & 1)), x: ox, y: y + nrm.y * R * 0.4 - R * 0.3, z: oz, rot: orn() * 6.283, sc, tint: 0.85 + orn() * 0.25, out: true }; placed.push(q); outN++; reg(q.name, q.x, q.y, q.z, q.sc); q.reg = true;
         }
         if (!placed.length) { this._cur = null; return; }
         for (const small of [false, true]) {
