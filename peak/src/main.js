@@ -129,7 +129,7 @@ class Game {
     L.update(dt, inp);
     const bob = P.flags.moving ? Math.abs(Math.sin(t * (P.flags.sprinting ? 12 : 8.5))) * (P.flags.sprinting ? 0.04 : 0.022) : 0;
     cam.position.set(P.pos.x, 1.6 + bob, P.pos.z); cam.rotation.set(P.pitch, P.yaw, 0, 'YXZ');
-    this.party.update(dt, this.world); this.hands.update(dt, this._proxy);
+    this.party.update(dt, this.world, this.camera); this.hands.update(dt, this._proxy);
     const tg = L.target(), pr = this.hud.el.prompt;
     if (tg) { pr.innerHTML = `<div class="nm">${tg.text[1]}</div><div class="ac"><span class="key">E</span>${tg.text[0]}</div>`; pr.classList.add('on'); } else pr.classList.remove('on');
     if (inp.interact && tg) { if (tg.type === 'kiosk') this.showInvite(true); else if (L.isHost) this.startFlight(); else this.hud.toast('Waiting for the host to board'); }
@@ -343,7 +343,7 @@ class Game {
     this.hands.update(dt, this);
     const lowSt = sv.stamina < 25 || sv.exhausted ? 1 - sv.stamina / 25 : 0;
     this.audio.update(dt, { altitude: P.pos.y, wind: W.weather.wind, rain: W.weather.rain, snow: W.weather.snow, fireDist: near && near.camp.lit ? near.d : 99, lowStamina: clamp(lowSt, 0, 1), climbing: P.climbing, biome: id });
-    this.netTick(dt, { x: P.pos.x, y: P.pos.y, z: P.pos.z, yaw: P.yaw, mode: P.mode }); this.party?.update(dt, this.world); this.selfAvatarTick(dt);
+    this.netTick(dt, { x: P.pos.x, y: P.pos.y, z: P.pos.z, yaw: P.yaw, mode: P.mode }); this.party?.update(dt, this.world, this.camera); this.selfAvatarTick(dt);
     this.hud.update(this);
     this.hud.el.cross.classList.toggle('on', P.climbing || !!this.target);
     return inp;

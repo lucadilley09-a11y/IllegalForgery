@@ -19,10 +19,10 @@ const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3
 
 // The head: a smooth sphere with the face sculpted into it (soft raised brow, eye sockets and cheeks) and a blush painted on as a colour gradient,
 // instead of separate lumps stuck on the front, so everything flows into one smooth surface.
-let _headGeo = null;
-function headGeometry() {
-  if (_headGeo) return _headGeo;
-  let g = new THREE.SphereGeometry(0.36, 44, 32); g.deleteAttribute('uv'); g.deleteAttribute('normal'); g = mergeVertices(g, 1e-4);
+const _headGeos = {};
+function headGeometry(ws = 44, hs = 32) {
+  const key = ws + 'x' + hs; if (_headGeos[key]) return _headGeos[key];
+  let g = new THREE.SphereGeometry(0.36, ws, hs); g.deleteAttribute('uv'); g.deleteAttribute('normal'); g = mergeVertices(g, 1e-4);
   const p = g.attributes.position, col = new Float32Array(p.count * 3), gs = (d, sg) => Math.exp(-(d * d) / (2 * sg * sg));
   for (let i = 0; i < p.count; i++) {
     let x = p.getX(i), y = p.getY(i), z = p.getZ(i); const front = Math.max(0, -z / 0.36), ax = Math.abs(x), r = Math.hypot(x, y, z);
@@ -34,7 +34,7 @@ function headGeometry() {
     const bl = gs(Math.hypot(ax - 0.215, y + 0.095), 0.075) * front, ue = gs(Math.hypot(ax - 0.14, y - 0.005), 0.07) * front;
     col[i * 3] = 1 - 0.04 * bl - 0.03 * ue; col[i * 3 + 1] = 1 - 0.2 * bl - 0.07 * ue; col[i * 3 + 2] = 1 - 0.16 * bl - 0.06 * ue;
   }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); return (_headGeo = g);
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); return (_headGeos[key] = g);
 }
 
 // The body surface (a capsule of radius .29, cylinder half-length .11) at a front-facing point x,y -> z, so bands, straps and badges can lie on it.
@@ -51,13 +51,24 @@ function bodyBand(cx, cy, ang, halfLen, halfW, lift, color) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return new THREE.Mesh(g, mat(color));
 }
 
+// ---- level of detail: the same shape built with fewer segments, shared by every scout ----
+const _lowGeos = new Map();
+function lowRes(g, f) {
+  const p = g.parameters; if (!p) return g; const key = g.type + JSON.stringify(p) + f; if (_lowGeos.has(key)) return _lowGeos.get(key); let o = g; const m = (v, lo) => Math.max(lo, Math.round(v * f));
+  if (g.type === 'SphereGeometry') o = new THREE.SphereGeometry(p.radius, m(p.widthSegments, 8), m(p.heightSegments, 5), p.phiStart, p.phiLength, p.thetaStart, p.thetaLength);
+  else if (g.type === 'CapsuleGeometry') o = new THREE.CapsuleGeometry(p.radius, p.height ?? p.length, m(p.capSegments, 2), m(p.radialSegments, 8));
+  else if (g.type === 'TorusGeometry') o = new THREE.TorusGeometry(p.radius, p.tube, m(p.radialSegments, 4), m(p.tubularSegments, 10), p.arc);
+  else if (g.type === 'LatheGeometry') o = new THREE.LatheGeometry(p.points, m(p.segments, 12), p.phiStart, p.phiLength);
+  _lowGeos.set(key, o); return o;
+}
+
 // One sausage: a capsule between two points with a rounded end.
 function seg(r, color, endScale = 1.12, startJoint = false, shoe = false) {
   const g = new THREE.Group(), s = new THREE.Mesh(new THREE.CapsuleGeometry(r, 1, 6, 20), mat(color)); s.rotation.x = Math.PI / 2; const h = new THREE.Group(); h.add(s); g.add(h);
   const end = new THREE.Mesh(new THREE.SphereGeometry(r * endScale, 16, 12), mat(color)); if (shoe) end.scale.set(1, 0.8, 1.45); g.add(end);
   const start = startJoint ? new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), mat(color)) : null; if (start) g.add(start);
   const sole = shoe ? new THREE.Mesh(new THREE.SphereGeometry(r * endScale, 14, 8), mat(0x2b2521)) : null; if (sole) { sole.scale.set(1.06, 0.3, 1.5); g.add(sole); }
-  const sock = shoe ? new THREE.Mesh(new THREE.TorusGeometry(r * 1.0, 0.032, 8, 18), mat(0xf1ead6)) : null; if (sock) { sock.scale.set(1, 1, 1.5); h.add(sock); }
+  const sock = shoe ? new THREE.Mesh(new THREE.TorusGeometry(r * 1.0, 0.032, 8, 18), mat(0xf1ead6)) : null; if (sock) { sock.scale.set(1, 1, 1.5); sock.userData.d = 2; h.add(sock); }
   return { g, set(a, b) { if (start) start.position.copy(a); if (shoe) end.position.z = -r * 0.5; const len = Math.max(0.04, a.distanceTo(b)); h.position.copy(a).lerp(b, 0.5); h.quaternion.setFromUnitVectors(Z, _a.copy(b).sub(a).normalize()); s.scale.set(1, len / (1 + 2 * r), 1); end.position.copy(b); if (shoe) { end.position.z -= r * 0.5; sole.position.set(b.x, b.y - r * endScale * 0.62, b.z - r * 0.5); sock.position.z = len * 0.5 - 0.2; } } };
 }
 // A limb with a bend: upper and lower segment meeting at a joint (the elbow or knee).
@@ -89,7 +100,7 @@ export class Avatar {
       this.head.add(ring, eye, pup); (this.eyeRefs ||= []).push({ ring, eye, pup, x });
     }
     this.skull = skull; this.skinHex = skin;
-    this.brows = [-1, 1].map((s) => { const b = new THREE.Mesh((() => { const gg = new THREE.CapsuleGeometry(0.02, 0.1, 3, 8); gg.rotateZ(Math.PI / 2); gg.scale(1, 1, 0.8); return gg; })(), mat(0x1c2a3a)); b.position.set(s * 0.14, 0.2, -0.335); b.userData.s = s; this.head.add(b); return b; });
+    this.brows = [-1, 1].map((s) => { const b = new THREE.Mesh((() => { const gg = new THREE.CapsuleGeometry(0.02, 0.1, 3, 8); gg.rotateZ(Math.PI / 2); gg.scale(1, 1, 0.8); return gg; })(), mat(0x1c2a3a)); b.position.set(s * 0.14, 0.2, -0.335); b.userData.s = s; b.userData.d = 3; this.head.add(b); return b; });
     this.mouth = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.012, 8, 24, Math.PI), mat(0x1c2a3a)); this.mouth.position.set(0, -0.11, -0.335); this.mouth.rotation.z = Math.PI; this.head.add(this.mouth);
     this.hat = this._hat(index); this.head.add(this.hat);
     // neckerchief (a knotted triangle scarf) and the pack straps over the shoulders
@@ -111,6 +122,11 @@ export class Avatar {
     this.root.add(this.body, this.head, this.pack, ...this.arms.map((a) => a.g), ...this.hands.map((h) => h.group), ...this.legs.map((l) => l.g));
     this.label = this._label(name); this.label.position.y = 2.05; this.root.add(this.label);
     this.ragdoll = null; this.torsoQ = new THREE.Quaternion(); this.headQ = new THREE.Quaternion();
+    // level-of-detail registry: every primitive gets a medium and a coarse copy; detail parts (fingers, socks, brows...) switch off with distance
+    this.lod = 0; this._lodM = [];
+    this.root.traverse((o) => { if (!o.isMesh || !o.geometry) return; const g = o.geometry; let l1, l2;
+      if (o === this.skull) { l1 = headGeometry(28, 20); l2 = headGeometry(16, 12); } else if (['SphereGeometry', 'CapsuleGeometry', 'TorusGeometry', 'LatheGeometry'].includes(g.type)) { l1 = lowRes(g, 0.55); l2 = lowRes(g, 0.35); } else return;
+      this._lodM.push({ o, lo: [g, l1, l2], d: o.userData.d || 0 }); });
   }
   // Four hat styles (one per scout): scout hat with a brim, cap with a visor, beanie with a pompom, bucket hat.
   _hat(index) {
@@ -180,6 +196,12 @@ export class Avatar {
     const cw = this.S.cw, rp = this.root.position; _W3.set(rp.x, rp.y + 1.05, rp.z).addScaledVector(cw.u, h).addScaledVector(cw.r, lat);
     if (this.wallFn(_W3.x, _W3.y, _W3.z, 1.0, _wo)) return out.set(_wo.x + _wo.nx * 0.03, _wo.y + _wo.ny * 0.03, _wo.z + _wo.nz * 0.03);
     return out.copy(_W3).addScaledVector(cw.n, -0.4);
+  }
+  // 0 = full detail (close), 1 = medium (fewer segments, no fingers), 2 = coarse (far: also no socks, brows or cuffs)
+  setLOD(l) {
+    if (l === this.lod) return; this.lod = l;
+    for (const m of this._lodM) { m.o.geometry = m.lo[l]; if (m.d) m.o.visible = m.d === 3 ? l < 2 : l < m.d; }
+    for (const h of this.hands) h.setLOD(l);
   }
   setBadges(n) { for (let k = 0; k < this.discs.length; k++) this.discs[k].visible = k < n; }
   land(strength) { this.sq = Math.max(this.sq, Math.min(1, strength)); this.sqv = 0; }    // squash on landing, then it springs back

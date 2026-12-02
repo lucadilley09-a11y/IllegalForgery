@@ -33,20 +33,23 @@ class Tpl {
   }
   done() { return { pos: new Float32Array(this.pos), col: new Float32Array(this.col), sway: new Float32Array(this.sway), nrm: new Float32Array(this.nrm), n: this.pos.length / 3 }; }
 }
-const cyl = (r0, r1, h, seg = 9) => new THREE.CylinderGeometry(r1, r0, h, seg, 1).translate(0, h / 2, 0);
-const cone = (r, h, seg = 8) => new THREE.ConeGeometry(r, h, seg, 1, true).translate(0, h / 2, 0);
-const ico = (r, d = 1) => new THREE.IcosahedronGeometry(r, d);
+// DQ is the detail level the templates are built at: 1 = full, 0.5 = the cheap far-away version (fewer sides, one subdivision less)
+let DQ = 1;
+const cyl = (r0, r1, h, seg = 9) => new THREE.CylinderGeometry(r1, r0, h, Math.max(3, Math.round(seg * DQ)), 1).translate(0, h / 2, 0);
+const cone = (r, h, seg = 8) => new THREE.ConeGeometry(r, h, Math.max(3, Math.round(seg * DQ)), 1, true).translate(0, h / 2, 0);
+const ico = (r, d = 1) => new THREE.IcosahedronGeometry(r, DQ < 1 ? Math.max(0, d - 1) : d);
+const sph = (r, w, h) => new THREE.SphereGeometry(r, Math.max(4, Math.round(w * DQ)), Math.max(3, Math.round(h * DQ)));
 function lump(geo, amt, seed) { const p = geo.attributes.position, rnd = mulberry32(seed); const seen = new Map();
   for (let i = 0; i < p.count; i++) { const k = p.getX(i).toFixed(3) + p.getY(i).toFixed(3) + p.getZ(i).toFixed(3); if (!seen.has(k)) seen.set(k, 1 + (rnd() - 0.5) * amt); const f = seen.get(k); p.setXYZ(i, p.getX(i) * f, p.getY(i) * (1 + (f - 1) * 0.6), p.getZ(i) * f); } return geo; }
 
-const T = {};
-function build() {
+const T = {}, TF = {};
+function build(T) {
   const BARK = col(0x6b4a32), BARK2 = col(0x5a4630), LEAF = col(0x4f9a3a), LEAF2 = col(0x2f7a38), PALM = col(0x5fae45);
   // palm: bent trunk, a crown of fronds
   for (let v = 0; v < 3; v++) {
     const t = new Tpl(); let x = 0, y = 0; const bend = 0.12 + v * 0.05, h = 1.7 + v * 0.25;
     for (let s = 0; s < 4; s++) { t.add(cyl(0.26 - s * 0.03, 0.23 - s * 0.03, h, 5), BARK, { x, y, rz: -bend * (s + 1) * 0.35, shade: 0.12, seed: v + s }); x += Math.sin(bend * (s + 1) * 0.35) * h * -0.9; y += h * 0.97; }
-    for (let f = 0; f < 11; f++) { const a = (f / 11) * Math.PI * 2, up = f % 3 === 0 ? 0.55 : 1.15; t.add(new THREE.SphereGeometry(0.5, 9, 5), f % 2 ? PALM : LEAF, { x: x + Math.cos(a) * 1.0, y: y - (up - 0.55) * 0.35, z: Math.sin(a) * 1.0, sx: 0.5, sy: 0.07, sz: 1.9, ry: -a + Math.PI / 2, rx: -up * 0.5, sway: 1.2, jitter: 0.12, seed: f, shade: 0.28 }); }
+    for (let f = 0; f < 11; f++) { const a = (f / 11) * Math.PI * 2, up = f % 3 === 0 ? 0.55 : 1.15; t.add(sph(0.5, 9, 5), f % 2 ? PALM : LEAF, { x: x + Math.cos(a) * 1.0, y: y - (up - 0.55) * 0.35, z: Math.sin(a) * 1.0, sx: 0.5, sy: 0.07, sz: 1.9, ry: -a + Math.PI / 2, rx: -up * 0.5, sway: 1.2, jitter: 0.12, seed: f, shade: 0.28 }); }
     t.add(ico(0.28, 0), BARK2, { x, y, shade: 0.1 });
     T['palm' + v] = { tpl: t.done(), coll: { type: 'cyl', r: 0.3, h: y } };
   }
@@ -101,7 +104,7 @@ function build() {
   // tall grass: dry gold on the shore, green in the forest
   for (const [nm, c1, c2] of [['tuftDry', 0xd2ac5e, 0xb28a43], ['tuftGreen', 0x6aa846, 0x4f8a36]]) { const t = new Tpl(); for (let i = 0; i < 16; i++) { const a = i * 0.71; t.add(cone(0.05, 1.1 + (i % 5) * 0.27, 3), col(i % 2 ? c1 : c2), { x: Math.cos(a) * 0.2, z: Math.sin(a) * 0.2, rx: Math.sin(a) * 0.42, rz: -Math.cos(a) * 0.42, sway: 1.4, seed: i }); } T[nm] = { tpl: t.done() }; }
   // broad-leaf jungle plant
-  { const t = new Tpl(); for (let i = 0; i < 6; i++) { const a = i * 1.047 + 0.3; t.add(new THREE.SphereGeometry(0.5, 10, 6), col(i % 2 ? 0x3f9a4a : 0x2f7f3c), { x: Math.cos(a) * 0.55, y: 0.45 + (i % 2) * 0.15, z: Math.sin(a) * 0.55, sx: 1.5, sy: 0.07, sz: 0.55, ry: -a, rz: 0.35, sway: 1, seed: i, shade: 0.3 }); } t.add(cyl(0.05, 0.04, 0.5, 5), col(0x3a6a2e), {}); T.bigleaf = { tpl: t.done() }; }
+  { const t = new Tpl(); for (let i = 0; i < 6; i++) { const a = i * 1.047 + 0.3; t.add(sph(0.5, 10, 6), col(i % 2 ? 0x3f9a4a : 0x2f7f3c), { x: Math.cos(a) * 0.55, y: 0.45 + (i % 2) * 0.15, z: Math.sin(a) * 0.55, sx: 1.5, sy: 0.07, sz: 0.55, ry: -a, rz: 0.35, sway: 1, seed: i, shade: 0.3 }); } t.add(cyl(0.05, 0.04, 0.5, 5), col(0x3a6a2e), {}); T.bigleaf = { tpl: t.done() }; }
   // small plants
   { const t = new Tpl(); for (let i = 0; i < 4; i++) t.add(cone(0.12, 0.8, 3), i % 2 ? LEAF : PALM, { x: (i - 1.5) * 0.12, rx: (i - 1.5) * 0.25, rz: (i % 2 - 0.5) * 0.5, sway: 1, seed: i }); T.grass = { tpl: t.done() }; }
   { const t = new Tpl(); for (let i = 0; i < 6; i++) { const a = i * 1.05; t.add(cone(0.22, 1.7, 3), i % 2 ? LEAF2 : LEAF, { rx: Math.cos(a) * 1.0, rz: -Math.sin(a) * 1.0, ry: a, sway: 1, seed: i }); } T.fern = { tpl: t.done() }; }
@@ -112,7 +115,7 @@ function build() {
   { const t = new Tpl(); t.add(cyl(0.2, 0.17, 4.2, 6), col(0xa59a86), { rz: Math.PI / 2, y: 0.2, jitter: 0.2, seed: 2 }); T.driftwood = { tpl: t.done() }; }
   { const t = new Tpl(), IC = col(0xbfe7f5); for (let i = 0; i < 4; i++) t.add(cone(0.35, 1.8 + i * 0.5, 5), IC, { x: Math.cos(i * 1.6) * 0.5, z: Math.sin(i * 1.6) * 0.5, rx: Math.sin(i) * 0.25, rz: Math.cos(i) * 0.25, jitter: 0.3, seed: i }); T.ice = { tpl: t.done() }; }
 }
-build();
+build(T); DQ = 0.5; build(TF); DQ = 1;     // full-detail templates, then the cheap far versions of the same shapes
 
 const TABLES = {
   shore: [['palm0', 3], ['palm1', 3], ['palm2', 2], ['stack_shore0', 2], ['stack_shore1', 2], ['stack_shore2', 1], ['rock_shore0', 2], ['rock_shore1', 2], ['driftwood', 2], ['tuftDry', 22], ['grass', 3], ['bush', 2]],
@@ -137,7 +140,7 @@ export class Props {
     this.terrain = terrain; this.seed = seed;
     this.grid = new Map();      // spatial hash of colliders, 8 m cells
     this.hazards = [];          // thorn bushes (hurt on touch)
-    this.meshes = [];
+    this.meshes = []; this.lodD = 100;
     this.uniforms = { uTime: { value: 0 }, uWind: { value: 0.3 } };
     this.material = toonMat({ vertexColors: true });
     const grainCompile = addGrainHook(this.material);
@@ -204,23 +207,26 @@ export class Props {
         if (!placed.length) continue;
         for (const small of [false, true]) {
           const list = placed.filter((q) => SMALL.has(q.name) === small); if (!list.length) continue;
-          let total = 0; for (const q of list) total += T[q.name].tpl.n;
-          const pos = new Float32Array(total * 3), cl = new Float32Array(total * 3), sw = new Float32Array(total), nr = new Float32Array(total * 3); let o = 0;
-          for (const q of list) {
-            const tp = T[q.name].tpl, cr = Math.cos(q.rot), sr = Math.sin(q.rot), cs = cr * q.sc, sn = sr * q.sc, sy = q.sc;
-            for (let i = 0; i < tp.n; i++) {
-              const x = tp.pos[i * 3], y = tp.pos[i * 3 + 1], z = tp.pos[i * 3 + 2], nx = tp.nrm[i * 3], nz = tp.nrm[i * 3 + 2];
-              pos[(o + i) * 3] = q.x + x * cs + z * sn; pos[(o + i) * 3 + 1] = q.y + y * sy; pos[(o + i) * 3 + 2] = q.z - x * sn + z * cs;
-              nr[(o + i) * 3] = nx * cr + nz * sr; nr[(o + i) * 3 + 1] = tp.nrm[i * 3 + 1]; nr[(o + i) * 3 + 2] = -nx * sr + nz * cr;
-              cl[(o + i) * 3] = tp.col[i * 3] * q.tint; cl[(o + i) * 3 + 1] = tp.col[i * 3 + 1] * q.tint; cl[(o + i) * 3 + 2] = tp.col[i * 3 + 2] * q.tint; sw[o + i] = tp.sway[i];
+          const makeGeo = (TT, cnt) => {
+            let total = 0; for (const q of list) total += TT[q.name].tpl.n;
+            const pos = new Float32Array(total * 3), cl = new Float32Array(total * 3), sw = new Float32Array(total), nr = new Float32Array(total * 3); let o = 0;
+            for (const q of list) {
+              const tp = TT[q.name].tpl, cr = Math.cos(q.rot), sr = Math.sin(q.rot), cs = cr * q.sc, sn = sr * q.sc, sy = q.sc;
+              for (let i = 0; i < tp.n; i++) {
+                const x = tp.pos[i * 3], y = tp.pos[i * 3 + 1], z = tp.pos[i * 3 + 2], nx = tp.nrm[i * 3], nz = tp.nrm[i * 3 + 2];
+                pos[(o + i) * 3] = q.x + x * cs + z * sn; pos[(o + i) * 3 + 1] = q.y + y * sy; pos[(o + i) * 3 + 2] = q.z - x * sn + z * cs;
+                nr[(o + i) * 3] = nx * cr + nz * sr; nr[(o + i) * 3 + 1] = tp.nrm[i * 3 + 1]; nr[(o + i) * 3 + 2] = -nx * sr + nz * cr;
+                cl[(o + i) * 3] = tp.col[i * 3] * q.tint; cl[(o + i) * 3 + 1] = tp.col[i * 3 + 1] * q.tint; cl[(o + i) * 3 + 2] = tp.col[i * 3 + 2] * q.tint; sw[o + i] = tp.sway[i];
+              }
+              o += tp.n; if (cnt) count++;
             }
-            o += tp.n; count++;
-          }
-          const g = new THREE.BufferGeometry();
-          g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nr, 3)); g.setAttribute('color', new THREE.BufferAttribute(cl, 3)); g.setAttribute('sway', new THREE.BufferAttribute(sw, 1));
-          g.computeBoundingSphere();
-          const m = new THREE.Mesh(g, this.material); m.castShadow = !small; m.receiveShadow = true; m.matrixAutoUpdate = false; m.userData.small = small; m.userData.c = new THREE.Vector3(x0 + CHUNK / 2, 0, z0 + CHUNK / 2);
-          scene.add(m); this.meshes.push(m);
+            const g = new THREE.BufferGeometry();
+            g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nr, 3)); g.setAttribute('color', new THREE.BufferAttribute(cl, 3)); g.setAttribute('sway', new THREE.BufferAttribute(sw, 1));
+            g.computeBoundingSphere(); return g;
+          };
+          const mk = (g, far) => { const m = new THREE.Mesh(g, this.material); m.castShadow = !small && !far; m.receiveShadow = true; m.matrixAutoUpdate = false; m.userData.small = small; m.userData.far = far; m.userData.c = new THREE.Vector3(x0 + CHUNK / 2, 0, z0 + CHUNK / 2); scene.add(m); this.meshes.push(m); return m; };
+          const near = mk(makeGeo(T, true), false);
+          if (!small) { const f = mk(makeGeo(TF, false), true); f.visible = false; f.userData.near = near; }
         }
       }
       if (cz % 4 === 0) onProgress?.(0.8 + 0.2 * cz / rows);
@@ -230,12 +236,17 @@ export class Props {
 
   update(time, wind) { this.uniforms.uTime.value = time; this.uniforms.uWind.value = wind; }
   // Hide props beyond the fog; clutter only close up; shadows only for what is near enough to matter.
+  // Big props switch to the cheap version beyond lodD (with a little hysteresis); clutter is only drawn close up.
   updateLOD(cam, far) {
     for (const m of this.meshes) {
-      const c = m.userData.c, d = Math.hypot(c.x - cam.x, c.z - cam.z) - CHUNK * 0.7, lim = m.userData.small ? Math.min(70, far) : far;
-      m.visible = d < lim; if (m.visible && !m.userData.small) m.castShadow = d < 75;
+      const u = m.userData, c = u.c, d = Math.hypot(c.x - cam.x, c.z - cam.z) - CHUNK * 0.7;
+      if (u.far) { m.visible = d < far && !u.near.userData.nearOn; continue; }
+      if (u.small) { m.visible = d < Math.min(70, far); continue; }
+      u.nearOn = d < (u.nearOn ? this.lodD + 8 : this.lodD); m.visible = u.nearOn; m.castShadow = d < 75;
     }
   }
+  // counts for tests: visible chunk meshes near and far, and how many triangles they hold
+  lodStats() { let nearN = 0, farN = 0, tris = 0; for (const m of this.meshes) if (m.visible) { if (m.userData.far) farN++; else nearN++; tris += m.geometry.attributes.position.count / 3; } return { near: nearN, far: farN, tris }; }
 }
 
 // Sphere vs the props' colliders. Pushes `p` out and reports the contact. Returns true if touched.

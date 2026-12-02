@@ -18,7 +18,7 @@ class Arm {
     this.side = side; this.group = new THREE.Group();
     const seg = (m) => { const h = new THREE.Group(), s = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 1, 6, 14), m); s.rotation.x = Math.PI / 2; h.add(s); h.userData.s = s; return h; };
     this.up = seg(mat(sleeve)); this.fore = seg(mat(sleeve));
-    this.h = new Hand(skin, side); this.hand = this.h.group;
+    this.h = new Hand(skin, side, false, null); this.hand = this.h.group; this.hand.scale.setScalar(1.15);
     this.joint = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), mat(sleeve));
     this.group.add(this.up, this.fore, this.hand, this.joint); scene.add(this.group);
     this.pos = new THREE.Vector3(); this.anchor = null; this.from = new THREE.Vector3(); this.flight = 1; this.has = false; this.elbow = new THREE.Vector3(); this.tgt = new THREE.Vector3();
@@ -125,7 +125,7 @@ export class Hands {
         // finger/palm directions: relaxed hand points where the forearm points with the palm turned in; a carrying hand grips with the palm facing the item
         e.copy(H).sub(S).normalize(); fingerDir = camFwd.clone().multiplyScalar(0.55).addScaledVector(e, 0.45).addScaledVector(camUp, isHold ? 0 : -0.1);
         palmDir = isHold && !two ? (i === 1 ? camRight.clone().multiplyScalar(-1).addScaledVector(camUp, -0.1) : camRight.clone().multiplyScalar(0.8).addScaledVector(camUp, 0.55)) : camRight.clone().multiplyScalar(-side * 0.85).addScaledVector(camUp, isHold ? 0.05 : -0.45).addScaledVector(camFwd, 0.0);
-        curl = isHold ? (two ? 0.62 : i === 1 ? 0.8 : 0.5) : 0.32 + Math.sin(this.t * 1.3 + i) * 0.03 + 0.1 * this.sprint;
+        curl = isHold ? (two ? 0.62 : i === 1 ? 0.8 : 0.5) : 0.2 + Math.sin(this.t * 1.3 + i) * 0.03 + 0.12 * this.sprint;
         if (food && i === 1 && u > 0.01) palmDir = camRight.clone().multiplyScalar(-1).addScaledVector(camUp, 0.5 * u);
       }
       const tr = clamp(1 - game.survival.stamina / 28, 0, 1) * (climbing || roping ? 1 : 0.3); // trembling hands when tired

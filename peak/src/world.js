@@ -357,21 +357,21 @@ export class World {
     // fires, fog walls, flags
     let lightFire = null, ld = 40;
     for (const c of this.camps) {
-      const d = Math.hypot(p.x - c.x, p.z - c.z), sway = Math.sin(this.time * 1.4 + c.x) * 0.15; c.cloth.rotation.y = sway;
+      const d = Math.hypot(p.x - c.x, p.z - c.z), sway = Math.sin(this.time * 1.4 + c.x) * 0.15; if (d < 160) c.cloth.rotation.y = sway;
       if (c.lit) {
-        c.flame.children.forEach((f, i) => { const s = 0.85 + 0.25 * Math.sin(this.time * (9 + i * 2.3) + i * 1.7) + 0.1 * Math.sin(this.time * 23 + i); f.scale.set(1, s, 1); f.position.y = 0.55 + 0.1 * s; });
+        if (d < 300) c.flame.children.forEach((f, i) => { const s = 0.85 + 0.25 * Math.sin(this.time * (9 + i * 2.3) + i * 1.7) + 0.1 * Math.sin(this.time * 23 + i); f.scale.set(1, s, 1); f.position.y = 0.55 + 0.1 * s; });
         if (d < ld) { ld = d; lightFire = c; }
       }
       if (c.opening) { c.wallOpen = Math.min(1, (c.wallOpen || 0) + dt * 0.28); c.wall.material.opacity = 0.96 * (1 - c.wallOpen); if (c.wallOpen >= 1) { c.wall.visible = false; c.opening = false; } }
       if (c.wall) { c.wall.material.map.offset.x += dt * 0.004; c.wall.material.color.setRGB(...e.fogF).lerp(new THREE.Color(1, 1, 1), 0.12); }
-      if (c.beacon?.lit) c.beacon.flame.children.forEach((f, i) => { const s = 0.85 + 0.3 * Math.sin(this.time * (8 + i * 2) + i); f.scale.set(1, s, 1); });
+      if (c.beacon?.lit && d < 300) c.beacon.flame.children.forEach((f, i) => { const s = 0.85 + 0.3 * Math.sin(this.time * (8 + i * 2) + i); f.scale.set(1, s, 1); });
     }
     if (lightFire) { this.fireLight.position.set(lightFire.x, lightFire.y + 1.4, lightFire.z); this.fireLight.intensity = (3.2 + Math.sin(this.time * 17) * 0.5 + Math.sin(this.time * 7.3) * 0.4) * (1 - ld / 40); } else this.fireLight.intensity = 0;
     // distance culling for the many small objects: camps keep their flag and flame visible from afar so the route reads
     for (const c of this.camps) { const d = Math.hypot(p.x - c.x, p.z - c.z); c.stat.visible = d < 150; c.flame.visible = c.lit && d < 300; if (c.beacon) c.beacon.group.visible = d < 300; }
     for (const cr of this.crates) cr.group.visible = !cr.hidden && Math.hypot(p.x - cr.x, p.z - cr.z) < 110;
     for (const l of this.lava) l.mesh.visible = Math.hypot(p.x - l.x, p.z - l.z) < 260;
-    for (const r of this.ropes) { const moving = r.hold >= 0 || r.pts.some((q) => Math.abs(q.x - q.px) + Math.abs(q.y - q.py) + Math.abs(q.z - q.pz) > 1e-4); if (moving || (r.sleep += dt) < 1) { if (moving) r.sleep = 0; this._ropeStep(r, Math.min(dt, 1 / 30)); this._ropeDraw(r); } }
+    for (const r of this.ropes) { const near = Math.hypot(p.x - r.x, p.z - r.z) < 160; r.mesh.visible = r.knot.visible = near; if (!near) continue; const moving = r.hold >= 0 || r.pts.some((q) => Math.abs(q.x - q.px) + Math.abs(q.y - q.py) + Math.abs(q.z - q.pz) > 1e-4); if (moving || (r.sleep += dt) < 1) { if (moving) r.sleep = 0; this._ropeStep(r, Math.min(dt, 1 / 30)); this._ropeDraw(r); } }
     // lava shimmer
     for (const l of this.lava) l.mesh.material.color.setRGB(3.4, (0.35 + 0.12 * Math.sin(this.time * 2)) * 3.4, 0.27);
     // loose items: fall, bob, spin

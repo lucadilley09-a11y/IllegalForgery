@@ -16,7 +16,7 @@ export class Hand {
     this.group = new THREE.Group(); this.side = side; this.curl = 0.4; this.fingers = []; this.simple = simple;
     const palm = new THREE.Mesh(new THREE.SphereGeometry(0.088, simple ? 12 : 20, simple ? 9 : 14), mat(skin)); palm.scale.set(0.98, 0.8, 0.98); palm.position.z = -0.01; this.group.add(palm);
     const knuckle = new THREE.Mesh(new THREE.SphereGeometry(0.088, 10, 6), mat(skin)); knuckle.scale.set(0.98, 0.62, 0.45); knuckle.position.z = -0.07; this.group.add(knuckle);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.03, 6, 16), mat(cuff)); ring.position.z = 0.085; ring.scale.set(1, 1, 1.15); this.group.add(ring);
+    const ring = cuff == null ? new THREE.Group() : new THREE.Mesh(new THREE.TorusGeometry(0.094, 0.024, 6, 16), mat(cuff)); ring.position.z = 0.078; ring.scale.set(1, 1, 1.25); this.group.add(ring);
     const lens = [0.92, 1.05, 1.0, 0.82], gap = 0.0455;
     for (let k = 0; k < 4; k++) {
       const L = lens[k] * FL, base = new THREE.Group(); base.position.set((k - 1.5) * gap, -0.002, -0.085);
@@ -29,7 +29,10 @@ export class Hand {
     if (simple) { const t1 = new THREE.Mesh(cap(0.036, 0.03), mat(skin)); t1.rotation.x = Math.PI / 2; t1.position.z = -0.04; this.thumb.add(t1); }
     else { const t1 = new THREE.Mesh(cap(0.034, 0.03), mat(skin)); t1.rotation.x = Math.PI / 2; t1.position.z = -0.038; this.tmid = new THREE.Group(); this.tmid.position.z = -0.075; const t2 = new THREE.Mesh(cap(0.03, 0.02), mat(skin)); t2.rotation.x = Math.PI / 2; t2.position.z = -0.03; this.tmid.add(t2); this.thumb.add(t1, this.tmid); }
     this.group.add(this.thumb);
+    // detail that is dropped with distance: fingers and thumb first, the cuff ring last
+    for (const f of this.fingers) f.base.traverse((o) => { if (o.isMesh) o.userData.d = 1; }); this.thumb.traverse((o) => { if (o.isMesh) o.userData.d = 1; }); knuckle.userData.d = 1; ring.userData.d = 2; this._detail = [...this.fingers.map((f) => f.base), this.thumb, knuckle, ring];
   }
+  setLOD(l) { this.fingers.forEach((f) => { f.base.visible = l < 1; }); this.thumb.visible = l < 1; this.group.children.forEach((c) => { if (c.userData.d === 1) c.visible = l < 1; else if (c.userData.d === 2) c.visible = l < 2; }); }
   // curl 0 = open flat, 1 = tight fist
   setCurl(k) {
     this.curl = k;

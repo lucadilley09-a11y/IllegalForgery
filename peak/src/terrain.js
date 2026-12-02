@@ -176,9 +176,9 @@ export class Terrain {
     const vOf = (i, j) => H[Math.min(NZ, Math.max(0, j)) * W1 + Math.min(NX, Math.max(0, i))];
     const camps = this.camps;
     const strideI = CHUNK + 1, base = strideI * strideI, SKIRT = 4;
-    // Three levels of detail share one vertex buffer; each has its own index list, plus a skirt around the rim that hides
+    // Four levels of detail (full, half, quarter and eighth resolution) share one vertex buffer; each has its own index list, plus a skirt around the rim that hides
     // the cracks between neighbours drawn at different detail.
-    const lodIdx = [1, 2, 4].map((s) => {
+    const lodIdx = [1, 2, 4, 8].map((s) => {
       const a = [];
       for (let j = 0; j < CHUNK; j += s) for (let i = 0; i < CHUNK; i += s) { const v0 = j * strideI + i, v1 = v0 + s, v2 = v0 + s * strideI, v3 = v2 + s; a.push(v0, v2, v1, v1, v2, v3); }
       const edge = (get) => { for (let k = 0; k < CHUNK; k += s) { const [p, q] = [get(k), get(k + s)]; a.push(p, base + p, q, q, base + p, base + q); } };
@@ -217,14 +217,20 @@ export class Terrain {
   }
 
   // Pick each chunk's detail level from its distance to the camera, and hide chunks beyond the fog.
-  updateLOD(cam, far, d1 = 70, d2 = 160) {
+  // A chunk keeps its level until it is 8 m past a boundary, so the ground never flickers between two levels. Only nearby chunks cast shadows.
+  updateLOD(cam, far, d1 = 70, d2 = 150, d3 = 250) {
+    const B = [d1, d2, d3];
     for (const m of this.chunks) {
       const c = m.userData.c, dx = c.x - cam.x, dz = c.z - cam.z, d = Math.hypot(dx, dz) - CHUNK * 0.7;
       m.visible = d < far; if (!m.visible) continue;
-      const lod = d < d1 ? 0 : d < d2 ? 1 : 2;
-      if (lod !== m.userData.lod) { m.geometry.index = this.lodIdx[lod]; m.userData.lod = lod; }
+      const cur = m.userData.lod; let lod = d < d1 ? 0 : d < d2 ? 1 : d < d3 ? 2 : 3;
+      if (lod > cur && d < B[cur] + 8) lod = cur; else if (lod < cur && d > B[cur - 1] - 8) lod = cur;
+      if (lod !== cur) { m.geometry.index = this.lodIdx[lod]; m.userData.lod = lod; }
+      m.castShadow = d < 140;
     }
   }
+  // counts for tests and the debug overlay: visible chunks per level
+  lodStats() { const o = [0, 0, 0, 0]; let hidden = 0; for (const m of this.chunks) { if (m.visible) o[m.userData.lod]++; else hidden++; } return { levels: o, hidden }; }
 
   _color(out, x, z, h, ny, n, camps) {
     const t = tOfZ(z), bi = biomeIndex(t), b = BIOMES[bi], nb = BIOMES[Math.min(4, bi + 1)];
