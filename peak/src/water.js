@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { CFG } from './config.js';
 
-const X0 = -120, X1 = 120, Z0 = -40, Z1 = 140, RES = 1, MAXD = 8;
+const X0 = -560, X1 = 560, Z0 = -900, Z1 = 200, RES = 2, MAXD = 8;
 
 export function makeSea(terrain) {
   const w = (X1 - X0) / RES, h = (Z1 - Z0) / RES, data = new Uint8Array(w * h);
@@ -11,7 +11,7 @@ export function makeSea(terrain) {
     const z = Z0 + (j + 0.5) * RES;
     for (let i = 0; i < w; i++) {
       const x = X0 + (i + 0.5) * RES; let y;
-      if (z <= 36) y = terrain.heightAt(x, z); else y = terrain.heightAt(x, 36) - (z - 36) * 0.18;         // past the end of the terrain the seabed keeps falling away
+      if (z <= 36) y = terrain.heightAt(x, z); else y = terrain.heightAt(x, 36) - (z - 36) * 0.12;         // past the end of the terrain the seabed keeps falling away
       data[j * w + i] = Math.max(0, Math.min(255, Math.round((CFG.seaLevel - y) / MAXD * 255)));
     }
   }
@@ -54,7 +54,7 @@ export function makeSea(terrain) {
         #include <fog_fragment>
       }`,
   });
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(1600, 900, 1, 1), mat); m.rotation.x = -Math.PI / 2; m.position.set(0, CFG.seaLevel, 400); m.renderOrder = 2;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(6000, 7000, 1, 1), mat); m.rotation.x = -Math.PI / 2; m.position.set(0, CFG.seaLevel, 0); m.renderOrder = 2;
   return m;
 }
 

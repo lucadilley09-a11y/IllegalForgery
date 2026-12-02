@@ -167,6 +167,8 @@ class Game {
     else this._lock();
   }
   startFlight() { this.net?.send({ t: 'start' }); this.beginRun(); }
+  // A lit campfire welcomes everyone near it, as in the real game: 25 bonus stamina, 20 injury healed, and no hunger while you stay.
+  _fireBoon(c) { const sv = this.survival; sv.addReserve(25); sv.cure('injury', 20); this.hud.toast('The fire warms everyone: +25 bonus stamina, 20 injury healed'); }
   // Boarding: play the flight (unless ?nointro=1, debug mode, or the plane file is missing), then wake up on the beach.
   beginRun() {
     if (DEBUG || params.has('nointro') || !hasPlane()) { this._enterRun(false); return; }
@@ -213,11 +215,12 @@ class Game {
     if (m.k === 'crate') { const c = W.crates[m.i]; if (c) { W.openCrate(c); this.audio.open(); } }
     else if (m.k === 'pick') { const it = W.itemById(m.id); if (it) W.removeItemEntity(it); }
     else if (m.k === 'drop') W.dropItem(m.item, m.x, m.z, false, { x: m.vx, y: m.vy, z: m.vz }, m.y, m.id);
-    else if (m.k === 'fire') { const c = W.camps[m.i]; if (c && !c.lit) { W.lightCamp(c, this.net?.roster?.length || 1); this.audio.ignite(); this.hud.toast('A teammate lit the fire'); } }
+    else if (m.k === 'statue') { const c = W.camps[m.i]; if (c) c.statueUsed = true; }
+    else if (m.k === 'fire') { const c = W.camps[m.i]; if (c && !c.lit) { if (Math.hypot(P.pos.x - c.x, P.pos.z - c.z) < 19.2) this._fireBoon(c); W.lightCamp(c, this.net?.roster?.length || 1); this.audio.ignite(); this.hud.toast('A teammate lit the fire'); } }
     else if (m.k === 'rope') { W.placeRope(m.x, m.y, m.z, m.len); this.party?.av.get(m.from)?.kick(); }
     else if (m.k === 'piton') { this.party?.av.get(m.from)?.kick(); W.placePiton(m.x, m.y, m.z, new THREE.Vector3(m.nx, m.ny, m.nz)); }
     else if (m.k === 'win') { const c = W.camps.find((c) => c.beacon); if (c) { c.beacon.lit = true; c.beacon.flame.visible = true; } this.won = true; this.winT = 0; this.badges.award('summit'); }
-    else if (m.k === 'revive' && m.to === this.net?.idx && P.mode === 'down') { P.wake(); const a = this.survival.aff; a.injury = Math.min(a.injury, 35); a.cold = a.hot = a.poison = 0; a.hunger = Math.min(a.hunger, 30); this.downT = 0; $('downscr').classList.remove('on'); this.hud.toast('A teammate revived you!'); this.audio.heal(); }
+    else if (m.k === 'revive' && m.to === this.net?.idx && P.mode === 'down') { P.wake(); const a = this.survival.aff; a.injury = Math.min(a.injury, 35); a.cold = a.hot = a.poison = 0; a.hunger = m.statue ? 30 : Math.min(a.hunger, 30); this.downT = 0; $('downscr').classList.remove('on'); this.hud.toast('A teammate revived you!'); this.audio.heal(); }
   }
   showJoin(on) { $('joinbox').classList.toggle('on', on); if (on) { $('joinmsg').textContent = ''; $('joincode').value = ''; $('joincode').focus(); } }
   showBadges(on) {
@@ -264,6 +267,7 @@ class Game {
   respawn(first) {
     const c = this.world.checkpoint || this.world.camps[0], P = this.player;
     const ox = first ? 0.5 : 1.8, oz = first ? 3.5 : 2.0;
+    this.world.terrain.preload(c.x + ox, c.z + oz, 280);       // build the ground and trees around the camp before you arrive
     P.spawn(c.x + ox, c.y + 0.6, c.z + oz, 0); P.wake(); this.survival.reset(first);
     this.world.resolveBody(P.pos, P.c); this.useProgress = 0; this.downT = 0; $('downscr').classList.remove('on'); this.hud.el.fade.style.opacity = 0;
     if (!first) { this.stats.deaths++; this.hud.toast('You wake at camp'); }
@@ -284,7 +288,7 @@ class Game {
     if (this.party) for (const [idx, a] of this.party.down()) consider('revive', { idx }, a.root.position.x, a.root.position.y + 0.4, a.root.position.z, 3.6, [held && ITEMS[held.id].kind === 'heal' ? 'revive' : 'needs a healing item', a.name]);
     for (const c of W.camps) {
       const d = Math.hypot(c.x - P.pos.x, c.z - P.pos.z); if (d > 5) continue;
-      if (c.statue && c.lit && this.party && this.party.down().length) consider('statue', c, c.statue.x, c.statue.y + 1.5, c.statue.z, 4.5, ['revive fallen friends', 'ancient statue']);
+      if (c.statue && c.lit && !c.statueUsed) consider('statue', c, c.statue.x, c.statue.y + 1.5, c.statue.z, 4.5, [this.party && this.party.down().length ? 'revive fallen friends' : 'take its gift', 'ancient statue']);
       if (!c.lit) consider('fire', c, c.x, c.y + 0.4, c.z, 5, ['light', 'campfire']);
       else if (held && ITEMS[held.id].cook) consider('cook', c, c.x, c.y + 0.5, c.z, 5, ['cook ' + itemName(held).toLowerCase(), 'campfire']);
       if (c.beacon && !c.beacon.lit) { const b = c.beacon.pos; if (held && held.id === 'flare') consider('beacon', c, b.x, b.y + 1.5, b.z, 5, ['light the flare', 'summit beacon']); else if (Math.hypot(b.x - P.pos.x, b.z - P.pos.z) < 6) consider('beaconHint', c, b.x, b.y + 1.5, b.z, 6, ['', 'summit beacon: needs a flare']); }
@@ -295,8 +299,16 @@ class Game {
     const W = this.world, P = this.player; if (!t) return;
     if (t.type === 'item') { const it = t.obj; if (this.inv.add(it.inst)) { this.net?.send({ t: 'ev', k: 'pick', id: it.id }); W.removeItemEntity(it); this.audio.pickup(); this.stats.items++; this.hud.toast('Picked up ' + itemName(it.inst)); } else this.hud.toast('Your hands are full'); }
     else if (t.type === 'crate') { W.openCrate(t.obj); this.net?.send({ t: 'ev', k: 'crate', i: W.crates.indexOf(t.obj) }); this.audio.open(); this.badges.add('luggage', 1, 10, 'luggage10'); }
-    else if (t.type === 'fire') { W.lightCamp(t.obj, this.net?.roster?.length || 1); this.net?.send({ t: 'ev', k: 'fire', i: W.camps.indexOf(t.obj) }); this.badges.award('fire'); this.audio.ignite(); this.hud.toast(t.obj.wall ? 'The fire catches. The fog ahead begins to lift.' : 'The fire catches.'); this.checkpointToast(t.obj); }
-    else if (t.type === 'statue') { for (const [idx] of this.party.down()) this.net?.send({ t: 'ev', k: 'revive', to: idx, statue: 1 }); this.audio.heal(); this.badges.award('statue'); this.hud.toast('The statue glows. Your friends wake up.'); }
+    else if (t.type === 'fire') {
+      const c = t.obj, away = this.party ? [...this.party.av.values()].filter((a) => !a.fresh && Math.hypot(a.root.position.x - c.x, a.root.position.z - c.z) > 19.2).length : 0;
+      if (away) { this.hud.toast(away === 1 ? 'One friend is still too far from the fire (stay within 19 m)' : away + ' friends are still too far from the fire (stay within 19 m)'); return; }
+      this._fireBoon(c); W.lightCamp(t.obj, this.net?.roster?.length || 1); this.net?.send({ t: 'ev', k: 'fire', i: W.camps.indexOf(t.obj) }); this.badges.award('fire'); this.audio.ignite(); this.hud.toast(t.obj.wall ? 'The fire catches. The fog ahead begins to lift.' : 'The fire catches.'); this.checkpointToast(t.obj); }
+    else if (t.type === 'statue') {
+      const c = t.obj, down = this.party ? this.party.down() : []; c.statueUsed = true;       // it crumbles after one use (the picture stays, the power is spent)
+      if (down.length) { for (const [idx] of down) this.net?.send({ t: 'ev', k: 'revive', to: idx, statue: 1 }); this.audio.heal(); this.badges.award('statue'); this.hud.toast('The statue crumbles. Your friends wake up, hungry and weak.'); }
+      else { const tab = [['rope', 3], ['medkit', 2], ['sparkdrink', 3], ['antidote', 2], ['warmstone', 2], ['piton', 2]]; let r = Math.random() * 14, id = 'rope'; for (const [n, w] of tab) { if ((r -= w) <= 0) { id = n; break; } } this.world.dropItem(makeItem(id), c.statue.x, c.statue.z + 1.6, true); this.audio.heal(); this.hud.toast('The statue crumbles and leaves a gift'); }
+      this.net?.send({ t: 'ev', k: 'statue', i: W.camps.indexOf(c) });
+    }
     else if (t.type === 'cook') { const h = this.inv.held(); if (h.cooked < 3) { h.cooked++; this.badges.award('cook'); this.audio.eat(); this.hud.toast(h.cooked === 1 ? 'Cooked: twice as filling' : h.cooked === 2 ? 'Overdone' : 'Burnt to a crisp'); } }
     else if (t.type === 'revive') { const h = this.inv.held(); if (h && ITEMS[h.id].kind === 'heal') { this.inv.removeHeld(); this.net?.send({ t: 'ev', k: 'revive', to: t.obj.idx }); this.audio.heal(); this.hud.toast('You helped them up'); } else this.hud.toast('Hold a bandage or first aid kit to revive'); }
     else if (t.type === 'beacon') { const h = this.inv.held(); this.inv.removeHeld(); t.obj.beacon.lit = true; t.obj.beacon.flame.visible = true; this.won = true; this.net?.send({ t: 'ev', k: 'win' }); this.badges.award('summit'); this.winT = 0; this.audio.ignite(); this.audio.win(); this.hud.toast('The beacon is lit!'); void h; }
@@ -391,7 +403,7 @@ class Game {
       else if (e.type === 'hardLanding') { a.hard(e.fall); this.hud.flash('vigRed', 0.9, 700); this.shake = Math.min(1, 0.4 + e.fall * 0.05); this.stats.falls++; this.badges.award('fall'); this.hud.toast('Ouch: injury'); }
       else if (e.type === 'grab') a.grab(e.kind); else if (e.type === 'release') a.release(); else if (e.type === 'handhold') a.handhold();
       else if (e.type === 'lunge') { a.lunge(); this.badges.award('lunge'); } else if (e.type === 'gripLost') { a.gripLost(); this.hud.toast('Your grip is going!'); } else if (e.type === 'scrape') a.scrape(); else if (e.type === 'mantle') a.mantle();
-      else if (e.type === 'hurt') { a.hurt(e.kind); this.hud.flash(e.kind === 'lava' ? 'vigHot' : 'vigRed', 0.8, 600); this.shake = 0.5; this.hud.toast({ lava: 'Burned by lava!', urchin: 'Sea urchin spines!', bee: 'Bee sting!', scorpion: 'Scorpion sting!', boom: 'The bush blew up!' }[e.kind] || 'Thorns!'); }
+      else if (e.type === 'hurt') { a.hurt(e.kind); this.hud.flash(e.kind === 'lava' ? 'vigHot' : 'vigRed', 0.8, 600); this.shake = 0.5; this.hud.toast({ lava: 'Burned by lava!', jelly: 'A jellyfish! You slip', urchin: 'Sea urchin spines!', bee: 'Bee sting!', scorpion: 'Scorpion sting!', boom: 'The bush blew up!' }[e.kind] || 'Thorns!'); }
       else if (e.type === 'passedOut') { a.passOut(); this.badges.award('faint'); }
     }
     P.events.length = 0;

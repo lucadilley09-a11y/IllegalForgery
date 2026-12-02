@@ -1,6 +1,6 @@
 // Every number that decides how the game feels lives here, so tuning never means hunting through code.
 export const CFG = {
-  grid: { X0: -120, NX: 240, Z0: -960, NZ: 1000, CELL: 1 }, // terrain grid; z runs from the sea (+40) up to the summit (-960)
+  grid: { X0: -560, NX: 560, Z0: -5060, NZ: 2550, CELL: 2 }, // terrain grid (2 m cells): x is 1,120 m wide, z runs from the water's edge (+40) up the whole 4.5 km route
   startZ: 20,
   // The mountain is mostly a vertical climb, like the real game: a steep overall rise, and several tall cliff bands in every stage with ledges to rest on between them.
   mountain: { rise: 520, cliffMul: 1.9, bands: [1, 4, 4, 4, 3, 3] },

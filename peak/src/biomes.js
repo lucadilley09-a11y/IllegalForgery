@@ -1,25 +1,26 @@
 // Five stages of the mountain. Each one has its own colours, light, weather and dangers.
 import { lerp, clamp, smoothstep } from './rng.js';
+import { STAGE_T } from './layout.js';
 
 const hex = (h) => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255];
 
 export const BIOMES = [
-  { id: 'shore', name: 'Driftwood Shore', t0: 0, t1: 0.15, weather: 'clear',
+  { id: 'shore', name: 'Driftwood Shore', t0: STAGE_T.shore[0], t1: STAGE_T.shore[1], weather: 'clear',
     ground: 0xb08246, ground2: 0xc1a85a, rock: 0x716650, rock2: 0x544d3e,
     fog: 0xaab9b0, sky: 0xb3c1bb, fogNear: 14, fogFar: 205, sun: 0xffe6bc, sunI: 1.9, hemiSky: 0xc8dcd6, hemiGround: 0x6a8a82, hemiI: 1.3, amp: 1.6, rockAmp: 3.5, wind: 0.25 },
-  { id: 'canopy', name: 'The Canopy', t0: 0.15, t1: 0.35, weather: 'rain',
+  { id: 'canopy', name: 'The Canopy', t0: STAGE_T.jungle[0], t1: STAGE_T.jungle[1], weather: 'rain',
     ground: 0x4aa550, ground2: 0x946a3c, rock: 0x77705e, rock2: 0x4e4a40,
     fog: 0x8fbcab, sky: 0x92bdb0, fogNear: 10, fogFar: 170, sun: 0xfff0c8, sunI: 2.0, hemiSky: 0xc6e4d2, hemiGround: 0x3a7a6a, hemiI: 1.6, amp: 6, rockAmp: 5, wind: 0.2 },
-  { id: 'frost', name: 'Frostline', t0: 0.35, t1: 0.55, weather: 'blizzard',
+  { id: 'frost', name: 'Frostline', t0: STAGE_T.cold[0], t1: STAGE_T.cold[1], weather: 'blizzard',
     ground: 0xf1e8ee, ground2: 0xc6d4da, rock: 0x6b8d92, rock2: 0x4a6870,
     fog: 0xe3d6d2, sky: 0xd8ccd4, fogNear: 12, fogFar: 190, sun: 0xffe3d2, sunI: 1.9, hemiSky: 0xf0dcdc, hemiGround: 0x8a90a6, hemiI: 1.5, amp: 9, rockAmp: 8, wind: 0.6 },
-  { id: 'ember', name: 'The Caldera', t0: 0.55, t1: 0.73, weather: 'heat',
+  { id: 'ember', name: 'The Caldera', t0: STAGE_T.caldera[0], t1: STAGE_T.caldera[1], weather: 'heat',
     ground: 0x3a2d36, ground2: 0x6b3f30, rock: 0x5a3c3c, rock2: 0x2b2230,
     fog: 0x6e4038, sky: 0x8c4e3e, fogNear: 22, fogFar: 200, sun: 0xffa66a, sunI: 2.2, hemiSky: 0xd89a84, hemiGround: 0x8a4a3c, hemiI: 1.45, amp: 8, rockAmp: 9, wind: 0.35 },
-  { id: 'kiln', name: 'The Kiln', t0: 0.73, t1: 0.88, weather: 'heat',
+  { id: 'kiln', name: 'The Kiln', t0: STAGE_T.kiln[0], t1: STAGE_T.kiln[1], weather: 'heat',
     ground: 0x26211f, ground2: 0x5a2a1e, rock: 0x302d36, rock2: 0x16141a,
     fog: 0x6a2a18, sky: 0x7a3018, fogNear: 10, fogFar: 140, sun: 0xff8a46, sunI: 1.9, hemiSky: 0xe0804a, hemiGround: 0x7a2c1a, hemiI: 1.55, amp: 7, rockAmp: 11, wind: 0.12 },
-  { id: 'crown', name: 'The Peak', t0: 0.88, t1: 1.0, weather: 'wind',
+  { id: 'crown', name: 'The Peak', t0: STAGE_T.peak[0], t1: STAGE_T.peak[1], weather: 'wind',
     ground: 0xcbc2c8, ground2: 0x9b94a4, rock: 0x7b768c, rock2: 0x55506a,
     fog: 0xd3c9dc, sky: 0xb0aedc, fogNear: 14, fogFar: 215, sun: 0xffe9d8, sunI: 1.95, hemiSky: 0xe2dbee, hemiGround: 0x6a6490, hemiI: 1.25, amp: 11, rockAmp: 10, wind: 1 },
 ];
@@ -38,7 +39,14 @@ export function dayPick(seed) {
   // ?classic=1 keeps the Tropics and the Alpine (the tests use it)
   if (typeof location !== 'undefined' && /[?&]classic=1/.test(location.search)) return { roots: false, mesa: false };
   const h = Math.imul(seed ^ 0x9e3779b9, 2654435761) >>> 0; return { roots: !!((h >>> 7) & 1), mesa: !!((h >>> 15) & 1) }; }
-export function applyDay(seed) { const d = dayPick(seed); BIOMES[1] = d.roots ? ALT[1] : SLOTS[1]; BIOMES[2] = d.mesa ? ALT[2] : SLOTS[2]; return d; }
+// The beach of the Shore comes in variants too (weights from the real game: default 100, red 40, blue 20, snake 20, black sand 10, jelly hell 10)
+const SHORE0 = { ground: BIOMES[0].ground, ground2: BIOMES[0].ground2, rock: BIOMES[0].rock, rock2: BIOMES[0].rock2 };
+const SHORE_VARIANTS = [['default', 100, null], ['red', 40, { ground: 0xc4694a, ground2: 0xd98a5e, rock: 0x7a4a40, rock2: 0x573630 }], ['blue', 20, { ground: 0x9bafb8, ground2: 0xb3c4ca, rock: 0x5c6a78, rock2: 0x434f5c }], ['snake', 20, null], ['black', 10, { ground: 0x2c2c31, ground2: 0x3c3c43, rock: 0x2e2d33, rock2: 0x1f1e24 }], ['jelly', 10, null]];
+export function applyDay(seed) {
+  const d = dayPick(seed); BIOMES[1] = d.roots ? ALT[1] : SLOTS[1]; BIOMES[2] = d.mesa ? ALT[2] : SLOTS[2];
+  let v = SHORE_VARIANTS[0]; if (!(typeof location !== 'undefined' && /[?&]classic=1/.test(location.search))) { let r = ((Math.imul(seed ^ 0x51ed27, 2246822519) >>> 0) % 200), i = 0; for (; i < SHORE_VARIANTS.length; i++) { if ((r -= SHORE_VARIANTS[i][1]) < 0) break; } v = SHORE_VARIANTS[Math.min(i, SHORE_VARIANTS.length - 1)]; }
+  Object.assign(BIOMES[0], SHORE0, v[2] || {}); for (const k of ['ground', 'ground2', 'rock', 'rock2']) BIOMES[0][k + 'F'] = hex(BIOMES[0][k]); d.beach = v[0]; return d;
+}
 for (const b of [ROOTS, MESA]) for (const k of ['ground', 'ground2', 'rock', 'rock2', 'fog', 'sky', 'sun', 'hemiSky', 'hemiGround']) b[k + 'F'] = hex(b[k]);
 for (const b of BIOMES) for (const k of ['ground', 'ground2', 'rock', 'rock2', 'fog', 'sky', 'sun', 'hemiSky', 'hemiGround']) b[k + 'F'] = hex(b[k]);
 

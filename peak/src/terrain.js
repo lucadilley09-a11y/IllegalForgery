@@ -4,12 +4,13 @@ import * as THREE from 'three';
 import { CFG } from './config.js';
 import { BIOMES, biomeIndex, applyDay } from './biomes.js';
 import { makeNoise, mulberry32, smoothstep, lerp, clamp } from './rng.js';
+import { SC, LEN_U, tOfZ, zOfT, suOfZ, zOfSu, profile, slope, halfWidth, VOLC, volcanoHeight, CAMP_SU } from './layout.js';
 
 const { X0, NX, Z0, NZ, CELL } = CFG.grid;
 const W1 = NX + 1;
-export const CHUNK = 40;
-export const tOfZ = (z) => (40 - z) / 1000;
-export const zOfT = (t) => 40 - t * 1000;
+export const CHUNK = 40;                       // cells per chunk side
+export const CHUNK_M = CHUNK * CELL;           // metres per chunk side
+export { tOfZ, zOfT };
 
 // Closest point on a triangle (Ericson). Result goes to module scratch so the hot path allocates nothing.
 let qx = 0, qy = 0, qz = 0;
@@ -40,113 +41,103 @@ export class Terrain {
     this.noise = makeNoise(seed);
     this.H = new Float32Array(W1 * (NZ + 1));
     this.camps = []; // { id, x, z, y, t, wallZ }
-    this.cliffs = [];
-    this.chunks = [];
+    this.pools = []; this.towers = [];
+    this.chunks = new Map(); this.shape = 'open'; this.rise = 1;
     this._plan();
   }
 
-  // Decide where camps, fog walls and cliffs go, before any height is computed.
+  // Decide where camps, fog walls, lava lakes and rock towers go, before any height is computed.
   _plan() {
-    const rnd = mulberry32(this.seed ^ 0x5eed), n = this.noise;
-    // The day's character (its own random stream, so the rest of the layout is unchanged): how the mountain is shaped sideways, how tall it is, how many wall bands it has.
-    const classic = typeof location !== 'undefined' && /[?&]classic=1/.test(location.search), sr = mulberry32(this.seed ^ 0x5ba9e);
-    const pickShape = sr(), jr = sr(), ph1 = sr() * 100, ph2 = sr() * 100;
-    this.shape = classic ? 'open' : pickShape < 0.34 ? 'open' : pickShape < 0.67 ? 'ridge' : 'gorge';       // a narrow exposed spine, a walled-in gorge, or the open slope
-    this.rise = CFG.mountain.rise * (classic ? 1 : 0.92 + 0.2 * jr);
-    this.bandJit = classic ? [0, 0, 0, 0, 0] : [0, 1, 2, 3, 4].map(() => (sr() < 0.3 ? -1 : sr() > 0.72 ? 1 : 0));
-    const SA = this.shape === 'open' ? 0 : 14 + 10 * jr;
-    this.spine = (z) => SA * (0.65 * Math.sin(z / 95 + ph1) + 0.35 * Math.sin(z / 41 + ph2));            // where the way up runs sideways at each height
-    const campT = [0.02, 0.125, 0.325, 0.525, 0.705, 0.855, 0.985];
-    const ids = ['base', 'shore', 'canopy', 'frost', 'ember', 'kiln', 'summit'];
-    campT.forEach((t, k) => {
-      const x = k === 0 ? 0 : Math.round((rnd() - 0.5) * 50 * (this.shape === 'open' ? 1 : 0.3) + (this.shape === 'open' ? 0 : this.spine(zOfT(t))));
-      this.camps.push({ id: ids[k], x, z: Math.round(zOfT(t)), t, wallZ: k > 0 && k < 6 ? Math.round(zOfT(BIOMES[k - 1].t1 - 0.012)) : null, lit: k === 0 });
+    const rnd = mulberry32(this.seed ^ 0x5eed), sr = mulberry32(this.seed ^ 0x5ba9e), n = this.noise;
+    const ph1 = sr() * 100, ph2 = sr() * 100;
+    // the way up wanders from side to side along the route (more on the long plateaus, none at the volcano gate)
+    this.spine = (z) => { const su = suOfZ(z); return 70 * (0.65 * Math.sin(z / 420 + ph1) + 0.35 * Math.sin(z / 170 + ph2)) * (1 - smoothstep(VOLC.entry - 320, VOLC.entry, su)) * smoothstep(40, 300, su); };
+    this.lane = (z) => this.spine(z);
+    const ids = ['base', 'shore', 'canopy', 'frost', 'ember', 'summit'];
+    CAMP_SU.forEach((su, k) => {
+      const z = Math.round(zOfSu(su)), x = k === 0 ? 0 : k === 5 ? 0 : Math.round(this.spine(z) + (rnd() - 0.5) * 24);
+      this.camps.push({ id: ids[k], x, z, t: tOfZ(z), wallZ: k > 0 && k < 5 ? Math.round(zOfSu(su + 16)) : null, lit: k === 0 });
     });
-    // lava lakes (the Caldera and the Kiln): bowls cut into the slope, flattened in generate(), each with a ledge of rock round it
-    this.pools = []; { const pr = mulberry32(this.seed ^ 0x1a7a); let tries = 0;
-      while (this.pools.length < 12 && tries++ < 400) {
-        const t = 0.565 + pr() * (0.865 - 0.565), z = Math.round(zOfT(t)), r = 3 + pr() * pr() * 8, x = this.shape === 'open' ? (pr() - 0.5) * 150 : this.spine(z) + (pr() - 0.5) * 70;
-        if (Math.abs(x) > 85 || this.camps.some((c) => Math.hypot(c.x - x, c.z - z) < r + 26 || (c.wallZ !== null && Math.abs(c.wallZ - z) < r + 8)) || this.pools.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + r + 14)) continue;
-        this.pools.push({ x, z, r });
-      } }
-    const plan = CFG.mountain.bands.map((n, i) => [i, Math.max(1, n + (i === 0 ? 0 : this.bandJit[i]))]);
-    for (const [bi, count] of plan) {
-      const b = BIOMES[bi];
-      const lo = b.t0 + (bi === 0 ? 0.045 : 0.045), hi = b.t1 - 0.085;
-      for (let c = 0; c < count; c++) {
-        const t = lo + (hi - lo) * ((c + 0.5 + (rnd() - 0.5) * 0.45) / count);
-        const style = rnd();
-        const mesa = b.id === 'mesa', total = (bi === 0 ? 7 : 9 + rnd() * 5) * (bi >= 3 && bi <= 4 ? 1.05 : 1) * (mesa ? 1.12 : 1) * (bi === 0 ? 1 : CFG.mountain.cliffMul);
-        let steps;
-        if (style < (mesa ? 0.42 : 0.22) && bi > 0) steps = [{ dz: 0, h: total * 0.95 }];                      // one sheer wall
-        else if (style < 0.65) steps = [{ dz: 0, h: total * 0.5 }, { dz: -(3.5 + rnd() * 2), h: total * 0.5 }]; // two steps and a ledge
-        else steps = [{ dz: 0, h: total * 0.36 }, { dz: -(3 + rnd() * 2), h: total * 0.34 }, { dz: -(7 + rnd() * 2.5), h: total * 0.3 }];
-        const z0 = zOfT(t), lane = this.shape === 'open' ? (rnd() - 0.5) * 120 : this.spine(zOfT(t)) + (rnd() - 0.5) * 30;       // every cluster of walls has one lane where they are all low: a guaranteed way up
-        for (const s of steps) {
-          const k = this.cliffs.length;
-          const ZC = new Float32Array(W1), HG = new Float32Array(W1);
-          const ph = rnd() * 100;
-          for (let i = 0; i < W1; i++) {
-            const x = X0 + i;
-            ZC[i] = z0 + s.dz + (n.fbm(x / 38 + ph, k * 3.1, 3) - 0.5) * 30;
-            // Some stretches of every wall are lower: those are the easier routes.
-            const g = Math.min(clamp((n.fbm(x / 46 + ph * 0.3, k * 7.7, 2) - 0.3) * 3.2, 0.3, 1), 0.3 + 0.7 * smoothstep(0, 26, Math.abs(x - lane)));
-            HG[i] = s.h * g * (0.9 + 0.2 * n.n2(x / 6, k));
-          }
-          this.cliffs.push({ ZC, HG, w: 0.85 });
-        }
-      }
+    // lava lakes on the Caldera plateau, and the lake at the bottom of the Kiln; the route runs on the "causeway" (the lane) between them
+    const pr = mulberry32(this.seed ^ 0x1a7a); let tries = 0;
+    while (this.pools.length < 26 && tries++ < 1200) {
+      const su = 2030 + pr() * 360, z = zOfSu(su), r = 14 + pr() * pr() * 38, W = halfWidth(su) * SC - r - 24, x = (pr() * 2 - 1) * W;
+      if (Math.abs(x - this.lane(z)) < r + 16 || this.camps.some((c) => Math.hypot(c.x - x, c.z - z) < r + 30) || this.pools.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + r + 10)) continue;
+      this.pools.push({ x, z, r });
+    }
+    this.pools.push({ x: 0, z: zOfSu(VOLC.s), r: 46, kiln: true });
+    // the tall rock towers of the Caldera (and a few on the other plateaus): columns that the terracing turns into stacked ledges
+    for (let i = 0, k = 0; i < 400 && this.towers.length < 90; i++) {
+      const su = 2040 + pr() * 360, z = zOfSu(su), W = halfWidth(su) * SC - 20, x = (pr() * 2 - 1) * W, r = 7 + pr() * 9;
+      if (this.pools.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + r + 3) || this.camps.some((c) => Math.hypot(c.x - x, c.z - z) < r + 26)) continue;
+      this.towers.push({ x, z, r, h: 16 + pr() * 34 });
     }
   }
 
   async generate(onProgress) {
-    const n = this.noise, H = this.H;
+    const n = this.noise, H = this.H, ph = (this.seed % 997) * 0.137;
+    const lanes = new Float32Array(NZ + 1); for (let j = 0; j <= NZ; j++) lanes[j] = this.lane(Z0 + j * CELL);
     for (let j = 0; j <= NZ; j++) {
-      const z = Z0 + j, t = tOfZ(z), bi = biomeIndex(t), b = BIOMES[bi];
-      const nb = BIOMES[Math.min(bi + 1, BIOMES.length - 1)], kb = bi < BIOMES.length - 1 ? smoothstep(b.t1 - 0.02, b.t1, t) : 0;
-      const amp = lerp(b.amp, nb.amp, kb), ramp = lerp(b.rockAmp, nb.rockAmp, kb);
-      const fade = smoothstep(0.0, 0.05, t);
-      const base = -3 + this.rise * t;
-      for (let i = 0; i < W1; i++) {
-        const x = X0 + i;
-        let h = base;
-        h += fade * ((n.fbm(x / 70, z / 70, 4) - 0.5) * 2 * amp + (n.fbm(x / 17, z / 17, 3) - 0.5) * 2 * 2.6);
+      const z = Z0 + j * CELL, su = suOfZ(z), t = tOfZ(z), bi = biomeIndex(clamp(t, 0, 0.999)), b = BIOMES[bi];
+      const nb = BIOMES[Math.min(bi + 1, BIOMES.length - 1)], kb = bi < BIOMES.length - 1 ? smoothstep(b.t1 - 0.012, b.t1, t) : 0;
+      const amp = lerp(b.amp, nb.amp, kb), ramp = lerp(b.rockAmp, nb.rockAmp, kb), fade = smoothstep(0.0, 0.03, t);
+      const pu = profile(su), P = pu * SC, tfRow = smoothstep(0.1, 0.4, slope(su)), W = halfWidth(su) * SC, lane = lanes[j];
+      const towers = this.towers.filter((q) => Math.abs(q.z - z) < q.r * 1.9 + 6);
+      const vcs = suOfZ(z) - VOLC.s, inVol = Math.abs(vcs) < VOLC.rOut + 12;
+      for (let i = 0; i <= NX; i++) {
+        const x = X0 + i * CELL, ax = Math.abs(x);
+        let h = P, tf = tfRow;
+        // the hills on top of the plateaus, and the grain of the ground
+        h += fade * ((n.fbm(x / 70, z / 70, 4) - 0.5) * 2 * amp + (n.fbm(x / 17, z / 17, 3) - 0.5) * 2 * 2.6 + (n.fbm(x / 170 + ph, z / 170, 3) - 0.5) * 2 * 9 * (1 - tf));
         const rk = smoothstep(0.58, 0.78, n.fbm(x / 26 + 40, z / 26 - 12, 3));
         h += fade * rk * ramp * (0.35 + n.ridged(x / 14, z / 14, 3));
-        for (let c = 0; c < this.cliffs.length; c++) {
-          const cl = this.cliffs[c], zc = cl.ZC[i];
-          if (z < zc - cl.w) h += cl.HG[i];
-          else if (z < zc + cl.w) h += cl.HG[i] * (1 - smoothstep(zc - cl.w, zc + cl.w, z));
+        let lava = false;
+        if (inVol) {      // the volcano: the outer slope, the crater wall inside, the floor, and a gorge cut through the rim for the way in
+          const dx = x / SC, r = Math.hypot(dx, vcs);
+          if (r < VOLC.rOut) {
+            const base = pu, hv = volcanoHeight(r, base) * SC; h = hv + (h - P) * 0.5; tf = 1;
+            if (vcs < 0 && r > VOLC.rIn - 4) {        // the gorge through the outer wall: a floor that runs down to the crater, with the wall left standing on either side
+              const ramp2 = lerp(base, VOLC.floor, smoothstep(VOLC.rOut, VOLC.rIn + 2, r)) * SC, ch = 1 - smoothstep(7, 16, ax);
+              h = lerp(h, ramp2, ch); if (ch > 0.5) tf = 0;
+            }
+            if (r < VOLC.rIn) tf = 0;
+          }
         }
-        if (this.shape !== 'open') { const d = Math.abs(x - this.spine(z)), f = fade * smoothstep(0.03, 0.1, t); h += f * (this.shape === 'ridge' ? -20 * smoothstep(22, 62, d) : 24 * smoothstep(24, 58, d)); }      // the spine sinks away at its sides, or the gorge rises around it
-        const ax = Math.abs(x);
-        h += 150 * smoothstep(80, 114, ax) * (0.75 + 0.5 * n.n2(x / 9, z / 9));
-        const e = tOfZ(z) - 0.975; // the summit rolls over so there is a clear top
-        if (e > 0) h -= 70 * smoothstep(0, 0.03, e);
+        // terraces: the steep parts of the route become ledges with short walls between them, and the lane is cut into smaller steps
+        if (tf > 0.02) {
+          const lm = 1 - smoothstep(10, 26, Math.abs(x - lane)), warp = (n.fbm(x / 55 + ph, z / 55 + 31, 2) - 0.5) * 22 + (n.fbm(x / 14, z / 14 + 5, 2) - 0.5) * 3;
+          const q = (st) => { const v = (h + warp) / st, f = Math.floor(v), fr = v - f; return (f + smoothstep(0.72, 1.0, fr)) * st; };
+          h = lerp(h, lerp(q(16), q(8), lm), tf);
+        }
+        for (let k = 0; k < towers.length; k++) { const q = towers[k], d = Math.hypot(x - q.x, z - q.z); if (d < q.r * 1.9) h += q.h * (1 - smoothstep(q.r * 0.7, q.r * 1.9, d)); }
+        h -= 260 * smoothstep(W - 36, W + 30, ax);             // beyond the edge of the plateau the ground falls away (and at the Shore, into the sea)
         H[j * W1 + i] = h;
       }
-      if (j % 40 === 0) { onProgress?.(j / NZ * 0.6); await new Promise((r) => setTimeout(r, 0)); }
+      if (j % 60 === 0) { onProgress?.(j / NZ * 0.6); await new Promise((r) => setTimeout(r, 0)); }
     }
-    // The lava bowls: level the ground under each pool (the slope above is cut back into a wall, the slope below is built up into a lip)
+    // The lava lakes: level the ground under each (the slope above is cut back into a wall, the slope below is built up into a lip)
     for (const q of this.pools) {
-      const ci = Math.round(q.x - X0), cj = Math.round(q.z - Z0); let sum = 0, cnt = 0;
-      for (let a = 0; a < 16; a++) { const i = Math.round(ci + Math.cos(a * 0.3927) * (q.r + 1)), j = Math.round(cj + Math.sin(a * 0.3927) * (q.r + 1)); if (i >= 0 && i <= NX && j >= 0 && j <= NZ) { sum += H[j * W1 + i]; cnt++; } }
-      q.y = sum / Math.max(1, cnt) - 0.4; const R1 = q.r + 5;
+      const ci = Math.round((q.x - X0) / CELL), cj = Math.round((q.z - Z0) / CELL), rc = q.r / CELL; let sum = 0, cnt = 0;
+      for (let a = 0; a < 16; a++) { const i = Math.round(ci + Math.cos(a * 0.3927) * (rc + 1)), j = Math.round(cj + Math.sin(a * 0.3927) * (rc + 1)); if (i >= 0 && i <= NX && j >= 0 && j <= NZ) { sum += H[j * W1 + i]; cnt++; } }
+      q.y = q.kiln ? VOLC.floor * SC - 1.5 : sum / Math.max(1, cnt) - 0.8; const R1 = rc + 6;
       for (let j = Math.max(0, cj - Math.ceil(R1)); j <= Math.min(NZ, cj + Math.ceil(R1)); j++) for (let i = Math.max(0, ci - Math.ceil(R1)); i <= Math.min(NX, ci + Math.ceil(R1)); i++) {
-        const d = Math.hypot(i - ci, j - cj); if (d >= R1) continue; const w = 1 - smoothstep(q.r + 0.6, R1, d); H[j * W1 + i] = lerp(H[j * W1 + i], d < q.r + 0.6 ? q.y - 0.12 * (1 - d / (q.r + 0.6)) : q.y, w);
+        const d = Math.hypot(i - ci, j - cj); if (d >= R1) continue; const w = 1 - smoothstep(rc + 0.6, R1, d); H[j * W1 + i] = lerp(H[j * W1 + i], d < rc + 0.6 ? q.y - 0.4 * (1 - d / (rc + 0.6)) : q.y, w);
       }
     }
     // Flatten a clearing for every camp so there is room to rest, cook and set up.
     for (const c of this.camps) {
-      const ci = c.x - X0, cj = c.z - Z0, R0 = 8, R1 = 15;
+      const ci = Math.round((c.x - X0) / CELL), cj = Math.round((c.z - Z0) / CELL), R0 = 8 / CELL, R1 = 17 / CELL;
       const hc = H[cj * W1 + ci]; c.y = hc;
-      for (let j = Math.max(0, cj - R1); j <= Math.min(NZ, cj + R1); j++) for (let i = Math.max(0, ci - R1); i <= Math.min(NX, ci + R1); i++) {
+      for (let j = Math.max(0, Math.floor(cj - R1)); j <= Math.min(NZ, Math.ceil(cj + R1)); j++) for (let i = Math.max(0, Math.floor(ci - R1)); i <= Math.min(NX, Math.ceil(ci + R1)); i++) {
         const d = Math.hypot(i - ci, j - cj); if (d >= R1) continue;
         const w = 1 - smoothstep(R0, R1, d); H[j * W1 + i] = lerp(H[j * W1 + i], hc, w);
       }
     }
     onProgress?.(0.65);
   }
+
+  // how far to either side the playable ground goes at a given z
+  limitX(z) { return halfWidth(suOfZ(z)) * SC + 4; }
 
   // ---- queries -------------------------------------------------------------------------------------------------
   heightAt(x, z) {
@@ -194,59 +185,70 @@ export class Terrain {
     return true;
   }
 
-  // ---- meshes --------------------------------------------------------------------------------------------------
-  buildMeshes(scene, material, onProgress) {
-    const cols = NX / CHUNK, rows = NZ / CHUNK;
-    const n = this.noise, H = this.H, c = new THREE.Color();
-    const vOf = (i, j) => H[Math.min(NZ, Math.max(0, j)) * W1 + Math.min(NX, Math.max(0, i))];
-    const camps = this.camps;
-    const strideI = CHUNK + 1, base = strideI * strideI, SKIRT = 4;
+  // ---- meshes (built in pieces as you get near them: the island is far too big to draw whole) ------------------------
+  setupMeshes(scene, material) {
+    this.scene = scene; this.material = material;
+    const strideI = CHUNK + 1, base = strideI * strideI;
     // Four levels of detail (full, half, quarter and eighth resolution) share one vertex buffer; each has its own index list, plus a skirt around the rim that hides
     // the cracks between neighbours drawn at different detail.
-    const lodIdx = [1, 2, 4, 8].map((s) => {
+    this.lodIdx = [1, 2, 4, 8].map((s) => {
       const a = [];
       for (let j = 0; j < CHUNK; j += s) for (let i = 0; i < CHUNK; i += s) { const v0 = j * strideI + i, v1 = v0 + s, v2 = v0 + s * strideI, v3 = v2 + s; a.push(v0, v2, v1, v1, v2, v3); }
       const edge = (get) => { for (let k = 0; k < CHUNK; k += s) { const [p, q] = [get(k), get(k + s)]; a.push(p, base + p, q, q, base + p, base + q); } };
       edge((k) => k); edge((k) => CHUNK * strideI + k); edge((k) => k * strideI); edge((k) => k * strideI + CHUNK);
       return new THREE.BufferAttribute(new Uint16Array(a), 1);
     });
-    this.lodIdx = lodIdx; this.skirtBase = base;
-    for (let cz = 0; cz < rows; cz++) for (let cx = 0; cx < cols; cx++) {
-      const pos = new Float32Array(base * 2 * 3), nor = new Float32Array(base * 2 * 3), col = new Float32Array(base * 2 * 3);
-      for (let j = 0; j <= CHUNK; j++) for (let i = 0; i <= CHUNK; i++) {
-        const gi = cx * CHUNK + i, gj = cz * CHUNK + j, o = (j * strideI + i) * 3;
-        const x = X0 + gi, z = Z0 + gj, h = vOf(gi, gj);
-        pos[o] = x; pos[o + 1] = h; pos[o + 2] = z;
-        let nx = vOf(gi - 1, gj) - vOf(gi + 1, gj), nz = vOf(gi, gj - 1) - vOf(gi, gj + 1), ny = 2;
-        const nl = 1 / Math.hypot(nx, ny, nz); nx *= nl; ny *= nl; nz *= nl;
-        nor[o] = nx; nor[o + 1] = ny; nor[o + 2] = nz;
-        // baked ambient occlusion: darker in hollows and at the foot of cliffs, a touch lighter on crests
-        const mean = (vOf(gi - 3, gj) + vOf(gi + 3, gj) + vOf(gi, gj - 3) + vOf(gi, gj + 3) + vOf(gi - 2, gj - 2) + vOf(gi + 2, gj + 2) + vOf(gi - 2, gj + 2) + vOf(gi + 2, gj - 2)) / 8;
-        this._color(c, x, z, h, ny, n, camps);
-        const ao = clamp((mean - h) * 0.16, -0.12, 0.42); c.multiplyScalar(1 - ao);
-        col[o] = c.r; col[o + 1] = c.g; col[o + 2] = c.b;
-      }
-      for (let v = 0; v < base; v++) { const o = v * 3, q = (base + v) * 3; pos[q] = pos[o]; pos[q + 1] = pos[o + 1] - SKIRT; pos[q + 2] = pos[o + 2]; nor[q] = nor[o]; nor[q + 1] = nor[o + 1]; nor[q + 2] = nor[o + 2]; col[q] = col[o]; col[q + 1] = col[o + 1]; col[q + 2] = col[o + 2]; }
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      geo.setIndex(lodIdx[0]);
-      geo.computeBoundingSphere(); geo.computeBoundingBox();
-      const mesh = new THREE.Mesh(geo, material);
-      mesh.castShadow = true; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false;
-      mesh.userData.c = new THREE.Vector3(X0 + cx * CHUNK + CHUNK / 2, 0, Z0 + cz * CHUNK + CHUNK / 2); mesh.userData.lod = 0;
-      scene.add(mesh); this.chunks.push(mesh);
-    }
-    onProgress?.(0.8);
+    this.skirtBase = base; this.cols = Math.floor(NX / CHUNK); this.rows = Math.floor(NZ / CHUNK);
   }
+  _buildChunk(cx, cz) {
+    const n = this.noise, H = this.H, c = new THREE.Color(), camps = this.camps, strideI = CHUNK + 1, base = strideI * strideI, SKIRT = 5;
+    const vOf = (i, j) => H[Math.min(NZ, Math.max(0, j)) * W1 + Math.min(NX, Math.max(0, i))];
+    const pos = new Float32Array(base * 2 * 3), nor = new Float32Array(base * 2 * 3), col = new Float32Array(base * 2 * 3);
+    for (let j = 0; j <= CHUNK; j++) for (let i = 0; i <= CHUNK; i++) {
+      const gi = cx * CHUNK + i, gj = cz * CHUNK + j, o = (j * strideI + i) * 3;
+      const x = X0 + gi * CELL, z = Z0 + gj * CELL, h = vOf(gi, gj);
+      pos[o] = x; pos[o + 1] = h; pos[o + 2] = z;
+      let nx = vOf(gi - 1, gj) - vOf(gi + 1, gj), nz = vOf(gi, gj - 1) - vOf(gi, gj + 1), ny = 2 * CELL;
+      const nl = 1 / Math.hypot(nx, ny, nz); nx *= nl; ny *= nl; nz *= nl;
+      nor[o] = nx; nor[o + 1] = ny; nor[o + 2] = nz;
+      // baked ambient occlusion: darker in hollows and at the foot of cliffs, a touch lighter on crests
+      const mean = (vOf(gi - 2, gj) + vOf(gi + 2, gj) + vOf(gi, gj - 2) + vOf(gi, gj + 2) + vOf(gi - 1, gj - 1) + vOf(gi + 1, gj + 1) + vOf(gi - 1, gj + 1) + vOf(gi + 1, gj - 1)) / 8;
+      this._color(c, x, z, h, ny, n, camps);
+      const ao = clamp((mean - h) * 0.12, -0.12, 0.42); c.multiplyScalar(1 - ao);
+      col[o] = c.r; col[o + 1] = c.g; col[o + 2] = c.b;
+    }
+    for (let v = 0; v < base; v++) { const o = v * 3, q = (base + v) * 3; pos[q] = pos[o]; pos[q + 1] = pos[o + 1] - SKIRT; pos[q + 2] = pos[o + 2]; nor[q] = nor[o]; nor[q + 1] = nor[o + 1]; nor[q + 2] = nor[o + 2]; col[q] = col[o]; col[q + 1] = col[o + 1]; col[q + 2] = col[o + 2]; }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setIndex(this.lodIdx[0]); geo.computeBoundingSphere(); geo.computeBoundingBox();
+    const mesh = new THREE.Mesh(geo, this.material);
+    mesh.castShadow = true; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false;
+    mesh.userData.c = new THREE.Vector3(X0 + (cx + 0.5) * CHUNK_M, 0, Z0 + (cz + 0.5) * CHUNK_M); mesh.userData.lod = 0; mesh.userData.cx = cx; mesh.userData.cz = cz;
+    this.scene.add(mesh); this.chunks.set(cx * 8192 + cz, mesh); return mesh;
+  }
+  // Keep the chunks within `radius` metres of the camera built (a few per call, nearest first) and drop the ones that are far behind. Returns the chunks built.
+  stream(cam, radius = 340, budget = 2, keep = 1.6) {
+    const ccx = Math.floor((cam.x - X0) / CHUNK_M), ccz = Math.floor((cam.z - Z0) / CHUNK_M), R = Math.ceil(radius / CHUNK_M); let built = 0;
+    const want = [];
+    for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
+      const cx = ccx + dx, cz = ccz + dz; if (cx < 0 || cz < 0 || cx >= this.cols || cz >= this.rows) continue;
+      const mx = X0 + (cx + 0.5) * CHUNK_M, mz = Z0 + (cz + 0.5) * CHUNK_M, d = Math.hypot(mx - cam.x, mz - cam.z) - CHUNK_M * 0.7; if (d > radius) continue;
+      if (!this.chunks.has(cx * 8192 + cz)) want.push([d, cx, cz]);
+    }
+    want.sort((a, b) => a[0] - b[0]);
+    for (const [, cx, cz] of want) { if (built >= budget) break; this._buildChunk(cx, cz); this.onChunk?.(cx, cz, true); built++; }
+    for (const [k, m] of this.chunks) { const c = m.userData.c; if (Math.hypot(c.x - cam.x, c.z - cam.z) > radius * keep + CHUNK_M) { this.scene.remove(m); m.geometry.dispose(); this.chunks.delete(k); this.onChunk?.(m.userData.cx, m.userData.cz, false); } }
+    return built;
+  }
+  // build everything around a spot right now (used at the start and after a teleport)
+  preload(x, z, radius = 300) { let n = 0; while (this.stream({ x, z }, radius, 64) > 0) n++; }
 
   // Pick each chunk's detail level from its distance to the camera, and hide chunks beyond the fog.
   // A chunk keeps its level until it is 8 m past a boundary, so the ground never flickers between two levels. Only nearby chunks cast shadows.
-  updateLOD(cam, far, d1 = 70, d2 = 150, d3 = 250) {
+  updateLOD(cam, far, d1 = 90, d2 = 190, d3 = 320) {
     const B = [d1, d2, d3];
-    for (const m of this.chunks) {
-      const c = m.userData.c, dx = c.x - cam.x, dz = c.z - cam.z, d = Math.hypot(dx, dz) - CHUNK * 0.7;
+    for (const m of this.chunks.values()) {
+      const c = m.userData.c, dx = c.x - cam.x, dz = c.z - cam.z, d = Math.hypot(dx, dz) - CHUNK_M * 0.7;
       m.visible = d < far; if (!m.visible) continue;
       const cur = m.userData.lod; let lod = d < d1 ? 0 : d < d2 ? 1 : d < d3 ? 2 : 3;
       if (lod > cur && d < B[cur] + 8) lod = cur; else if (lod < cur && d > B[cur - 1] - 8) lod = cur;
@@ -255,11 +257,11 @@ export class Terrain {
     }
   }
   // counts for tests and the debug overlay: visible chunks per level
-  lodStats() { const o = [0, 0, 0, 0]; let hidden = 0; for (const m of this.chunks) { if (m.visible) o[m.userData.lod]++; else hidden++; } return { levels: o, hidden }; }
+  lodStats() { const o = [0, 0, 0, 0]; let hidden = 0; for (const m of this.chunks.values()) { if (m.visible) o[m.userData.lod]++; else hidden++; } return { levels: o, hidden }; }
 
   _color(out, x, z, h, ny, n, camps) {
     const t = tOfZ(z), bi = biomeIndex(t), b = BIOMES[bi], nb = BIOMES[Math.min(BIOMES.length - 1, bi + 1)];
-    const k = bi < 4 ? smoothstep(b.t1 - 0.012, b.t1 + 0.004, t) : 0;
+    const k = bi < BIOMES.length - 1 ? smoothstep(b.t1 - 0.012, b.t1 + 0.004, t) : 0;
     const mixc = (key) => [lerp(b[key][0], nb[key][0], k), lerp(b[key][1], nb[key][1], k), lerp(b[key][2], nb[key][2], k)];
     const g1 = mixc('groundF'), g2 = mixc('ground2F'), r1 = mixc('rockF'), r2 = mixc('rock2F');
     const patch = smoothstep(0.4, 0.62, n.fbm(x / 22 + 9, z / 22 + 3, 3));
@@ -268,7 +270,7 @@ export class Terrain {
     const strata = 0.86 + 0.14 * Math.sin(h * 2.3 + n.n2(x / 5, z / 5) * 4);
     const rv = n.n2(x / 3.2, z / 3.2);
     let rr = lerp(r1[0], r2[0], rv) * strata, rg = lerp(r1[1], r2[1], rv) * strata, rb = lerp(r1[2], r2[2], rv) * strata;
-    const bid = (bi < 4 && k > 0.5) ? bi + 1 : bi;
+    const bid = (bi < BIOMES.length - 1 && k > 0.5) ? bi + 1 : bi;
     if (bid === 2) { // frost: snow sits on anything gentle, rock shows through on steeps
       const snow = smoothstep(0.74, 0.88, ny) * 0.9; rr = lerp(rr, 0.94, snow); rg = lerp(rg, 0.96, snow); rb = lerp(rb, 1.0, snow);
     }

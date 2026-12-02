@@ -54,6 +54,15 @@ Known weak points: the user says it still does not feel like PEAK. First-person 
 Decided with the user: first-person, 1-4 players, a run ends when all alive players reach the summit, keep the map very simple (baseplate and a wall) until the core systems are done, map-building tools come after, biomes last. Roadmap order: setup, climb, items (food, weight, healing, backpack), multiplayer with ropes and revive, core polish, map building, mountain and biomes. Full plan doc: https://claude.ai/artifact/DWGefMgwrJYp4dtVp6D88C
 Later backlog: Meccha Chameleon, Phasmophobia, plus several ideas in the user's notes.
 
+
+## PEAK AI island (rebuilt to the real island's size)
+
+Measured from the real game's level files and the wiki (see the research notes the user was sent): the island is a long staircase of big flat plateaus joined by tall cliffs, ending in a round volcano. In the game 1 file metre (u) = 1.6 m, so the route is about **5 km long, 0.5 to 1.1 km wide and 1.95 km tall**.
+- `peak/src/layout.js` holds the shape: the height profile along the route, island width, volcano (the Kiln is the inside of the crater, the way in is a gorge), camp positions and stage fractions. `terrain.js` turns that into a 2 m height grid (about 1.4 million cells) with terraced cliffs (ledges every 16 m, every 8 m along the "lane" that is always climbable), lava lakes and tall rock towers on the Caldera plateau.
+- The ground and its trees are **built in pieces around the player** (`Terrain.stream/preload`, `Props.buildChunk/dropChunk`, 80 m chunks); anything placed across the whole map at start (luggage, creatures, ropes) must call `props.reserve(x, z, r)` so trees keep off it.
+- Stages: Shore, Tropics or Roots, Alpine or Mesa, Caldera, Kiln, Peak. Camps are at the top of Shore, Tropics, Alpine and Caldera, plus the crash site and the summit. No wall of mountains along the edges: the ground falls away (`Terrain.limitX`).
+- Tests: `node run`-style scripts live in the session scratchpad (not in the repo); the repo's own browser tests are in `tests/`. After changes run the island checks and `npm run build`.
+
 ## Things that go wrong
 
 - Forgetting `npm run build`: the live site stays old.

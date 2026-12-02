@@ -5,7 +5,7 @@ import { toonMat } from './toon.js';
 import { CFG } from './config.js';
 import { BIOMES, biomeIndex } from './biomes.js';
 import { mulberry32, smoothstep, clamp } from './rng.js';
-import { CHUNK, tOfZ } from './terrain.js';
+import { CHUNK_M, tOfZ } from './terrain.js';
 import { addGrain, makeDetailTexture } from './detail.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
@@ -204,32 +204,42 @@ export class Props {
   }
 
   _cell(x, z) { return Math.floor(x / 8) * 4096 + Math.floor(z / 8); }
-  addCollider(c) { const k = this._cell(c.x, c.z); let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(c); }
+  addCollider(c) { const k = this._cell(c.x, c.z); let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(c); if (this._cur && c.group !== 'wreck' && c.group !== 'camp') this._cur.push(c); }
   // Calls fn for every collider within r of (x,z).
   near(x, z, r, fn) {
     const x0 = Math.floor((x - r) / 8), x1 = Math.floor((x + r) / 8), z0 = Math.floor((z - r) / 8), z1 = Math.floor((z + r) / 8);
     for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) { const a = this.grid.get(i * 4096 + j); if (a) for (const c of a) fn(c); }
   }
 
-  build(scene, onProgress) {
-    const tr = this.terrain, { X0, Z0, NX, NZ } = CFG.grid, cols = NX / CHUNK, rows = NZ / CHUNK;
+  setup(scene) { this.scene = scene; this.byChunk = new Map(); this.count = 0; this.reserved = []; this._cur = null; }
+  // keep trees and rocks off a spot (an item, a creature, a rope) that was placed before the ground around it was built
+  reserve(x, z, r) { this.reserved.push({ x, z, r }); }
+  dropChunk(cx, cz) {
+    const k = cx * 8192 + cz, rec = this.byChunk.get(k); if (!rec) return; this.byChunk.delete(k);
+    for (const m of rec.meshes) { this.scene.remove(m); m.geometry.dispose(); } this.meshes = this.meshes.filter((m) => !rec.meshes.includes(m));
+    for (const c of rec.colliders) { const a = this.grid.get(this._cell(c.x, c.z)); if (a) { const i = a.indexOf(c); if (i >= 0) a.splice(i, 1); } if (c.hazard) { const i = this.hazards.indexOf(c); if (i >= 0) this.hazards.splice(i, 1); } }
+    this.count -= rec.count;
+  }
+  buildChunk(cx, cz) {
+    const scene = this.scene, tr = this.terrain, { X0, Z0 } = CFG.grid, key = cx * 8192 + cz; if (this.byChunk.has(key)) return;
+    const rec0 = { meshes: [], colliders: [], count: 0 }; this.byChunk.set(key, rec0); this._cur = rec0.colliders;
     const nrm = new THREE.Vector3(); let count = 0;
-    for (let cz = 0; cz < rows; cz++) {
-      for (let cx = 0; cx < cols; cx++) {
-        const rnd = mulberry32(this.seed * 31 + cz * 977 + cx * 131 + 7), x0 = X0 + cx * CHUNK, z0 = Z0 + cz * CHUNK;
-        const t = tOfZ(z0 + CHUNK / 2), bi = biomeIndex(t), id = BIOMES[bi].id, table = TABLES[id];
+    {
+      {
+        const rnd = mulberry32(this.seed * 31 + cz * 977 + cx * 131 + 7), x0 = X0 + cx * CHUNK_M, z0 = Z0 + cz * CHUNK_M;
+        const t = tOfZ(z0 + CHUNK_M / 2), bi = biomeIndex(Math.min(0.999, Math.max(0, t))), id = BIOMES[bi].id, table = TABLES[id];
         const tot = table.reduce((s, e) => s + e[1], 0), placed = [];
-        const dens = DENSITY[id] * (0.6 + 0.8 * rnd());
+        const dens = DENSITY[id] * (0.6 + 0.8 * rnd()) * (CHUNK_M / 40) * (CHUNK_M / 40);
         const reg = (name, x, y, z, sc, rot = 0) => { // collider record for a prop, registered immediately
           if (T[name].colls) { const cs = Math.cos(rot), sn = Math.sin(rot); for (const k of T[name].colls) { const rc = { type: 'sph', x: x + (k.x * cs + k.z * sn) * sc, y: y + k.y * sc, z: z + (-k.x * sn + k.z * cs) * sc, r: k.r * sc, group: name + x }; if (!buriedAt(this.terrain, rc.x, rc.y, rc.z, rc.r + 2.5)) this.addCollider(rc); } return true; }
           const c = T[name].coll; if (!c) return null;
           const rec = c.type === 'cyl' ? { type: 'cyl', x, z, y0: y - 0.2, y1: y + c.h * sc, r: c.r * sc } : { type: 'sph', x, y: y + c.yo * sc, z, r: c.r * sc };
           if (T[name].hazard) { rec.hazard = T[name].hazard; this.hazards.push(rec); } this.addCollider(rec); return rec;
         };
-        const clear = (x, z, r) => { let ok = true; this.near(x, z, r + 4, (c) => { if (Math.hypot(c.x - x, c.z - z) < c.r + r + 0.25) ok = false; }); return ok; };
+        const clear = (x, z, r) => { let ok = !this.reserved.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + r); this.near(x, z, r + 4, (c) => { if (Math.hypot(c.x - x, c.z - z) < c.r + r + 0.25) ok = false; }); return ok; };
         for (let a = 0; a < dens; a++) {
-          const x = x0 + rnd() * CHUNK, z = z0 + rnd() * CHUNK;
-          if (Math.abs(x) > 112) continue;
+          const x = x0 + rnd() * CHUNK_M, z = z0 + rnd() * CHUNK_M;
+          if (Math.abs(x) > tr.limitX(z) - 6) continue;
           if (tr.pools?.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + 3)) continue;
           let nearCamp = false; for (const c of tr.camps) if (Math.hypot(x - c.x, z - c.z) < 14) nearCamp = true;
           for (const c of tr.camps) if (c.wallZ !== null && Math.abs(z - c.wallZ) < 14 && Math.abs(x - c.x) < 6) nearCamp = true;      // keep the way through each fog wall clear
@@ -240,7 +250,7 @@ export class Props {
           if (!T[name]) { if (!MISSING.has(name)) { MISSING.add(name); console.warn('prop shape missing, skipped:', name); } continue; }       // never plant a shape that was not made
           const isRock = name.startsWith('rock') || name.startsWith('spire') || name.startsWith('stack');
           if (nrm.y < (isRock ? 0.5 : 0.82)) continue;
-          if (Math.abs(x) > 98 && !isRock) continue;
+          if (Math.abs(x) > tr.limitX(z) - 16 && !isRock) continue;
           const sc = 0.8 + rnd() * 0.55, co = T[name].coll, rr = T[name].rad ? T[name].rad * sc : co ? co.r * sc : 0.4 * sc;
           if (!clear(x, z, rr) || tr.camps.some((c) => Math.hypot(x - c.x, z - c.z) < 13 + rr)) continue; // big stacks need more room round a camp          // never grow into another tree or rock
           const q = { name, x, y: y - (isRock ? 0.15 : 0.05), z, rot: rnd() * 6.283, sc, tint: 0.88 + rnd() * 0.22 };
@@ -250,13 +260,13 @@ export class Props {
         // rock outcrops studding the steep faces: they break up the cliff silhouette and give the hands something to hold
         const rid = 'rock_' + id, outs = id === 'shore' ? 3 : 14 + ((rnd() * 8) | 0);
         for (let a = 0; a < outs * 3 && placed.filter((q) => q.out).length < outs; a++) {
-          const x = x0 + rnd() * CHUNK, z = z0 + rnd() * CHUNK; if (Math.abs(x) > 108) continue;
+          const x = x0 + rnd() * CHUNK_M, z = z0 + rnd() * CHUNK_M; if (Math.abs(x) > tr.limitX(z) - 8) continue;
           tr.normalAt(x, z, nrm); if (nrm.y > 0.55) continue;
           const v = [1, 2, 3, 4][(rnd() * 4) | 0], sc = 0.8 + rnd() * 0.9, R = [1, 1.55, 2.1, 1.35, 1.75][v] * sc, y = tr.heightAt(x, z);
           const ox = x + nrm.x * R * 0.4, oz = z + nrm.z * R * 0.4; if (buriedAt(tr, ox, y + nrm.y * R * 0.4 - R * 0.3 + R * 0.4, oz, R * 0.8) || !clear(ox, oz, R * 0.8) || tr.camps.some((c) => Math.hypot(ox - c.x, oz - c.z) < 14 || (c.wallZ !== null && Math.abs(oz - c.wallZ) < 12 && Math.abs(ox - c.x) < 6))) continue;
           const q = { name: T[rid + v] ? rid + v : rid + (1 + (v & 1)), x: ox, y: y + nrm.y * R * 0.4 - R * 0.3, z: oz, rot: rnd() * 6.283, sc, tint: 0.85 + rnd() * 0.25, out: true }; placed.push(q); reg(q.name, q.x, q.y, q.z, q.sc); q.reg = true;
         }
-        if (!placed.length) continue;
+        if (!placed.length) { this._cur = null; return; }
         for (const small of [false, true]) {
           const list = placed.filter((q) => SMALL.has(q.name) === small); if (!list.length) continue;
           const makeGeo = (TT, cnt) => {
@@ -276,14 +286,13 @@ export class Props {
             g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nr, 3)); g.setAttribute('color', new THREE.BufferAttribute(cl, 3)); g.setAttribute('sway', new THREE.BufferAttribute(sw, 1));
             g.computeBoundingSphere(); return g;
           };
-          const mk = (g, far) => { const m = new THREE.Mesh(g, this.material); m.castShadow = !small && !far; m.receiveShadow = true; m.matrixAutoUpdate = false; m.userData.small = small; m.userData.far = far; m.userData.c = new THREE.Vector3(x0 + CHUNK / 2, 0, z0 + CHUNK / 2); scene.add(m); this.meshes.push(m); return m; };
+          const mk = (g, far) => { const m = new THREE.Mesh(g, this.material); m.castShadow = !small && !far; m.receiveShadow = true; m.matrixAutoUpdate = false; m.userData.small = small; m.userData.far = far; m.userData.c = new THREE.Vector3(x0 + CHUNK_M / 2, 0, z0 + CHUNK_M / 2); scene.add(m); this.meshes.push(m); rec0.meshes.push(m); return m; };
           const near = mk(makeGeo(T, true), false);
           if (!small) { const f = mk(makeGeo(TF, false), true); f.visible = false; f.userData.near = near; }
         }
       }
-      if (cz % 4 === 0) onProgress?.(0.8 + 0.2 * cz / rows);
     }
-    this.count = count;
+    this._cur = null; rec0.count = count; this.count += count;
   }
 
   update(time, wind) { this.uniforms.uTime.value = time; this.uniforms.uWind.value = wind; }
@@ -291,7 +300,7 @@ export class Props {
   // Big props switch to the cheap version beyond lodD (with a little hysteresis); clutter is only drawn close up.
   updateLOD(cam, far) {
     for (const m of this.meshes) {
-      const u = m.userData, c = u.c, d = Math.hypot(c.x - cam.x, c.z - cam.z) - CHUNK * 0.7;
+      const u = m.userData, c = u.c, d = Math.hypot(c.x - cam.x, c.z - cam.z) - CHUNK_M * 0.7;
       if (u.far) { m.visible = d < far && !u.near.userData.nearOn; continue; }
       if (u.small) { m.visible = d < Math.min(70 * this.lodS, far); continue; }
       u.nearOn = d < (u.nearOn ? this.lodD + 8 : this.lodD); m.visible = u.nearOn; m.castShadow = d < 75 * this.lodS;

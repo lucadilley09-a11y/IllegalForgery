@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { toonMat } from './toon.js';
 import { CFG } from './config.js';
-import { Terrain, tOfZ } from './terrain.js';
+import { Terrain, tOfZ, zOfT, CHUNK_M } from './terrain.js';
+import { LEN, SC } from './layout.js';
 import { Props, collideProps, nearestProp } from './props.js';
 import { Creatures } from './creatures.js';
 import { makeSea, makeLavaMaterial } from './water.js';
@@ -36,29 +37,29 @@ export class World {
   async init(onProgress) {
     const sc = this.scene, T = this.terrain;
     await T.generate(onProgress);
-    veinRange.value.set(40 - BIOMES[4].t0 * 1000, 40 - BIOMES[4].t1 * 1000, 40 - BIOMES[3].t0 * 1000, 40 - BIOMES[3].t1 * 1000);
+    veinRange.value.set(zOfT(BIOMES[4].t0), zOfT(BIOMES[4].t1), zOfT(BIOMES[3].t0), zOfT(BIOMES[3].t1));
     this.detail = makeDetailTexture(); this.terrainMat = addGrain(toonMat({ vertexColors: true }), this.detail, 1);
-    T.buildMeshes(sc, this.terrainMat, onProgress);
+    T.setupMeshes(sc, this.terrainMat); this.props.setup(sc); T.onChunk = (cx, cz, on) => (on ? this.props.buildChunk(cx, cz) : this.props.dropChunk(cx, cz));       // the ground and its trees are built in pieces around you
     await new Promise((r) => setTimeout(r, 0));
-    this._wreck(); this.props.build(sc, onProgress);       // the wreck goes in first, so trees and rocks keep out of its way
+    this._wreck();       // the wreck goes in first, so trees and rocks keep out of its way
     this._lights(); this._sky(); this._sea(); this._camps(); this._lava(); this._loot(); this._weatherFx();
     this.creatures = new Creatures(this, this.seed); this.creatures.build(); this._naturalRopes();
+    const c0 = this.camps[0]; T.preload(c0.x, c0.z, 300); this._streamAt = { x: c0.x, z: c0.z };
     onProgress?.(1);
   }
 
   // Ropes already hanging on some of the tall walls (like the fixed ropes and vines of the real mountain): at the hardest spot of about half the bands, never beside a camp
   _naturalRopes() {
-    if (/[?&]nohaz=1/.test(location.search)) return; const T = this.terrain, rnd = mulberry32(this.seed ^ 0x40be5); let n = 0;
-    T.cliffs.forEach((cl, k) => {
-      if (rnd() > 0.6) return; let bi = -1, bh = 5.5;
-      for (let i = 20; i < cl.HG.length - 20; i += 2) {
-        const x = -120 + i + 0.5; if (Math.abs(x) > 80 || cl.HG[i] <= bh) continue; const zc = cl.ZC[i];
-        if (this.camps.some((c) => Math.hypot(c.x - x, c.z - zc) < 22 || (c.wallZ !== null && Math.abs(c.wallZ - zc) < 10))) continue;
-        T.normalAt(x, zc - 2.5, _n); if (_n.y < 0.6 || !this.spotFree(x, zc - 0.7, 0.5)) continue; bh = cl.HG[i]; bi = i;
-      }
-      if (bi < 0) return; const x = -120 + bi + 0.5, z = cl.ZC[bi] - 0.7;
-      this.placeRope(x, T.heightAt(x, z) + 0.15, z, Math.min(bh + 1, 13)); n++;
-    });
+    if (/[?&]nohaz=1/.test(location.search)) return; const T = this.terrain, rnd = mulberry32(this.seed ^ 0x40be5); let n = 0, tries = 0;
+    while (n < 26 && tries++ < 900) {
+      const z0 = zOfT(0.04 + rnd() * 0.9), x0 = T.lane(z0) + (rnd() - 0.5) * 140; if (Math.abs(x0) > T.limitX(z0) - 30) continue;
+      if (this.camps.some((c) => Math.hypot(c.x - x0, c.z - z0) < 26 || (c.wallZ !== null && Math.abs(c.wallZ - z0) < 12)) || T.pools.some((q) => Math.hypot(q.x - x0, q.z - z0) < q.r + 8)) continue;
+      // walk up the slope (toward smaller z) until the ground rises 9 m or more and then levels off: that is the top of a wall
+      let h0 = T.heightAt(x0, z0), top = null;
+      for (let d = 2; d < 40; d += 1.5) { const h = T.heightAt(x0, z0 - d), hn = T.heightAt(x0, z0 - d - 2); if (h - h0 >= 9 && Math.abs(hn - h) < 0.7) { top = { z: z0 - d, h }; break; } }
+      if (!top || top.h - h0 > 17) continue; const z = top.z + 0.9; T.normalAt(x0, top.z - 2.5, _n); if (_n.y < 0.75 || !this.spotFree(x0, z, 0.5)) continue;
+      this.placeRope(x0, T.heightAt(x0, z) + 0.15, z, Math.min(top.h - h0 + 1.2, 13)); this.props.reserve(x0, z, 1); n++;
+    }
     this.naturalRopes = n;
   }
   // The crashed plane on the beach, a short walk from the first camp: a fuselage section, the tail and an engine, with colliders so you can walk round it and climb on it.
@@ -135,13 +136,13 @@ export class World {
       g.add(fl); c.flame = fl; c.group = g; c.lit = c.id === 'base' ? true : false; fl.visible = c.lit;
       // checkpoint flag
       if (!MODELS) { const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 3.2, 5), logM); pole.position.set(2.2, 1.6, 1.0); stat.add(pole); }
-      const cloth = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.7), toonMat({ color: [0xd9622b, 0x3aa6a0, 0xe0b53a, 0xc43a4c, 0x7a5ac2, 0xf0f0e8][this.camps.indexOf(c)], side: THREE.DoubleSide })); cloth.position.set(2.75, 2.85, 1.0); g.add(cloth); c.cloth = cloth;
+      const cloth = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.7), toonMat({ color: [0xd9622b, 0x3aa6a0, 0xe0b53a, 0xc43a4c, 0x7a5ac2, 0x2f62a6][this.camps.indexOf(c)], side: THREE.DoubleSide })); cloth.position.set(2.75, 2.85, 1.0); g.add(cloth); c.cloth = cloth;
       // a tent
       if (!MODELS) { const tent = new THREE.Mesh(new THREE.ConeGeometry(1.6, 1.8, 4), toonMat({ color: 0xc9a066, flatShading: true })); tent.position.set(-3.4, 0.9, -1.2); tent.rotation.y = 0.8; stat.add(tent); }
       sc.add(g); g.updateMatrixWorld(true); g.traverse((o) => { o.matrixAutoUpdate = false; });
       if (c.wallZ !== null) {
-        const wall = new THREE.Mesh(new THREE.PlaneGeometry(250, 170), new THREE.MeshBasicMaterial({ map: fogTex, transparent: true, opacity: 0.96, depthWrite: false, fog: false, side: THREE.DoubleSide, color: 0xffffff }));
-        const wy = T.heightAt(0, c.wallZ); wall.position.set(0, wy + 55, c.wallZ); wall.renderOrder = 5; sc.add(wall); c.wall = wall; c.wallOpen = 0;
+        const half = T.limitX(c.wallZ) + 40, wall = new THREE.Mesh(new THREE.PlaneGeometry(half * 2, 420), new THREE.MeshBasicMaterial({ map: fogTex, transparent: true, opacity: 0.96, depthWrite: false, fog: false, side: THREE.DoubleSide, color: 0xffffff }));
+        const wy = Math.max(T.heightAt(c.x, c.wallZ), T.heightAt(c.x - 30, c.wallZ), T.heightAt(c.x + 30, c.wallZ)); wall.position.set(0, wy + 150, c.wallZ); wall.renderOrder = 5; sc.add(wall); c.wall = wall; c.wallOpen = 0;
       }
       if (c.id === 'summit') { // the beacon the flare lights
         const b = new THREE.Group(); b.position.set(0, 0, -4);
@@ -160,7 +161,7 @@ export class World {
     for (let i = 0; i < 90; i++) { const x = rnd() * 512, y = rnd() * 256, r = 40 + rnd() * 80, gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(235,240,245,0.55)'); gr.addColorStop(1, 'rgba(235,240,245,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
     g.fillStyle = 'rgba(232,238,243,0.55)'; g.fillRect(0, 0, 512, 256);
     g.globalCompositeOperation = 'destination-in'; const fade = g.createLinearGradient(0, 0, 0, 256); fade.addColorStop(0, 'rgba(0,0,0,0)'); fade.addColorStop(0.28, 'rgba(0,0,0,1)'); fade.addColorStop(0.78, 'rgba(0,0,0,1)'); fade.addColorStop(1, 'rgba(0,0,0,0.25)'); g.fillStyle = fade; g.fillRect(0, 0, 512, 256); g.globalCompositeOperation = 'source-over';
-    const t = new THREE.CanvasTexture(cv); t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping; t.repeat.set(0.74, 1); t.offset.set(0.1, 0); t.colorSpace = THREE.SRGBColorSpace; return t;
+    const t = new THREE.CanvasTexture(cv); t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping; t.repeat.set(2.4, 1); t.offset.set(0.1, 0); t.colorSpace = THREE.SRGBColorSpace; return t;
   }
   // True when no tree, rock or bush collider is within r of the spot (used so crates, items and lava never spawn inside them).
   spotFree(x, z, r) { let ok = true; this.props.near(x, z, r + 4, (c) => { if (Math.hypot(c.x - x, c.z - z) < c.r + r) ok = false; }); return ok; }
@@ -184,7 +185,7 @@ export class World {
       const x = q.x, z = q.z, r = q.r, y = q.y + 0.0;
       const d = new THREE.Mesh(new THREE.CircleGeometry(r, 28), lavaM); d.rotation.x = -Math.PI / 2; d.position.set(x, y, z);
       const rim = new THREE.Mesh(new THREE.RingGeometry(r, r + 0.6, 28), rimM); rim.rotation.x = -Math.PI / 2; rim.position.set(x, y + 0.02, z);
-      this.scene.add(d, rim); d.add(rim); rim.position.set(0, 0, 0.02); rim.rotation.set(0, 0, 0); this.lava.push({ x, z, y, r, mesh: d });
+      this.scene.add(d, rim); d.add(rim); rim.position.set(0, 0, 0.02); rim.rotation.set(0, 0, 0); this.lava.push({ x, z, y, y0: y, r, mesh: d, kiln: !!q.kiln });
     }
   }
   _loot() {
@@ -201,22 +202,26 @@ export class World {
     };
     const near = (x, z, cs) => cs.some((c) => Math.hypot(c.x - x, c.z - z) < 12);
     for (let bi = 0; bi < BIOMES.length; bi++) {
-      const b = BIOMES[bi]; let n = bi === 0 ? 5 : 8, tries = 0;
-      while (n > 0 && tries++ < 300) {
-        const t = b.t0 + 0.03 + rnd() * (b.t1 - b.t0 - 0.07), z = 40 - t * 1000, x = (rnd() - 0.5) * 170; T.normalAt(x, z, _n);
-        if (_n.y < 0.9 || near(x, z, this.camps) || !this.spotFree(x, z, 1.1)) continue; place(x, z, b.id); n--;
+      const b = BIOMES[bi], len = (b.t1 - b.t0) * LEN; let n = Math.max(4, Math.round(len / 60)), tries = 0;       // about one piece of luggage every 60 m of the route, like the real island's ~120
+      while (n > 0 && tries++ < 3000) {
+        const t = b.t0 + 0.004 + rnd() * (b.t1 - b.t0 - 0.012), z = zOfT(t), x = (rnd() * 2 - 1) * (T.limitX(z) - 24); T.normalAt(x, z, _n);
+        if (_n.y < 0.9 || near(x, z, this.camps) || T.pools.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + 3) || !this.spotFree(x, z, 1.1)) continue; place(x, z, b.id); this.props.reserve(x, z, 1.6); n--;
       }
     }
     // luggage at each camp, so a rest always means supplies
     const free = (x, z, r) => { for (let k = 0; k < 12; k++) { const a = k * 0.9, d = k * 0.35; if (this.spotFree(x + Math.cos(a) * d, z + Math.sin(a) * d, r)) return [x + Math.cos(a) * d, z + Math.sin(a) * d]; } return [x, z]; };
     for (const c of this.camps) place(...free(c.x + 4.2 + (rnd() - 0.5), c.z + 3.4, 1.1), c.id === 'base' ? 'shore' : c.id === 'summit' ? 'crown' : c.id, c.id === 'kiln' ? 'flare' : c.id === 'summit' ? 'flare' : null);
+    // a backpack waits by every campfire, and the summit has its crate of flares
+    for (const c of this.camps.slice(1, 5)) { const [bx, bz] = free(c.x - 3.6, c.z + 3.0, 0.5); this.dropItem(makeItem('backpack'), bx, bz, true); this.props.reserve(bx, bz, 1); }
+    // the crash site: luggage by the plane (a regular one and a big one), and the flare and lantern-grade gear the real island leaves there
+    if (this.wreck) { const w = this.wreck; for (const [dx, dz, f] of [[-6, 7, null], [-8.5, 5, null]]) { const [lx, lz] = free(w.x + dx, w.z + dz, 1.2); place(lx, lz, 'shore', f); this.props.reserve(lx, lz, 1.6); } const [fx, fz] = free(w.x + 3, w.z + 8, 0.5); this.dropItem(makeItem('flare'), fx, fz, true); this.props.reserve(fx, fz, 1); }
     // the first backpack and a little food lie near the start
     const b0 = this.camps[0];
     this.dropItem(makeItem('backpack'), b0.x - 2.6, b0.z + 2.6, true); this.dropItem(makeItem('trailberry'), b0.x - 1.2, b0.z + 3.4, true); this.dropItem(makeItem('bandage'), b0.x - 3.6, b0.z + 3.8, true);
     // loose food lying about
-    for (const b of BIOMES.slice(0, 3)) for (let i = 0; i < 6; i++) {
-      const t = b.t0 + rnd() * (b.t1 - b.t0), z = 40 - t * 1000, x = (rnd() - 0.5) * 160; T.normalAt(x, z, _n); if (_n.y < 0.92 || near(x, z, this.camps) || !this.spotFree(x, z, 0.5)) continue;
-      this.dropItem(makeItem(pick(rnd, b.id === 'shore' ? [['trailberry', 3], ['sunfruit', 2]] : b.id === 'canopy' || b.id === 'roots' ? [['trailberry', 3], ['sourberry', 3], ['glowcap', 2]] : [['marshmallow', 2], ['sunfruit', 1]])), x, z, true);
+    for (const b of BIOMES.slice(0, 3)) for (let i = 0, n = Math.round((b.t1 - b.t0) * LEN / 70), tries = 0; i < n && tries++ < n * 40;) {
+      const t = b.t0 + rnd() * (b.t1 - b.t0), z = zOfT(t), x = (rnd() * 2 - 1) * (T.limitX(z) - 20); T.normalAt(x, z, _n); if (_n.y < 0.92 || near(x, z, this.camps) || T.pools.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + 3) || !this.spotFree(x, z, 0.5)) continue;
+      this.dropItem(makeItem(pick(rnd, b.id === 'shore' ? [['trailberry', 3], ['sunfruit', 2]] : b.id === 'canopy' || b.id === 'roots' ? [['trailberry', 3], ['sourberry', 3], ['glowcap', 2]] : [['marshmallow', 2], ['sunfruit', 1]])), x, z, true); this.props.reserve(x, z, 0.8); i++;
     }
     this._lootRnd = rnd;
   }
@@ -305,7 +310,7 @@ export class World {
   resolveBody(p, c) {
     const P = CFG.player, R = P.R, T = this.terrain;
     c.ground = false; c.wall = false; c.hazard = null; c.gy = 0; c.gnx = 0; c.gny = 1; c.gnz = 0; c.wnx = 0; c.wny = 0; c.wnz = 0;
-    p.x = clamp(p.x, -P.maxX, P.maxX); p.z = clamp(p.z, -950, 38);
+    { const lx = T.limitX(p.z); p.x = clamp(p.x, -lx, lx); p.z = clamp(p.z, CFG.grid.Z0 + 6, 38); }
     const hh = T.heightAt(p.x, p.z); let clamped = false; if (p.y + 0.1 < hh) { p.y = hh; clamped = true; } // very fast falls can tunnel a little: put the body back on the surface
     for (let it = 0; it < 3; it++) {
       for (let s = 0; s < 3; s++) {
@@ -381,6 +386,7 @@ export class World {
     if (id === 'crown') gust = clamp(0.35 + 0.65 * Math.sin(this.time * 0.37) * Math.sin(this.time * 0.11 + 1), 0, 1);
     const w = this.weather, k = Math.min(1, dt * 0.6);
     w.rain += (rain - w.rain) * k; w.snow += (snow - w.snow) * k; w.heat += (heat - w.heat) * k; w.gust += (gust - w.gust) * k; w.wind = e.wind * (0.6 + 0.4 * Math.sin(this.time * 0.5)) + w.gust;
+    { const sa = this._streamAt || (this._streamAt = { x: cam.position.x, z: cam.position.z }); if (Math.hypot(sa.x - cam.position.x, sa.z - cam.position.z) > 140) { this.terrain.preload(cam.position.x, cam.position.z, 300); } sa.x = cam.position.x; sa.z = cam.position.z; this.terrain.stream(cam.position, 340, 1); }       // new ground is built as you walk (all at once after a jump)
     this.props.update(this.time, 0.4 + w.wind * 1.2); this.creatures?.update(dt, game);
     const far = this.scene.fog.far * 1.05 * this.viewScale; const ls = this.lodScale; this.terrain.updateLOD(cam.position, far, 70 * ls, 150 * ls, 250 * ls); this.props.lodD = this.propNear; this.props.lodS = ls; this.props.updateLOD(cam.position, far);
     // light & fog follow the environment
@@ -424,6 +430,7 @@ export class World {
     for (const r of this.ropes) { const near = Math.hypot(p.x - r.x, p.z - r.z) < 160; r.mesh.visible = r.knot.visible = near; if (!near) continue; const moving = r.hold >= 0 || r.pts.some((q) => Math.abs(q.x - q.px) + Math.abs(q.y - q.py) + Math.abs(q.z - q.pz) > 1e-4); if (moving || (r.sleep += dt) < 1) { if (moving) r.sleep = 0; this._ropeStep(r, Math.min(dt, 1 / 30)); this._ropeDraw(r); } }
     // lava shimmer
     if (this.lavaMat) this.lavaMat.uniforms.uTime.value = this.time;
+    for (const l of this.lava) if (!l.kiln) { l.y = l.y0 + 1.6 * Math.sin(this.time * 0.09 + l.x * 0.01) - 0.8; l.mesh.position.y = l.y; }       // the lava of the Caldera rises and falls
     // the warm glow lava throws on the rock around it: one light, moved to the pool nearest the player
     { let bl = null, bd = 60; for (const l of this.lava) { const d = Math.hypot(l.x - p.x, l.z - p.z) - l.r; if (d < bd) { bd = d; bl = l; } }
       if (bl) { this.lavaLight.position.set(bl.x + (p.x - bl.x) * 0.15, bl.y + 1.6 + bl.r * 0.2, bl.z + (p.z - bl.z) * 0.15); this.lavaLight.intensity = (8 + bl.r * 2.2) * (1 - bd / 60) * (0.85 + 0.15 * Math.sin(this.time * 2.3 + bl.x)); } else this.lavaLight.intensity = 0; }

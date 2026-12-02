@@ -2,6 +2,7 @@
 // and scorpions in the Mesa. Everything of one kind is one draw call. Each player's game runs its own copy (placed identically from the seed),
 // so a sting only ever hurts the player who felt it.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { toonMat } from './toon.js';
 import { BIOMES } from './biomes.js';
 import { mulberry32 } from './rng.js';
@@ -21,20 +22,20 @@ const geo = (name, r, hex) => creatureGeometry(name) || fallback(r, hex);
 export class Creatures {
   constructor(world, seed) {
     this.w = world; this.seed = seed; this.mat = toonMat({ vertexColors: true });
-    this.urchins = []; this.bushes = []; this.hives = []; this.bees = []; this.scorpions = []; this.blasts = []; this.time = 0; this.beeCd = 0; this.meshes = [];
+    this.jellies = []; this.urchins = []; this.bushes = []; this.hives = []; this.bees = []; this.scorpions = []; this.blasts = []; this.time = 0; this.beeCd = 0; this.meshes = [];
   }
 
   // A free, fairly level spot inside a stretch of the mountain (t from the foot to the summit), away from camps, trees and rocks.
   _spot(rnd, t0, t1, o = {}) {
     const w = this.w, T = w.terrain;
     for (let k = 0; k < 120; k++) {
-      const t = t0 + rnd() * (t1 - t0), z = zOfT(t), x = (rnd() - 0.5) * 190; if (Math.abs(x) > 98) continue;
+      const t = t0 + rnd() * (t1 - t0), z = zOfT(t), x = (rnd() * 2 - 1) * (T.limitX(z) - 24);
       if (w.camps.some((c) => Math.hypot(c.x - x, c.z - z) < 20 || (c.wallZ !== null && Math.abs(z - c.wallZ) < 10 && Math.abs(x - c.x) < 8))) continue;
       const y = T.heightAt(x, z); if (o.minY !== undefined && (y < o.minY || y > o.maxY)) continue;
       T.normalAt(x, z, _n); if (_n.y < (o.ny || 0.88)) continue;
-      if (!w.spotFree(x, z, o.r || 1)) continue;
+      if (T.pools.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + 4) || !w.spotFree(x, z, o.r || 1)) continue;
       if (this.all?.some((s) => Math.hypot(s.x - x, s.z - z) < (o.gap || 3))) continue;
-      return { x, y, z };
+      w.props.reserve(x, z, (o.r || 1) + 0.5); return { x, y, z };
     }
     return null;
   }
@@ -44,20 +45,27 @@ export class Creatures {
     const w = this.w, rnd = mulberry32(this.seed ^ 0xc4ea7), sc = w.scene; this.all = [];
     const zone = (i) => BIOMES[i];
     const add = (arr, s) => { if (s) { arr.push(s); this.all.push(s); } return s; };
+    // jellyfish: pale, see-through domes lying about the beach and the cliff. A touch poisons you and throws you to the ground for two seconds.
+    for (let i = 0; i < 70; i++) { const s = add(this.jellies, this._spot(rnd, 0.01, 0.2, { minY: 0.4, r: 0.6, gap: 7, ny: 0.8 })); if (s) { s.ph = rnd() * 6.28; s.rot = rnd() * 6.28; } }
     // sea urchins: dark purple balls of spikes in the sand and shallows of the Shore
-    for (let i = 0; i < 26; i++) { const s = add(this.urchins, this._spot(rnd, 0.0, 0.1, { minY: 0.2, maxY: 14, r: 0.5, gap: 2.2, ny: 0.8 })); if (s) { s.rot = rnd() * 6.28; s.s = 0.9 + rnd() * 0.5; } }
+    for (let i = 0; i < 40; i++) { const s = add(this.urchins, this._spot(rnd, 0.004, 0.06, { minY: 0.2, maxY: 8, r: 0.5, gap: 2.2, ny: 0.8 })); if (s) { s.rot = rnd() * 6.28; s.s = 0.9 + rnd() * 0.5; } }
     // the jungle stage (Tropics or Roots): bushes that burst when you come close, and beehives
     const j = zone(1);
-    for (let i = 0; i < 18; i++) { const s = add(this.bushes, this._spot(rnd, j.t0 + 0.01, j.t1 - 0.01, { r: 1.2, gap: 6 })); if (s) { s.rot = rnd() * 6.28; s.state = 0; s.fuse = 0; s.sc = 0.9 + rnd() * 0.4; } }
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 44; i++) { const s = add(this.bushes, this._spot(rnd, j.t0 + 0.01, j.t1 - 0.01, { r: 1.2, gap: 6 })); if (s) { s.rot = rnd() * 6.28; s.state = 0; s.fuse = 0; s.sc = 0.9 + rnd() * 0.4; } }
+    for (let i = 0; i < 12; i++) {
       const s = add(this.hives, this._spot(rnd, j.t0 + 0.02, j.t1 - 0.02, { r: 1.2, gap: 18, ny: 0.92 })); if (!s) continue;
       s.rot = rnd() * 6.28; s.angry = 0; s.bees = [];
       for (let b = 0; b < 6; b++) { const bee = { hive: s, a: rnd() * 6.28, rad: 0.9 + rnd() * 1.1, h: 0.9 + rnd() * 1.1, sp: 1.6 + rnd() * 1.4, x: s.x, y: s.y + 1.2, z: s.z, yaw: 0, cd: 0, ph: rnd() * 6.28 }; s.bees.push(bee); this.bees.push(bee); }
     }
     // scorpions: wander near their burrow and go after anyone who comes close (Mesa only)
-    const m = zone(2); if (m.id === 'mesa') for (let i = 0; i < 14; i++) { const s = add(this.scorpions, this._spot(rnd, m.t0 + 0.01, m.t1 - 0.01, { r: 0.8, gap: 8, ny: 0.8 })); if (s) { s.hx = s.x; s.hz = s.z; s.tx = s.x; s.tz = s.z; s.yaw = rnd() * 6.28; s.chase = false; s.wait = rnd() * 3; s.cd = 0; s.ph = rnd() * 6; } }
+    const m = zone(2); if (m.id === 'mesa') for (let i = 0; i < 30; i++) { const s = add(this.scorpions, this._spot(rnd, m.t0 + 0.01, m.t1 - 0.01, { r: 0.8, gap: 8, ny: 0.8 })); if (s) { s.hx = s.x; s.hz = s.z; s.tx = s.x; s.tz = s.z; s.yaw = rnd() * 6.28; s.chase = false; s.wait = rnd() * 3; s.cd = 0; s.ph = rnd() * 6; } }
 
     const inst = (name, n, g) => { if (!n) return null; const im = new THREE.InstancedMesh(g, this.mat, n); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; im.count = n; sc.add(im); this.meshes.push(im); return im; };
+    { const dome = new THREE.SphereGeometry(0.42, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2); dome.scale(1, 0.7, 1); const parts = [dome]; const cols = [new THREE.Color(0xd5b3ff)];
+      for (let k = 0; k < 7; k++) { const a = k * 0.9, t = new THREE.CylinderGeometry(0.025, 0.012, 0.6, 5); t.translate(Math.cos(a) * 0.22, -0.28, Math.sin(a) * 0.22); parts.push(t); cols.push(new THREE.Color(0xf0e0ff)); }
+      parts.forEach((g, i) => { const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let v = 0; v < n; v++) { a[v * 3] = cols[i].r; a[v * 3 + 1] = cols[i].g; a[v * 3 + 2] = cols[i].b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.deleteAttribute('uv'); });
+      const jm = toonMat({ vertexColors: true, transparent: true, opacity: 0.72, side: THREE.DoubleSide }); this.jellyMesh = this.jellies.length ? new THREE.InstancedMesh(mergeGeometries(parts, false), jm, this.jellies.length) : null;
+      if (this.jellyMesh) { this.jellyMesh.frustumCulled = false; this.jellyMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); sc.add(this.jellyMesh); this.meshes.push(this.jellyMesh); } }
     this.urchinMesh = inst('urchin', this.urchins.length, geo('urchin', 0.3, 0x4a3a7c));
     this.bushMesh = inst('boombush', this.bushes.length, geo('boombush', 0.7, 0x4f8a3a));
     this.hiveMesh = inst('hive', this.hives.length, geo('hive', 0.5, 0xd9a63a));
@@ -65,6 +73,7 @@ export class Creatures {
     this.scorpMesh = inst('scorpion', this.scorpions.length, geo('scorpion', 0.3, 0x8a5a2e));
     const put = (im, i, x, y, z, rot, sx, sy = sx, sz = sx, rx = 0, rz = 0) => { E.set(rx, rot, rz); Q.setFromEuler(E); M.compose(P3.set(x, y, z), Q, S3.set(sx, sy, sz)); im.setMatrixAt(i, M); };
     this._put = put;
+    this.jellies.forEach((j, i) => put(this.jellyMesh, i, j.x, j.y + 0.5, j.z, j.rot, 1.2, 1.2, 1.2)); if (this.jellyMesh) this.jellyMesh.instanceMatrix.needsUpdate = true;
     this.urchins.forEach((u, i) => put(this.urchinMesh, i, u.x, u.y - 0.02, u.z, u.rot, u.s));
     this.hives.forEach((h, i) => put(this.hiveMesh, i, h.x, h.y - 0.05, h.z, h.rot, 1.3));
     this.bushes.forEach((b, i) => put(this.bushMesh, i, b.x, b.y - 0.1, b.z, b.rot, b.sc));
@@ -72,7 +81,7 @@ export class Creatures {
     const bm = new THREE.MeshBasicMaterial({ color: 0xffb04a, transparent: true, opacity: 0, depthWrite: false, fog: false });
     for (let i = 0; i < 3; i++) { const m2 = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), bm.clone()); m2.visible = false; sc.add(m2); this.blasts.push({ mesh: m2, t: 0 }); }
     for (const im of [this.urchinMesh, this.hiveMesh, this.bushMesh].filter(Boolean)) im.instanceMatrix.needsUpdate = true;
-    this.counts = { urchins: this.urchins.length, bushes: this.bushes.length, hives: this.hives.length, bees: this.bees.length, scorpions: this.scorpions.length };
+    this.counts = { jellies: this.jellies.length, urchins: this.urchins.length, bushes: this.bushes.length, hives: this.hives.length, bees: this.bees.length, scorpions: this.scorpions.length };
   }
 
   // One sting or burn. Goes through the player's own event list, so sound and screen flash work like the thorns.
@@ -88,6 +97,12 @@ export class Creatures {
   update(dt, game) {
     if (!this.meshes.length || (game.mode && game.mode !== 'run')) return; this.time += dt; this.beeCd -= dt; game.player.beeHit = Math.max(0, (game.player.beeHit || 0) - dt);
     const pl = game.player, p = pl.pos, cy = p.y + 1.0, put = this._put, t = this.time;
+    for (let i = 0; i < this.jellies.length; i++) {
+      const j = this.jellies[i]; if (Math.abs(j.x - p.x) > 90 || Math.abs(j.z - p.z) > 90) continue;
+      const by = j.y + 0.5 + Math.sin(t * 1.3 + j.ph) * 0.08; put(this.jellyMesh, i, j.x, by, j.z, j.rot + t * 0.1, 1.2, 1.2, 1.2, 0, Math.sin(t * 0.8 + j.ph) * 0.06);
+      if (Math.abs(j.x - p.x) < 0.9 && Math.abs(j.z - p.z) < 0.9 && Math.hypot(j.x - p.x, j.z - p.z) < 0.75 && p.y < j.y + 1.1 && p.y > j.y - 1.5 && this._hurt(pl, 'jelly', 0, 1.7, 'hitCd', 1.8) && pl.mode !== 'tumble') pl._startTumble(2.0);
+    }
+    if (this.jellyMesh) this.jellyMesh.instanceMatrix.needsUpdate = true;
     // urchins: a prick when you step on or brush one
     for (const u of this.urchins) {
       if (Math.abs(u.x - p.x) > 0.9 || Math.abs(u.z - p.z) > 0.9) continue;
