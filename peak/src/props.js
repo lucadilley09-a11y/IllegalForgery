@@ -77,7 +77,7 @@ function build(T) {
     T['dead' + v] = { tpl: t.done(), coll: { type: 'cyl', r: 0.3, h: H } };
   }
   // rocks: faceted lumps; big ones are climbing practice
-  const rockCols = { shore: [0x8f877b, 0x6f685e], canopy: [0x6c7560, 0x4d5646], frost: [0x7d8794, 0x5a6472], ember: [0x4d3830, 0x2c211e], crown: [0x7b7682, 0x58535f] };
+  const rockCols = { shore: [0x8f877b, 0x6f685e], canopy: [0x6c7560, 0x4d5646], frost: [0x7d8794, 0x5a6472], ember: [0x4d3830, 0x2c211e], crown: [0x7b7682, 0x58535f], mesa: [0xb35f3c, 0x7e3f2c], roots: [0x5c5246, 0x3c352e] };
   for (const [id, [a, b]] of Object.entries(rockCols)) for (let v = 0; v < 3; v++) {
     const t = new Tpl(); const R = 1 + v * 0.55;
     t.add(lump(ico(R, 1), 0.5, v * 31 + id.length), col(v % 2 ? a : b), { sy: 0.78, y: R * 0.35, jitter: 0.22, seed: v + 5, shade: 0.22 });
@@ -92,7 +92,7 @@ function build(T) {
     T['spire_' + id + v] = { tpl: t.done(), coll: { type: 'cyl', r: 1.0 + v * 0.25, h: H } };
   }
   // boulder stacks: big rounded stones piled into climbable towers, moss or snow on top (the shapes in the reference shots)
-  const STACK = { shore: [0x74705f, 0x58554a, 0xd0a468, 0.62], canopy: [0x7a6e5e, 0x544a3f, 0x56a850, 0.55], frost: [0x6a7a8c, 0x52627a, 0xeef4fa, 0.9], ember: [0x5a3d34, 0x33251f, 0x3a2a26, 0], crown: [0x857f94, 0x635d75, 0xdcd6e6, 0.35] };
+  const STACK = { shore: [0x74705f, 0x58554a, 0xd0a468, 0.62], canopy: [0x7a6e5e, 0x544a3f, 0x56a850, 0.55], frost: [0x6a7a8c, 0x52627a, 0xeef4fa, 0.9], ember: [0x5a3d34, 0x33251f, 0x3a2a26, 0], crown: [0x857f94, 0x635d75, 0xdcd6e6, 0.35], mesa: [0xb86a44, 0x84452e, 0xd09060, 0.3], roots: [0x5a5046, 0x3c352e, 0x4e8a46, 0.7] };
   for (const [id, [a, b, mc, ma]] of Object.entries(STACK)) for (let v = 0; v < 3; v++) {
     const t = new Tpl(), rnd = mulberry32(v * 97 + id.length * 13), parts = [], C1 = col(a), C2 = col(b), M = col(mc);
     const put = (r, x, y, z, sy) => { parts.push({ r, x, y, z }); t.add(lump(ico(r, 1), 0.32, (rnd() * 1e5) | 0), rnd() < 0.5 ? C1 : C2, { x, y, z, sy, ry: rnd() * 6, jitter: 0.2, seed: parts.length + v, shade: 0.3, moss: ma, mossColor: M }); };
@@ -120,7 +120,7 @@ build(T); DQ = 0.5; build(TF); DQ = 1;     // full-detail templates, then the ch
 
 // The Blender-made trees, rocks and plants (assets/props.glb) replace the built-in shapes one by one: every shape in the file (name, and name_lo for the cheap
 // far version) swaps in its mesh, with the colours and the wind-sway weights painted into it. Colliders stay as they are. If the file fails to load, nothing changes.
-const BIOMES_ROCK = { shore: 1, canopy: 1, frost: 1, ember: 1, crown: 1 };
+const BIOMES_ROCK = { shore: 1, canopy: 1, frost: 1, ember: 1, crown: 1, mesa: 1, roots: 1 };
 function tplFrom(geo) {
   const g = geo.index ? geo.toNonIndexed() : geo, p = g.attributes.position, n = p.count, c = g.attributes.color, sw = g.attributes._sway || g.attributes._SWAY, nm = g.attributes.normal;
   const col = new Float32Array(n * 3), sway = new Float32Array(n), nrm = new Float32Array(n * 3);
@@ -133,6 +133,7 @@ export async function loadPropModels() {
     const gl = await new GLTFLoader().loadAsync(new URL('./assets/props.glb', import.meta.url).href); let n = 0;
     for (const name of Object.keys(T)) for (const [tab, nm] of [[T, name], [TF, name]]) { const o = gl.scene.getObjectByName(tab === TF ? name + '_lo' : name); const mesh = o && (o.isMesh ? o : o.children.find((k) => k.isMesh)); if (mesh && tab[nm]) { tab[nm].tpl = tplFrom(mesh.geometry); n++; } }
     if (!n) console.warn('props.glb had no matching shapes');
+    for (const [name, def] of Object.entries(NEWCOLL)) { const o = gl.scene.getObjectByName(name), lo = gl.scene.getObjectByName(name + '_lo'), mesh = (x) => x && (x.isMesh ? x : x.children.find((k) => k.isMesh)); if (!mesh(o)) continue; T[name] = { tpl: tplFrom(mesh(o).geometry), ...def }; TF[name] = { tpl: tplFrom((mesh(lo) || mesh(o)).geometry), ...def }; }
     // extra variants of the same kind (so no two trees or rocks in a row look alike): they share the collider of a similar-sized original and join the same spawn tables
     const EXTRA = { palm3: 'palm0', palm4: 'palm1', jungle3: 'jungle0', jungle4: 'jungle1', pine3: 'pine0', pine4: 'pine1', dead2: 'dead0' };
     for (const b of Object.keys(BIOMES_ROCK)) { EXTRA['rock_' + b + '3'] = 'rock_' + b + '1'; EXTRA['rock_' + b + '4'] = 'rock_' + b + '1'; }
@@ -140,6 +141,7 @@ export async function loadPropModels() {
       T[ex] = { ...T[base], tpl: tplFrom(mesh(o).geometry) }; TF[ex] = { ...(TF[base] || T[base]), tpl: tplFrom((mesh(lo) || mesh(o)).geometry) };
       for (const tab of Object.values(TABLES)) { const e = tab.find((r) => r[0] === base); if (e) { const w = e[1] * 0.4; e[1] -= w; tab.push([ex, w]); } } }       // the new variants take a share of the original's weight, so the mix of trees, rocks and plants stays the same
   } catch (e) { console.warn('prop models failed to load, using the built-in shapes', e); }
+  finally { for (const tab of Object.values(TABLES)) for (let i = tab.length - 1; i >= 0; i--) if (!T[tab[i][0]]) tab.splice(i, 1); }       // a shape that could not be loaded is simply not planted
 }
 
 const TABLES = {
@@ -148,9 +150,20 @@ const TABLES = {
   frost: [['pine0', 6], ['pine1', 5], ['pine2', 3], ['stack_frost0', 2], ['stack_frost1', 2], ['rock_frost0', 3], ['rock_frost1', 2], ['ice', 3]],
   ember: [['dead0', 4], ['dead1', 3], ['stack_ember0', 3], ['stack_ember1', 2], ['stack_ember2', 2], ['rock_ember0', 4], ['rock_ember1', 3], ['spire_ember0', 2]],
   crown: [['stack_crown0', 3], ['stack_crown1', 2], ['stack_crown2', 2], ['rock_crown0', 3], ['rock_crown1', 2], ['spire_crown0', 2], ['tuftDry', 3]],
+  // the biomes a day can pick instead of the Tropics and the Alpine (their shapes are made in Blender; the colliders are set here)
+  mesa: [['cactus0', 5], ['cactus1', 4], ['cactus2', 3], ['cactusRound', 4], ['butte0', 2], ['butte1', 1], ['rock_mesa0', 3], ['rock_mesa1', 3], ['stack_mesa0', 2], ['stack_mesa1', 2], ['dryBush', 9], ['tuftDry', 10], ['spire_mesa0', 2], ['spire_mesa1', 1]],
+  roots: [['twisted0', 5], ['twisted1', 4], ['twisted2', 3], ['rootArch0', 2], ['rootArch1', 2], ['mushroom0', 5], ['mushroom1', 4], ['rootMound', 4], ['rock_roots0', 3], ['rock_roots1', 3], ['stack_roots0', 2], ['fern', 8], ['bush', 3], ['tuftGreen', 6], ['thorn', 3]],
 };
-const SMALL = new Set(['grass', 'fern', 'bush', 'thorn', 'driftwood', 'ice', 'tuftDry', 'tuftGreen', 'bigleaf']);
-const DENSITY = { shore: 56, canopy: 80, frost: 44, ember: 32, crown: 22 };
+const NEWCOLL = {
+  cactus0: { coll: { type: 'cyl', r: 0.5, h: 3.6 } }, cactus1: { coll: { type: 'cyl', r: 0.5, h: 4.6 } }, cactus2: { coll: { type: 'cyl', r: 0.5, h: 5.4 } }, cactusRound: { coll: { type: 'sph', r: 0.62, yo: 0.5 } },
+  butte0: { coll: { type: 'cyl', r: 3.3, h: 9 } }, butte1: { coll: { type: 'cyl', r: 4.1, h: 13.5 } }, spire_mesa0: { coll: { type: 'cyl', r: 1.1, h: 7 } }, spire_mesa1: { coll: { type: 'cyl', r: 1.35, h: 12 } },
+  twisted0: { coll: { type: 'cyl', r: 0.55, h: 6 } }, twisted1: { coll: { type: 'cyl', r: 0.55, h: 7.4 } }, twisted2: { coll: { type: 'cyl', r: 0.55, h: 8.8 } },
+  rootArch0: { colls: [{ r: 0.8, x: -2.6, y: 0.9, z: 0 }, { r: 0.8, x: 2.6, y: 0.9, z: 0 }, { r: 0.7, x: -2.1, y: 2.0, z: 0 }, { r: 0.7, x: 2.1, y: 2.0, z: 0 }], rad: 3.2 },
+  rootArch1: { colls: [{ r: 0.85, x: -3.2, y: 1.0, z: 0 }, { r: 0.85, x: 3.2, y: 1.0, z: 0 }, { r: 0.75, x: -2.6, y: 2.3, z: 0 }, { r: 0.75, x: 2.6, y: 2.3, z: 0 }], rad: 3.8 },
+  rootMound: { coll: { type: 'sph', r: 1.1, yo: 0.5 } }, mushroom0: { coll: { type: 'cyl', r: 0.55, h: 2.6 } }, mushroom1: { coll: { type: 'cyl', r: 0.6, h: 3.9 } },
+};
+const SMALL = new Set(['dryBush', 'grass', 'fern', 'bush', 'thorn', 'driftwood', 'ice', 'tuftDry', 'tuftGreen', 'bigleaf']);
+const DENSITY = { shore: 56, canopy: 80, frost: 44, ember: 32, crown: 22, mesa: 42, roots: 84 };
 const MATERIAL_TINT = { frost: 1 };
 
 let _detail = null;

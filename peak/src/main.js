@@ -343,6 +343,7 @@ class Game {
     const near = W.nearestCamp(P.pos, 60), nf = near && near.camp.lit && near.d < 10, id = W.env.biome.id;
     let coldRate = 0, hotRate = 0;
     if (id === 'frost') coldRate = CFG.cold.base + W.weather.snow * CFG.cold.blizzard * (W.weather.snow > 0.5 ? 1 : 0.1); else if (id === 'crown') coldRate = CFG.cold.base * 2 + W.weather.gust * 0.9;
+    if (id === 'mesa') hotRate = W.weather.heat * CFG.hot.base * 0.8;
     if (id === 'ember') { hotRate = W.weather.heat * CFG.hot.base; for (const l of W.lava) { const d = Math.hypot(l.x - P.pos.x, l.z - P.pos.z) - l.r; if (d < 7) hotRate += CFG.hot.lava * (1 - Math.max(0, d) / 7); } }
     const regenMul = F.rest ? 0.6 : 1; // hanging from a piton is a rest, but a slower one than sitting on the ground
     sv.update(dt, { exerting: F.exert || P.mode === 'air' || P.mode === 'tumble' || P.mode === 'mantle', regenMul, nearFire: nf, coldRate: nf ? 0 : coldRate, hotRate, weight: this.inv.weight() });

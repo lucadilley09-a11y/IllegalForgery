@@ -2,7 +2,7 @@
 // Cliffs are built as terraces (a wall, a ledge to rest on, another wall) so every climb has places to stop.
 import * as THREE from 'three';
 import { CFG } from './config.js';
-import { BIOMES, biomeIndex } from './biomes.js';
+import { BIOMES, biomeIndex, applyDay } from './biomes.js';
 import { makeNoise, mulberry32, smoothstep, lerp, clamp } from './rng.js';
 
 const { X0, NX, Z0, NZ, CELL } = CFG.grid;
@@ -36,7 +36,7 @@ function cpt(px, py, pz, ax, ay, az, bx, by, bz, cx, cy, cz) {
 
 export class Terrain {
   constructor(seed) {
-    this.seed = seed;
+    this.seed = seed; this.day = applyDay(seed);       // today's pick of biomes for the stages that have more than one
     this.noise = makeNoise(seed);
     this.H = new Float32Array(W1 * (NZ + 1));
     this.camps = []; // { id, x, z, y, t, wallZ }
@@ -54,16 +54,16 @@ export class Terrain {
       const x = k === 0 ? 0 : Math.round((rnd() - 0.5) * 50);
       this.camps.push({ id: ids[k], x, z: Math.round(zOfT(t)), t, wallZ: k > 0 && k < 5 ? Math.round(zOfT(BIOMES[k - 1].t1 - 0.012)) : null, lit: k === 0 });
     });
-    const plan = [[0, 1], [1, 3], [2, 3], [3, 3], [4, 2]];
+    const plan = CFG.mountain.bands.map((n, i) => [i, n]);
     for (const [bi, count] of plan) {
       const b = BIOMES[bi];
       const lo = b.t0 + (bi === 0 ? 0.045 : 0.045), hi = b.t1 - 0.085;
       for (let c = 0; c < count; c++) {
         const t = lo + (hi - lo) * ((c + 0.5 + (rnd() - 0.5) * 0.45) / count);
         const style = rnd();
-        const total = (bi === 0 ? 7 : 9 + rnd() * 5) * (bi === 3 ? 1.05 : 1);
+        const mesa = b.id === 'mesa', total = (bi === 0 ? 7 : 9 + rnd() * 5) * (bi === 3 ? 1.05 : 1) * (mesa ? 1.3 : 1) * (bi === 0 ? 1 : CFG.mountain.cliffMul);
         let steps;
-        if (style < 0.22 && bi > 0) steps = [{ dz: 0, h: total * 0.95 }];                      // one sheer wall
+        if (style < (mesa ? 0.42 : 0.22) && bi > 0) steps = [{ dz: 0, h: total * 0.95 }];                      // one sheer wall
         else if (style < 0.65) steps = [{ dz: 0, h: total * 0.5 }, { dz: -(3.5 + rnd() * 2), h: total * 0.5 }]; // two steps and a ledge
         else steps = [{ dz: 0, h: total * 0.36 }, { dz: -(3 + rnd() * 2), h: total * 0.34 }, { dz: -(7 + rnd() * 2.5), h: total * 0.3 }];
         const z0 = zOfT(t);
@@ -91,7 +91,7 @@ export class Terrain {
       const nb = BIOMES[Math.min(bi + 1, 4)], kb = bi < 4 ? smoothstep(b.t1 - 0.02, b.t1, t) : 0;
       const amp = lerp(b.amp, nb.amp, kb), ramp = lerp(b.rockAmp, nb.rockAmp, kb);
       const fade = smoothstep(0.0, 0.05, t);
-      const base = -3 + 238 * t;
+      const base = -3 + CFG.mountain.rise * t;
       for (let i = 0; i < W1; i++) {
         const x = X0 + i;
         let h = base;

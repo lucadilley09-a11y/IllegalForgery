@@ -2,6 +2,8 @@
 export const CFG = {
   grid: { X0: -120, NX: 240, Z0: -960, NZ: 1000, CELL: 1 }, // terrain grid; z runs from the sea (+40) up to the summit (-960)
   startZ: 20,
+  // The mountain is mostly a vertical climb, like the real game: a steep overall rise, and several tall cliff bands in every stage with ledges to rest on between them.
+  mountain: { rise: 520, cliffMul: 1.9, bands: [1, 4, 4, 4, 3] },
   seaLevel: 0.25,
 
   player: {

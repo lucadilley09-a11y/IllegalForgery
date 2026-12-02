@@ -169,7 +169,7 @@ export class World {
     // loose food lying about
     for (const b of BIOMES.slice(0, 3)) for (let i = 0; i < 6; i++) {
       const t = b.t0 + rnd() * (b.t1 - b.t0), z = 40 - t * 1000, x = (rnd() - 0.5) * 160; T.normalAt(x, z, _n); if (_n.y < 0.92 || near(x, z, this.camps) || !this.spotFree(x, z, 0.5)) continue;
-      this.dropItem(makeItem(pick(rnd, b.id === 'shore' ? [['trailberry', 3], ['sunfruit', 2]] : b.id === 'canopy' ? [['trailberry', 3], ['sourberry', 3], ['glowcap', 2]] : [['marshmallow', 2], ['sunfruit', 1]])), x, z, true);
+      this.dropItem(makeItem(pick(rnd, b.id === 'shore' ? [['trailberry', 3], ['sunfruit', 2]] : b.id === 'canopy' || b.id === 'roots' ? [['trailberry', 3], ['sourberry', 3], ['glowcap', 2]] : [['marshmallow', 2], ['sunfruit', 1]])), x, z, true);
     }
     this._lootRnd = rnd;
   }
@@ -303,7 +303,7 @@ export class World {
     this.terrain.normalAt(x, z, _n);
     if (b.id === 'shore') return y < 1.2 ? 'wet' : _n.y < 0.8 ? 'rock' : 'sand';
     if (_n.y < 0.8) return 'rock';
-    return b.id === 'canopy' ? 'grass' : b.id === 'frost' ? 'snow' : b.id === 'ember' ? 'ash' : 'stone';
+    return b.id === 'canopy' || b.id === 'roots' ? 'grass' : b.id === 'frost' ? 'snow' : b.id === 'ember' ? 'ash' : b.id === 'mesa' ? 'sand' : 'stone';
   }
   lavaAt(x, z) { for (const l of this.lava) if (Math.hypot(l.x - x, l.z - z) < l.r + 0.3) return l; return null; }
 
@@ -326,6 +326,8 @@ export class World {
     // weather cycles
     const id = b.id; let rain = 0, snow = 0, gust = 0, heat = 0;
     if (id === 'canopy') rain = this.time % 70 < 46 ? 1 : 0;
+    if (id === 'roots') rain = 0.35 + 0.15 * Math.sin(this.time * 0.2);
+    if (id === 'mesa') heat = 0.85 + 0.15 * Math.sin(this.time * 0.15);
     if (id === 'frost') snow = (this.time % 60 < 32) ? 1 : 0.18;
     if (id === 'ember') heat = 1;
     if (id === 'crown') gust = clamp(0.35 + 0.65 * Math.sin(this.time * 0.37) * Math.sin(this.time * 0.11 + 1), 0, 1);

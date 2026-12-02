@@ -20,6 +20,20 @@ export const BIOMES = [
     ground: 0xcbc2c8, ground2: 0x9b94a4, rock: 0x7b768c, rock2: 0x55506a,
     fog: 0xd3c9dc, sky: 0xb0aedc, fogNear: 14, fogFar: 215, sun: 0xffe9d8, sunI: 1.95, hemiSky: 0xe2dbee, hemiGround: 0x6a6490, hemiI: 1.25, amp: 11, rockAmp: 10, wind: 1 },
 ];
+// ---- daily variants (like the real game, where each day picks one biome for some of the six stages) ------------------------------------------------------------------
+// The second stage is the Tropics or the Roots; the third is the Alpine or the Mesa. Which one is decided by the day's seed (see applyDay).
+const ROOTS = { id: 'roots', name: 'The Roots', weather: 'mist',
+  ground: 0x5b4b34, ground2: 0x3f6a3f, rock: 0x5c5246, rock2: 0x3c352e,
+  fog: 0x587a68, sky: 0x6a8d84, fogNear: 6, fogFar: 120, sun: 0xd8f0c8, sunI: 1.25, hemiSky: 0x9fc9b4, hemiGround: 0x2f4f44, hemiI: 1.15, amp: 4.5, rockAmp: 7, wind: 0.12 };
+const MESA = { id: 'mesa', name: 'The Mesa', weather: 'heat',
+  ground: 0xd88f4e, ground2: 0xb85f38, rock: 0xb35f3c, rock2: 0x7e3f2c,
+  fog: 0xe9c79c, sky: 0xf0cf9e, fogNear: 30, fogFar: 260, sun: 0xfff0d0, sunI: 2.5, hemiSky: 0xf4dcb4, hemiGround: 0xa86a48, hemiI: 1.5, amp: 5, rockAmp: 11, wind: 0.3 };
+const SLOTS = [null, BIOMES[1], BIOMES[2]], ALT = [null, ROOTS, MESA];
+// the stage's range (t0, t1) always stays the slot's own, whichever biome is in it
+for (const [v, slot] of [[ROOTS, 1], [MESA, 2]]) { v.t0 = BIOMES[slot].t0; v.t1 = BIOMES[slot].t1; }
+export function dayPick(seed) { const h = Math.imul(seed ^ 0x9e3779b9, 2654435761) >>> 0; return { roots: !!((h >>> 7) & 1), mesa: !!((h >>> 15) & 1) }; }
+export function applyDay(seed) { const d = dayPick(seed); BIOMES[1] = d.roots ? ALT[1] : SLOTS[1]; BIOMES[2] = d.mesa ? ALT[2] : SLOTS[2]; return d; }
+for (const b of [ROOTS, MESA]) for (const k of ['ground', 'ground2', 'rock', 'rock2', 'fog', 'sky', 'sun', 'hemiSky', 'hemiGround']) b[k + 'F'] = hex(b[k]);
 for (const b of BIOMES) for (const k of ['ground', 'ground2', 'rock', 'rock2', 'fog', 'sky', 'sun', 'hemiSky', 'hemiGround']) b[k + 'F'] = hex(b[k]);
 
 export const biomeIndex = (t) => { for (let i = BIOMES.length - 1; i >= 0; i--) if (t >= BIOMES[i].t0) return i; return 0; };
