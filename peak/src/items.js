@@ -48,6 +48,14 @@ export function buildItemModel(id, cooked = 0) {
   return g;
 }
 
+// The glowing outline shown around the item you are looking at (like the backpack in the reference): a slightly larger copy of each part drawn inside-out in a hot
+// yellow-orange. Hidden until the item is targeted.
+const HULL = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.1, 1.45, 0.35), side: THREE.BackSide, fog: false });
+export function addHull(group) {
+  const parts = []; group.traverse((o) => { if (o.isMesh) parts.push(o); }); const hulls = [];
+  for (const o of parts) { const h = new THREE.Mesh(o.geometry, HULL); h.position.copy(o.position); h.quaternion.copy(o.quaternion); h.scale.copy(o.scale).multiplyScalar(1.16); h.visible = false; h.renderOrder = -1; o.parent.add(h); hulls.push(h); }
+  return hulls;
+}
 export const makeItem = (id) => ({ id, uses: ITEMS[id].uses || 1, cooked: 0 });
 export const itemName = (inst) => { const d = ITEMS[inst.id]; return (inst.cooked === 1 ? 'Cooked ' : inst.cooked === 2 ? 'Overdone ' : inst.cooked >= 3 ? 'Charred ' : '') + d.name; };
 

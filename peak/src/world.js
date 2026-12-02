@@ -6,7 +6,7 @@ import { CFG } from './config.js';
 import { Terrain, tOfZ } from './terrain.js';
 import { Props, collideProps, nearestProp } from './props.js';
 import { BIOMES, envAt } from './biomes.js';
-import { ITEMS, makeItem, buildItemModel } from './items.js';
+import { ITEMS, makeItem, buildItemModel, addHull } from './items.js';
 import { mulberry32, lerp, clamp, smoothstep } from './rng.js';
 import { makeDetailTexture, addGrain } from './detail.js';
 
@@ -175,7 +175,7 @@ export class World {
   }
   dropItem(inst, x, z, onGround, vel, y, id) {
     const m = buildItemModel(inst.id, inst.cooked); const sc = ['rope', 'backpack', 'medkit'].includes(inst.id) ? 1.25 : 1.6; m.scale.setScalar(sc);
-    const e = { id: id ?? this.idPrefix + (this._iid++), inst, mesh: m, x, z, y: y ?? this.terrain.heightAt(x, z) + 0.05, vx: vel?.x || 0, vy: vel?.y || 0, vz: vel?.z || 0, rest: !!onGround, spin: Math.random() * 6, age: 0 };
+    const e = { id: id ?? this.idPrefix + (this._iid++), inst, mesh: m, x, z, y: y ?? this.terrain.heightAt(x, z) + 0.05, vx: vel?.x || 0, vy: vel?.y || 0, vz: vel?.z || 0, rest: !!onGround, spin: Math.random() * 6, age: 0, hull: addHull(m) };
     if (onGround) e.y = this.terrain.heightAt(x, z) + 0.08; m.rotation.y = Math.random() * 6.283; this.scene.add(m); this.items.push(e); return e;
   }
   // Loose items are little physical bodies: they fall, bounce, slide and roll down slopes, knock off trees and rocks,

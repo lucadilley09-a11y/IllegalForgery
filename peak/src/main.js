@@ -318,6 +318,7 @@ class Game {
     if (P.mode !== 'down') this.useHeld(inp, dt);
     // pointing at things
     this.target = P.mode === 'down' ? null : this.findTarget();
+    for (const it of W.items) if (it.hull) { const on = !!this.target && this.target.type === 'item' && this.target.obj === it; for (const h of it.hull) h.visible = on; }   // glowing outline on the item you are looking at
     const p = this.hud.el.prompt; if (this.target) { const tt = this.target.text; p.innerHTML = this.target.type === 'beaconHint' ? `<div class="nm">${tt[1]}</div>` : `<div class="nm">${tt[1]}</div><div class="ac"><span class="key">E</span>${tt[0].trim()}</div>`; p.classList.add('on'); } else p.classList.remove('on');
     if (inp.interact && this.target) this.interact(this.target);
     // the player

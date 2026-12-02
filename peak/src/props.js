@@ -48,7 +48,7 @@ function build(T) {
   // palm: bent trunk, a crown of fronds
   for (let v = 0; v < 3; v++) {
     const t = new Tpl(); let x = 0, y = 0; const bend = 0.12 + v * 0.05, h = 1.7 + v * 0.25;
-    for (let s = 0; s < 4; s++) { t.add(cyl(0.26 - s * 0.03, 0.23 - s * 0.03, h, 5), BARK, { x, y, rz: -bend * (s + 1) * 0.35, shade: 0.12, seed: v + s }); x += Math.sin(bend * (s + 1) * 0.35) * h * -0.9; y += h * 0.97; }
+    for (let s = 0; s < 4; s++) { t.add(cyl(0.26 - s * 0.03, 0.23 - s * 0.03, h, 5), BARK, { x, y, rz: -bend * (s + 1) * 0.35, shade: 0.12, seed: v + s }); const ang = bend * (s + 1) * 0.35; x += Math.sin(ang) * h * 0.97; y += Math.cos(ang) * h * 0.97; }      // each trunk piece starts exactly where the last one ends
     for (let f = 0; f < 11; f++) { const a = (f / 11) * Math.PI * 2, up = f % 3 === 0 ? 0.55 : 1.15; t.add(sph(0.5, 9, 5), f % 2 ? PALM : LEAF, { x: x + Math.cos(a) * 1.0, y: y - (up - 0.55) * 0.35, z: Math.sin(a) * 1.0, sx: 0.5, sy: 0.07, sz: 1.9, ry: -a + Math.PI / 2, rx: -up * 0.5, sway: 1.2, jitter: 0.12, seed: f, shade: 0.28 }); }
     t.add(ico(0.28, 0), BARK2, { x, y, shade: 0.1 });
     T['palm' + v] = { tpl: t.done(), coll: { type: 'cyl', r: 0.3, h: y } };
