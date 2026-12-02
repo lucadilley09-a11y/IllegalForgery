@@ -189,7 +189,7 @@ class Game {
     $('bprog').textContent = `${this.badges.have.size} / ${this.badges.total}`;
     $('bstrip').innerHTML = this.badges.list().map((b) => `<div class="bdg ${b.have ? '' : 'lock'}" title="${b.desc}"><i style="background:hsl(${b.hue} 72% 56%)"><svg viewBox="0 0 24 24"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z" fill="#fff8e2" stroke="#18200f" stroke-width="1.6" stroke-linejoin="round"/></svg></i>${b.name}<small>${b.desc}</small></div>`).join('');
   }
-  openSettings() { $('pause').classList.add('on'); this._syncSettingsUI(); $('toCamp').style.display = this.mode === 'menu' ? 'none' : ''; $('toCamp').textContent = this.mode === 'lobby' ? 'Leave lobby' : 'Return to camp'; $('resume').textContent = this.mode === 'menu' ? 'Back' : 'Resume'; }
+  openSettings() { $('pause').classList.add('on'); this._syncSettingsUI(); $('toCamp').style.display = this.mode === 'menu' ? 'none' : ''; $('toMenu').style.display = this.mode === 'run' ? '' : 'none'; $('toMenu').textContent = 'Main menu'; $('toCamp').textContent = this.mode === 'lobby' ? 'Leave lobby' : 'Return to camp'; $('resume').textContent = this.mode === 'menu' ? 'Back' : 'Resume'; }
 
   _resize() { const w = innerWidth, h = innerHeight; this.renderer.setPixelRatio(this.pixelRatio); this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
   _bindUI() {
@@ -200,6 +200,8 @@ class Game {
     $('joinback').addEventListener('click', () => this.showJoin(false)); $('bback').addEventListener('click', () => this.showBadges(false));
     $('joingo').addEventListener('click', () => { const c = $('joincode').value.trim().toUpperCase(); if (c.length !== 4) { $('joinmsg').textContent = 'Codes have 4 letters.'; return; } this.showJoin(false); this.enterLobby('join', c); });
     $('joincode').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') $('joingo').click(); });
+    // Main menu: leave the game (any run in progress is lost, so the button asks twice) and start fresh at the signpost.
+    $('toMenu').addEventListener('click', () => { const b = $('toMenu'); if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Really leave? Click again'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Main menu'; }, 3000); return; } this.net?.close(); location.href = location.pathname; });
     $('toCamp').addEventListener('click', () => { if (this.mode === 'lobby') { this.net?.close(); location.reload(); return; } this.respawn(false); lock(); });
     $('again').addEventListener('click', () => location.reload());
     this.canvas.addEventListener('click', () => { if ((this.running || this.mode === 'lobby') && !this.paused && !this._invite && !DEBUG && document.pointerLockElement !== this.canvas) this._lock(); });

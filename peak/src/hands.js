@@ -16,10 +16,10 @@ const lerp = (a, b, t) => a + (b - a) * t, ease = (k) => k * k * (3 - 2 * k), ea
 class Arm {
   constructor(side, scene, skin, sleeve) {
     this.side = side; this.group = new THREE.Group();
-    const seg = (m) => { const h = new THREE.Group(), s = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 1, 6, 14), m); s.rotation.x = Math.PI / 2; h.add(s); h.userData.s = s; return h; };
-    this.up = seg(mat(sleeve)); this.fore = seg(mat(sleeve));
+    const seg = (m, r = 0.1) => { const h = new THREE.Group(), s = new THREE.Mesh(new THREE.CapsuleGeometry(r, 1, 6, 14), m); s.rotation.x = Math.PI / 2; h.add(s); h.userData.s = s; return h; };
+    this.up = seg(mat(sleeve)); this.fore = seg(mat(sleeve), 0.083);
     this.h = new Hand(skin, side, false, null); this.hand = this.h.group; this.hand.scale.setScalar(1.15);
-    this.joint = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), mat(sleeve));
+    this.joint = new THREE.Mesh(new THREE.SphereGeometry(0.092, 10, 8), mat(sleeve));
     this.group.add(this.up, this.fore, this.hand, this.joint); scene.add(this.group);
     this.pos = new THREE.Vector3(); this.anchor = null; this.from = new THREE.Vector3(); this.flight = 1; this.has = false; this.elbow = new THREE.Vector3(); this.tgt = new THREE.Vector3();
   }
@@ -130,7 +130,7 @@ export class Hands {
       }
       const tr = clamp(1 - game.survival.stamina / 28, 0, 1) * (climbing || roping ? 1 : 0.3); // trembling hands when tired
       if (tr > 0) H.add(d.set(Math.sin(this.t * 37 + i * 2.1), Math.sin(this.t * 43 + i), Math.sin(this.t * 31 + i * 3)).multiplyScalar(0.007 * tr));
-      arm.solve(S, H, pole); arm.hand.position.copy(H);
+      arm.solve(S, H, pole);   // the hand sits at the end of the arm (solve limits the reach), so it can never come away from the forearm
       arm.h.orient(fingerDir, palmDir); this[i ? 'curlR' : 'curlL'] += (curl - this[i ? 'curlR' : 'curlL']) * Math.min(1, dt * 16); arm.h.setCurl(this[i ? 'curlR' : 'curlL']);
       arm.tgt.copy(H);
     }

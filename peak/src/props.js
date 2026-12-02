@@ -112,7 +112,7 @@ function build(T) {
   { const t = new Tpl(), TH = col(0x6a3a5a); t.add(lump(ico(0.8, 0), 0.2, 9), col(0x3f2f3a), { sy: 0.7, y: 0.5 });
     for (let i = 0; i < 9; i++) { const a = i * 0.7; t.add(cone(0.07, 0.9, 3), TH, { y: 0.4, rx: Math.cos(a) * 1.0, rz: -Math.sin(a) * 1.0, ry: a * 1.7 }); }
     T.thorn = { tpl: t.done(), coll: { type: 'sph', r: 0.85, yo: 0.5 }, hazard: 'thorn' }; }
-  { const t = new Tpl(); t.add(cyl(0.2, 0.17, 4.2, 6), col(0xa59a86), { rz: Math.PI / 2, y: 0.2, jitter: 0.2, seed: 2 }); T.driftwood = { tpl: t.done() }; }
+  { const t = new Tpl(); t.add(cyl(0.2, 0.17, 4.2, 9), col(0x9a8f7c), { rz: Math.PI / 2, y: 0.32, jitter: 0.2, seed: 2 }); t.add(cyl(0.1, 0.08, 1.4, 6), col(0x8a7f6c), { rz: Math.PI / 2 + 0.5, x: 0.6, y: 0.2, z: 0.2, jitter: 0.2, seed: 3 }); T.driftwood = { tpl: t.done() }; }
   { const t = new Tpl(), IC = col(0xbfe7f5); for (let i = 0; i < 4; i++) t.add(cone(0.35, 1.8 + i * 0.5, 5), IC, { x: Math.cos(i * 1.6) * 0.5, z: Math.sin(i * 1.6) * 0.5, rx: Math.sin(i) * 0.25, rz: Math.cos(i) * 0.25, jitter: 0.3, seed: i }); T.ice = { tpl: t.done() }; }
 }
 build(T); DQ = 0.5; build(TF); DQ = 1;     // full-detail templates, then the cheap far versions of the same shapes

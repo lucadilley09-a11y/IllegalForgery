@@ -115,7 +115,9 @@
     body.inmenu #menuui { display:block; }
     #title { position:absolute; left:calc(var(--u)*150); top:calc(var(--u)*130); font-size:calc(var(--u)*330); line-height:.9; font-weight:400; letter-spacing:.02em; color:#f1eadb; filter:url(#speckle); text-shadow:none; }
     #ver { position:absolute; left:calc(var(--u)*165); top:calc(var(--u)*118); font-size:calc(var(--u)*20); font-weight:400; color:#f1eadb; opacity:.8; }
-    #newtag { position:absolute; right:0; top:calc(var(--u)*255); padding:calc(var(--u)*22) calc(var(--u)*34) calc(var(--u)*22) calc(var(--u)*70); background:#c8a375; border:calc(var(--u)*5) solid #3a2a16; border-right:0; clip-path:polygon(calc(var(--u)*34) 0, 100% 0, 100% 100%, calc(var(--u)*34) 100%, 0 50%); text-align:center; font-weight:400; font-size:calc(var(--u)*26); color:#3a2a16; line-height:1.1; letter-spacing:.04em; }
+    #newtag { position:absolute; right:0; top:calc(var(--u)*255); padding:calc(var(--u)*27) calc(var(--u)*39) calc(var(--u)*27) calc(var(--u)*76); background:#3a2a16; isolation:isolate; clip-path:polygon(calc(var(--u)*34) 0, 100% 0, 100% 100%, calc(var(--u)*34) 100%, 0 50%); text-align:center; font-weight:400; font-size:calc(var(--u)*26); color:#3a2a16; line-height:1.1; letter-spacing:.04em; }
+    /* the dark outline is the element itself; the tan face is a second, slightly smaller pennant on top, so the slanted edge gets the same outline as the straight ones */
+    #newtag::before { content:''; position:absolute; inset:0; z-index:-1; background:#c8a375; clip-path:polygon(calc(var(--u)*37) calc(var(--u)*5), 100% calc(var(--u)*5), 100% calc(100% - var(--u)*5), calc(var(--u)*37) calc(100% - var(--u)*5), calc(var(--u)*6) 50%); }
     #newtag b { display:block; font-size:calc(var(--u)*44); letter-spacing:.02em; }
     #note { position:absolute; right:calc(var(--u)*48); bottom:calc(var(--u)*140); width:calc(var(--u)*455); padding:calc(var(--u)*24) calc(var(--u)*28); background:#f3dc5a; color:#4a3a14; font-weight:400; font-size:calc(var(--u)*29); line-height:1.3; text-align:center; border-radius:calc(var(--u)*6); filter:url(#rough); box-shadow:0 calc(var(--u)*5) 0 #0003; }
     #note::after { content:''; position:absolute; right:calc(var(--u)*70); bottom:calc(var(--u)*-26); border:calc(var(--u)*18) solid transparent; border-top-color:#f3dc5a; border-bottom:0; }
@@ -194,7 +196,7 @@
     <div class="row"><label>Shadows</label><input type="checkbox" id="sShadow"></div>
     <div class="row"><label>Invert look</label><input type="checkbox" id="sInvert"></div>
     <h3 style="margin:16px 0 6px;font-size:15px;letter-spacing:.08em;text-transform:uppercase">Badges <span id="badgecount" style="opacity:.7"></span></h3><ul id="badges"></ul>
-    <p style="margin:14px 0 6px"><button class="btn" id="resume">Resume</button><button class="btn alt" id="toCamp">Return to camp</button></p>
+    <p style="margin:14px 0 6px"><button class="btn" id="resume">Resume</button><button class="btn alt" id="toCamp">Return to camp</button><button class="btn alt" id="toMenu">Main menu</button></p>
   </div></div>
 
   <div class="screen center" id="downscr"><div class="card"><h2>You passed out</h2><p class="tag" id="downmsg">Your bar filled up with afflictions. A friend could revive you. Alone, you wake at the last camp.</p><div id="downtimer" style="font-size:44px;font-weight:400"></div></div></div>

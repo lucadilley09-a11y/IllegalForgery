@@ -16,17 +16,17 @@ export class Hand {
     this.group = new THREE.Group(); this.side = side; this.curl = 0.3; this.simple = simple; this.fingers = [];
     const sw = simple ? 14 : 22, sh = simple ? 10 : 16;
     // the paw: a long rounded palm that is a little flat, fatter at the knuckles than at the wrist
-    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.1, sw, sh), mat(skin)); palm.scale.set(0.98, 0.62, 1.2); palm.position.z = -0.03; this.group.add(palm);
-    const knuckle = new THREE.Mesh(new THREE.SphereGeometry(0.1, sw, sh), mat(skin)); knuckle.scale.set(1.0, 0.56, 0.62); knuckle.position.z = -0.1; this.group.add(knuckle);
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.1, sw, sh), mat(skin)); palm.scale.set(1.12, 0.5, 1.25); palm.position.z = -0.03; this.group.add(palm);
+    const knuckle = new THREE.Mesh(new THREE.SphereGeometry(0.1, sw, sh), mat(skin)); knuckle.scale.set(1.1, 0.46, 0.55); knuckle.position.z = -0.1; this.group.add(knuckle);
     // finger nubs: short, chubby, side by side, slightly fanned
-    const xs = [-0.052, -0.017, 0.018, 0.053], L = [0.85, 1.05, 1, 0.78];
+    const xs = [-0.057, -0.019, 0.019, 0.057], L = [0.85, 1.1, 1.05, 0.8];
     for (let k = 0; k < 4; k++) {
-      const base = new THREE.Group(); base.position.set(xs[k], 0, -0.125); base.rotation.y = (k - 1.5) * 0.06;
-      const n = new THREE.Mesh(cap(0.03, 0.026 * L[k]), mat(skin)); n.rotation.x = Math.PI / 2; n.position.z = -0.032 * L[k]; base.add(n); this.group.add(base); this.fingers.push({ base, mid: null });
+      const base = new THREE.Group(); base.position.set(xs[k], 0, -0.125); base.rotation.y = (k - 1.5) * 0.1;
+      const n = new THREE.Mesh(cap(0.034, 0.03 * L[k]), mat(skin)); n.rotation.x = Math.PI / 2; n.position.z = -0.032 * L[k]; base.add(n); this.group.add(base); this.fingers.push({ base, mid: null });
     }
     // thumb: a chubby nub on the inner side, pointing forward and a little in
-    this.thumb = new THREE.Group(); this.thumb.position.set(-side * 0.085, -0.012, -0.045);
-    const t1 = new THREE.Mesh(cap(0.036, 0.04), mat(skin)); t1.rotation.x = Math.PI / 2; t1.position.z = -0.045; this.thumb.add(t1); this.group.add(this.thumb); this.tmid = null;
+    this.thumb = new THREE.Group(); this.thumb.position.set(-side * 0.1, -0.012, -0.04);
+    const t1 = new THREE.Mesh(cap(0.04, 0.04), mat(skin)); t1.rotation.x = Math.PI / 2; t1.position.z = -0.045; this.thumb.add(t1); this.group.add(this.thumb); this.tmid = null;
     for (const f of this.fingers) f.base.traverse((o) => { if (o.isMesh) o.userData.d = 1; }); this.thumb.traverse((o) => { if (o.isMesh) o.userData.d = 1; }); knuckle.userData.d = 1;
     this.setCurl(this.curl);
   }
@@ -34,7 +34,7 @@ export class Hand {
   setCurl(k) {
     this.curl = k;
     for (let i = 0; i < this.fingers.length; i++) this.fingers[i].base.rotation.x = -k * 1.35 * (0.9 + i * 0.04);
-    this.thumb.rotation.set(-k * 0.5 + 0.05, -this.side * (0.5 - k * 0.2), this.side * 0.2);
+    this.thumb.rotation.set(-k * 0.45 + 0.05, -this.side * (0.75 - k * 0.3), this.side * 0.2);
   }
   setLOD(l) { this.fingers.forEach((f) => { f.base.visible = l < 1; }); this.thumb.visible = l < 1; this.group.children.forEach((c) => { if (c.userData.d === 1) c.visible = l < 1; }); }
   // fingers along `finger`, palm facing `palm` (directions in the parent's space)
