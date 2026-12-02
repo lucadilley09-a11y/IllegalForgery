@@ -113,7 +113,7 @@
     /* ---- main menu overlay (the signs themselves are 3D) ---- */
     #menuui { position:fixed; inset:0; display:none; pointer-events:none; font-family:var(--hand); z-index:4; }
     body.inmenu #menuui { display:block; }
-    #title { position:absolute; left:calc(var(--u)*150); top:calc(var(--u)*130); font-size:calc(var(--u)*330); line-height:.9; font-weight:400; letter-spacing:.02em; color:#f1eadb; filter:url(#speckle); text-shadow:none; }
+    #title { position:absolute; pointer-events:none; left:calc(var(--u)*150); top:calc(var(--u)*30); font-size:calc(var(--u)*270); line-height:.9; font-weight:400; letter-spacing:.02em; color:#f1eadb; filter:url(#speckle); text-shadow:none; }
     #ver { position:absolute; left:calc(var(--u)*165); top:calc(var(--u)*118); font-size:calc(var(--u)*20); font-weight:400; color:#f1eadb; opacity:.8; }
     #newtag { position:absolute; right:0; top:calc(var(--u)*255); padding:calc(var(--u)*27) calc(var(--u)*39) calc(var(--u)*27) calc(var(--u)*76); background:#3a2a16; isolation:isolate; clip-path:polygon(calc(var(--u)*34) 0, 100% 0, 100% 100%, calc(var(--u)*34) 100%, 0 50%); text-align:center; font-weight:400; font-size:calc(var(--u)*26); color:#3a2a16; line-height:1.1; letter-spacing:.04em; }
     /* the dark outline is the element itself; the tan face is a second, slightly smaller pennant on top, so the slanted edge gets the same outline as the straight ones */

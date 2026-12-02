@@ -25,7 +25,7 @@ export class Menu {
     const wood = new THREE.MeshLambertMaterial({ color: 0x8a6a42, flatShading: true });
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 3.3, 8), wood); post.position.y = 1.55; this.group.add(post);
     const top = new THREE.Mesh(new THREE.SphereGeometry(0.085, 7, 5), wood); top.position.y = 3.22; this.group.add(top);
-    let y = 2.75; const rnd = mulberry32(5);       // the whole stack stays well above the ground, even the last sign
+    let y = 2.45; const rnd = mulberry32(5);       // the whole stack stays well above the ground, even the last sign
     items.forEach((it, i) => {
       const w = it.big ? 1.6 : 1.16 - i * 0.03, h = w * 0.25, tex = signTexture(it.label, { hot: !!it.big, icons: it.icons || 0, seed: i }), texHot = signTexture(it.label, { hot: true, icons: it.icons || 0, seed: i });
       const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide, fog: false });

@@ -178,7 +178,7 @@ export class Avatar {
     id = ITEMS[id] ? id : ''; if (id === this.heldId) return; this.heldId = id; this.heldGroup.clear();
     if (id) { const m = buildItemModel(id, 0), pv = new THREE.Group(); pv.add(m); this.heldGroup.add(pv); this._hm = pv; }
   }
-  kick() { this.S.kick = 1; }     // a thrust forward when they fix a rope or hammer in a piton
+  kick() { /* no invented use animation */ }     // a thrust forward when they fix a rope or hammer in a piton
   // wall-frame, reach logic and anchor plumbing for the climbing pose (see pose)
   _wallFrame(dt) {
     const cw = this.S.cw, rp = this.root.position;
@@ -245,7 +245,7 @@ export class Avatar {
     else { S.cprev = null; S.cw.has[0] = S.cw.has[1] = S.cw.fhas[0] = S.cw.fhas[1] = false; S.cvu = S.cvr = 0; }
     const hid = this.heldId, ho = hid ? (HOLD[hid] || HOLD._) : this._ho || HOLD._, two = true, kindNow = hid ? ITEMS[hid].kind : '';
     if (hid) this._ho = ho;
-    S.hw += (((hid && mode !== 'climb') ? 1 : 0) - S.hw) * Math.min(1, dt * 9); S.kick = Math.max(0, S.kick - dt / 0.38); S.use += ((this.useP > 0 ? 1 : 0) - S.use) * Math.min(1, dt * 9);
+    S.hw += (((hid && mode !== 'climb') ? 1 : 0) - S.hw) * Math.min(1, dt * 9); S.kick = Math.max(0, S.kick - dt / 0.38); S.use = 0;
     const moveK = Math.min(1.6, S.spd / 4.3), moving = Math.min(1, Math.max(0, (S.spd - 0.25) / 0.9)), run = Math.min(1, Math.max(0, (S.spd - 5) / 3));
     const climbing = mode === 'climb', air = mode === 'air';
     // stride length and stance fraction grow with speed; the cycle runs at exactly the rate that keeps a planted foot still on the ground

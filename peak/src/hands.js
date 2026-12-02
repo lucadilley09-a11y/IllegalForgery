@@ -52,11 +52,11 @@ export class Hands {
     const id = inst ? inst.id : '', ck = inst ? inst.cooked : -1; this.itemId = id; this.itemCooked = ck;
     const same = id === this.shownId && ck === this.shownCk;
     this.eqT = same && id ? 1 : 0;
-    if (!same && this.eq < 0.06) {
+    if (!same) {
       this.shownId = id; this.shownCk = ck; this.heldGroup.clear(); this.model = null; this.hold = null;
       if (inst) { const m = buildItemModel(inst.id, inst.cooked), pivot = new THREE.Group(); pivot.add(m); this.hold = HOLD[inst.id] || HOLD._; pivot.scale.setScalar(this.hold.scale || 0.9); pivot.userData.s0 = this.hold.scale || 0.9; this.heldGroup.add(pivot); this.model = pivot; }
     }
-    this.eq += clamp(this.eqT - this.eq, -dt / 0.16, dt / 0.26);
+    this.eq = this.eqT;
   }
   local(cam, x, y, z, out) { return out.set(x, y, z).applyMatrix4(cam.matrixWorld); }
   update(dt, game) {
@@ -71,7 +71,7 @@ export class Hands {
     const heldOn = !!this.model && this.eq > 0.01 && !climbing && !roping, hold = this.hold || HOLD._, two = true;
     const kindNow = this.shownId ? ITEMS[this.shownId].kind : '';
     this.useP += ((game.useProgress > 0 ? 1 : 0) - this.useP) * Math.min(1, dt * 10);
-    const uo = game.input && game.input.out; if (uo && uo.usePressed && heldOn && (kindNow === 'rope' || kindNow === 'piton' || kindNow === 'flare')) this.kick = 1; this.kick = Math.max(0, this.kick - dt / 0.38);
+    const uo = game.input && game.input.out; this.kick = 0;      // no invented use animations: the item just stays in your hands (only what is really in the game belongs here)
     // the view turns: the hands lag behind and overshoot a little (springs), and rise and fall with jumps and landings
     const dyaw = Math.atan2(Math.sin(P.yaw - this.lastYaw), Math.cos(P.yaw - this.lastYaw)), dpit = P.pitch - this.lastPitch; this.lastYaw = P.yaw; this.lastPitch = P.pitch;
     const S2 = this.sw, kx = -clamp(dyaw, -0.12, 0.12) * 0.9, ky = clamp(dpit, -0.12, 0.12) * 0.9; S2.vx += ((kx * 8 - S2.x) * 160 - S2.vx * 12) * dt; S2.vy += ((ky * 8 - S2.y) * 160 - S2.vy * 12) * dt; S2.x += S2.vx * dt; S2.y += S2.vy * dt; S2.x = clamp(S2.x, -0.1, 0.1); S2.y = clamp(S2.y, -0.08, 0.08);
@@ -114,7 +114,7 @@ export class Hands {
         if (P.mode === 'air' && P.vel.y < -4) { x = side * 0.5; y = 0.18 + Math.sin(this.t * 13 + i * 2) * 0.05; z = -0.45; }
         if (mantle) { x = side * 0.2; y = -0.1; z = -0.7; }
         // using the item: food goes to the mouth and gets bitten, a drink is tipped back, a bandage is wrapped round the other forearm, a kit is shaken
-        if (heldOn && u > 0.01) {
+        if (false) {
           if (food && (i === 1 || (two && false))) { const k = u * (kindNow === 'drink' ? 1 : 1); x = lerp(x, 0.05, k); y = lerp(y, kindNow === 'drink' ? -0.1 : -0.15, k); z = lerp(z, kindNow === 'drink' ? -0.4 : -0.42, k); const bite = Math.sin(prog * (kindNow === 'drink' ? 10 : 30)) * (kindNow === 'drink' ? 0.006 : 0.018); y += bite * u; z += bite * 0.5 * u; }
           else if (food) { x = lerp(x, side * 0.26, u * 0.5); }
           if (heal) { if (i === 0) { x = lerp(x, -0.05, u); y = lerp(y, -0.2, u); z = lerp(z, -0.5, u); } else { const ang = prog * 16; x = lerp(x, -0.02 + Math.cos(ang) * 0.07, u); y = lerp(y, -0.2 + Math.sin(ang) * 0.06, u); z = lerp(z, -0.47 + Math.sin(ang * 0.5) * 0.03, u); } }
@@ -129,7 +129,7 @@ export class Hands {
         e.copy(H).sub(S).normalize(); fingerDir = camFwd.clone().multiplyScalar(0.55).addScaledVector(e, 0.45).addScaledVector(camUp, isHold ? 0 : -0.1);
         palmDir = isHold && !two ? (i === 1 ? camRight.clone().multiplyScalar(-1).addScaledVector(camUp, -0.1) : camRight.clone().multiplyScalar(0.8).addScaledVector(camUp, 0.55)) : camRight.clone().multiplyScalar(-side * 0.85).addScaledVector(camUp, isHold ? 0.05 : -0.45).addScaledVector(camFwd, 0.0);
         curl = isHold ? (two ? 0.62 : i === 1 ? 0.8 : 0.5) : 0.2 + Math.sin(this.t * 1.3 + i) * 0.03 + 0.12 * this.sprint;
-        if (food && i === 1 && u > 0.01) palmDir = camRight.clone().multiplyScalar(-1).addScaledVector(camUp, 0.5 * u);
+        
       }
       const tr = clamp(1 - game.survival.stamina / 28, 0, 1) * (climbing || roping ? 1 : 0.3); // trembling hands when tired
       if (tr > 0) H.add(d.set(Math.sin(this.t * 37 + i * 2.1), Math.sin(this.t * 43 + i), Math.sin(this.t * 31 + i * 3)).multiplyScalar(0.007 * tr));
@@ -141,8 +141,8 @@ export class Hands {
     if (heldOn) {
       this.heldGroup.visible = true; const R = this.arms[1], L = this.arms[0], m = this.model, ho = hold;
       if (two) { this.heldGroup.position.copy(R.hand.position).add(L.hand.position).multiplyScalar(0.5); this.heldGroup.quaternion.copy(cam.quaternion); this.heldGroup.rotateX(ho.rx - eqTilt * 0.4); this.heldGroup.rotateY(ho.ry || 0); m.position.set(0, ho.y, -0.02); m.rotation.set(0, 0, 0); }
-      else { this.heldGroup.position.copy(R.hand.position); this.heldGroup.quaternion.copy(R.hand.quaternion); this.heldGroup.rotateZ(Math.PI / 2); this.heldGroup.rotateX((ho.rx || 0) - eqTilt * 0.6 - (kindNow === 'drink' ? u * 0.9 : 0)); this.heldGroup.rotateY(ho.ry || 0); m.position.set(0, -(ho.grip ?? 0.1), 0); m.rotation.set(0, 0, 0); this.heldGroup.translateX(0.0); this.heldGroup.translateY(-0.0); this.heldGroup.translateZ(0.0); this.heldGroup.position.addScaledVector(d.set(-0.0, 0, 0), 0); }
-      m.scale.setScalar(m.userData.s0 * (1 - 0.35 * (food ? u : 0)));
+      else { this.heldGroup.position.copy(R.hand.position); this.heldGroup.quaternion.copy(R.hand.quaternion); this.heldGroup.rotateZ(Math.PI / 2); this.heldGroup.rotateX((ho.rx || 0) - eqTilt * 0.6 - 0); this.heldGroup.rotateY(ho.ry || 0); m.position.set(0, -(ho.grip ?? 0.1), 0); m.rotation.set(0, 0, 0); this.heldGroup.translateX(0.0); this.heldGroup.translateY(-0.0); this.heldGroup.translateZ(0.0); this.heldGroup.position.addScaledVector(d.set(-0.0, 0, 0), 0); }
+      m.scale.setScalar(m.userData.s0);
       if (kindNow === 'flare' && game.inv.held()?.lit) this.heldGroup.rotateX(Math.sin(this.t * 11) * 0.015);
     } else this.heldGroup.visible = false;
     // shoes: planted on the ground with the walking stride, hanging when you fall, pressed against the wall when you climb
