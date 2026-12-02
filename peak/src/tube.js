@@ -28,7 +28,7 @@ export class Tube {
   update(a, j, b, r0, r1, r2) {
     const { nR, ring } = this, pos = this.pos, nor = this.nor;
     const d1x = j.x - a.x, d1y = j.y - a.y, d1z = j.z - a.z, d2x = b.x - j.x, d2y = b.y - j.y, d2z = b.z - j.z, L1 = Math.hypot(d1x, d1y, d1z) || 1e-6, L2 = Math.hypot(d2x, d2y, d2z) || 1e-6;
-    const u1x = d1x / L1, u1y = d1y / L1, u1z = d1z / L1, u2x = d2x / L2, u2y = d2y / L2, u2z = d2z / L2, tot = L1 + L2, w = Math.min(0.19, L1 * 0.5, L2 * 0.5);
+    const u1x = d1x / L1, u1y = d1y / L1, u1z = d1z / L1, u2x = d2x / L2, u2y = d2y / L2, u2z = d2z / L2, tot = L1 + L2, w = Math.min(this.soft ? 0.34 : 0.19, L1 * 0.5, L2 * 0.5);
     let prevT = false;
     for (let ri = 0; ri < ring.length; ri++) {
       const R = ring[ri], uAbs = R.t * tot; let px, py, pz, tx, ty, tz;
@@ -44,7 +44,7 @@ export class Tube {
       if (!prevT) { _N.set(0, 1, 0); if (Math.abs(_T.y) > 0.9) _N.set(1, 0, 0); } else _N.set(this._nx, this._ny, this._nz);
       _N.addScaledVector(_T, -_N.dot(_T)); if (_N.lengthSq() < 1e-10) _N.set(1, 0, 0).addScaledVector(_T, -_T.x); _N.normalize(); _B.crossVectors(_T, _N);
       this._nx = _N.x; this._ny = _N.y; this._nz = _N.z; prevT = true;
-      const t = R.t, base = t < L1 / tot ? r0 + (r1 - r0) * (t / (L1 / tot)) : r1 + (r2 - r1) * ((t - L1 / tot) / (1 - L1 / tot)), dj = (uAbs - L1) / 0.12, rad = base * (1 + 0.09 * Math.exp(-dj * dj)), rr = rad * R.f, off = R.o * rad;
+      const t = R.t, base = t < L1 / tot ? r0 + (r1 - r0) * (t / (L1 / tot)) : r1 + (r2 - r1) * ((t - L1 / tot) / (1 - L1 / tot)), dj = (uAbs - L1) / 0.12, rad = base * (1 + (this.soft ? 0 : 0.09) * Math.exp(-dj * dj)), rr = rad * R.f, off = R.o * rad;
       for (let k = 0; k < nR; k++) {
         const ang = k / nR * 6.283185, ca = Math.cos(ang), sa = Math.sin(ang), dx = _N.x * ca + _B.x * sa, dy = _N.y * ca + _B.y * sa, dz = _N.z * ca + _B.z * sa, o = (ri * nR + k) * 3;
         pos[o] = px + dx * rr + _T.x * off; pos[o + 1] = py + dy * rr + _T.y * off; pos[o + 2] = pz + dz * rr + _T.z * off;

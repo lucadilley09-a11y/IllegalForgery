@@ -17,7 +17,7 @@ const lerp = (a, b, t) => a + (b - a) * t, ease = (k) => k * k * (3 - 2 * k), ea
 class Arm {
   constructor(side, scene, skin, sleeve) {
     this.side = side; this.group = new THREE.Group();
-    this.tube = new Tube(mat(sleeve), 22, 18, 4);                                  // the whole arm is one smooth tube
+    this.tube = new Tube(mat(sleeve), 22, 18, 4); this.tube.soft = true;      // first-person arms: one smooth tapered tube with no visible elbow, like the reference                                  // the whole arm is one smooth tube
     this.h = new Hand(skin, side, false, null); this.hand = this.h.group; this.hand.scale.setScalar(1.15);
         this.group.add(this.tube.mesh, this.hand); scene.add(this.group);
     this.pos = new THREE.Vector3(); this.anchor = null; this.from = new THREE.Vector3(); this.flight = 1; this.has = false; this.elbow = new THREE.Vector3(); this.tgt = new THREE.Vector3();
@@ -29,7 +29,7 @@ class Arm {
     const x = (L1 * L1 - L2 * L2 + dist * dist) / (2 * dist), h = Math.sqrt(Math.max(0, L1 * L1 - x * x));
     b.copy(pole).addScaledVector(a, -pole.dot(a)); if (b.lengthSq() < 1e-4) b.set(0, -1, 0); b.normalize();
     c.copy(S).addScaledVector(a, x).addScaledVector(b, h); this.elbow.copy(c);
-    e.copy(S).addScaledVector(a, dist); this.tube.update(S, c, e, 0.106, 0.096, 0.078); this.hand.position.copy(e);
+    e.copy(S).addScaledVector(a, dist); this.tube.update(S, c, e, 0.112, 0.092, 0.07); this.hand.position.copy(e);
   }
 }
 
