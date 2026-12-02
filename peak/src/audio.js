@@ -1,6 +1,6 @@
 // All sound is synthesised in the browser (no files to download): footsteps that change with the ground, climbing scrapes,
 // wind and weather that follow the biome and your height, a crackling fire you can hear getting closer, and a sparse score.
-const SCALES = { shore: [0, 2, 4, 7, 9], canopy: [0, 2, 3, 7, 10], frost: [0, 3, 5, 7, 10], ember: [0, 1, 5, 6, 10], crown: [0, 2, 4, 7, 11] };
+const SCALES = { kiln: [0, 1, 5, 6, 10], shore: [0, 2, 4, 7, 9], canopy: [0, 2, 3, 7, 10], frost: [0, 3, 5, 7, 10], ember: [0, 1, 5, 6, 10], crown: [0, 2, 4, 7, 11] };
 
 export class AudioSys {
   constructor() { this.ctx = null; this.vol = 0.8; this.music = 0.5; this.nextNote = 6; this.nextCrackle = 0; this.breathT = 0; this.t = 0; }
@@ -75,7 +75,7 @@ export class AudioSys {
     if (s.lowStamina > 0.01 && (this.breathT -= dt) < 0) { this.breathT = 1.3 - s.lowStamina * 0.6; this._burst(900, 0.5, 0.4, 0.22 * s.lowStamina, 'bandpass', 0.6); }
     // a sparse score: a few soft notes now and then, in a scale that suits the stage
     if ((this.nextNote -= dt) < 0 && this.music > 0.01) {
-      this.nextNote = 9 + Math.random() * 14; const sc = SCALES[s.biome] || SCALES.shore, root = s.biome === 'ember' ? 110 : s.biome === 'frost' ? 146.8 : 130.8, n = 1 + ((Math.random() * 3) | 0);
+      this.nextNote = 9 + Math.random() * 14; const sc = SCALES[s.biome] || SCALES.shore, root = s.biome === 'ember' || s.biome === 'kiln' ? 110 : s.biome === 'frost' ? 146.8 : 130.8, n = 1 + ((Math.random() * 3) | 0);
       for (let i = 0; i < n; i++) { const semi = sc[(Math.random() * sc.length) | 0] + (Math.random() < 0.3 ? 12 : 0), f = root * Math.pow(2, semi / 12); setTimeout(() => { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = i ? 'sine' : 'triangle'; o.frequency.value = f; const tt = ctx.currentTime; g.gain.setValueAtTime(0.0001, tt); g.gain.exponentialRampToValueAtTime(0.28, tt + 1.4); g.gain.exponentialRampToValueAtTime(0.0001, tt + 5.5); o.connect(g); g.connect(this.musicBus); g.connect(this.echo); o.start(tt); o.stop(tt + 6); }, i * 900); }
     }
   }

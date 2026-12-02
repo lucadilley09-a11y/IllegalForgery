@@ -6,7 +6,8 @@ import { CFG } from './config.js';
 import { Terrain, tOfZ } from './terrain.js';
 import { Props, collideProps, nearestProp } from './props.js';
 import { Creatures } from './creatures.js';
-import { wreckModel, mergeByColour } from './intro.js';
+import { makeSea } from './water.js';
+import { wreckModel, mergeByColour, campPart, solidGroup } from './intro.js';
 import { BIOMES, envAt } from './biomes.js';
 import { ITEMS, makeItem, buildItemModel, addHull } from './items.js';
 import { mulberry32, lerp, clamp, smoothstep } from './rng.js';
@@ -18,6 +19,7 @@ const LOOT = {
   canopy: [['trailberry', 4], ['sourberry', 3], ['sunfruit', 3], ['glowcap', 3], ['bandage', 3], ['rope', 2], ['piton', 2], ['antidote', 1]],
   frost: [['marshmallow', 4], ['warmstone', 4], ['sparkdrink', 2], ['bandage', 3], ['piton', 3], ['rope', 3], ['antidote', 1], ['sunfruit', 2]],
   ember: [['sunfruit', 3], ['medkit', 2], ['antidote', 3], ['warmstone', 2], ['rope', 3], ['piton', 3], ['sparkdrink', 3], ['marshmallow', 2]],
+  kiln: [['medkit', 3], ['antidote', 3], ['warmstone', 1], ['rope', 3], ['piton', 3], ['sparkdrink', 3], ['sunfruit', 2], ['marshmallow', 2]],
   crown: [['medkit', 3], ['sparkdrink', 3], ['rope', 3], ['piton', 3], ['bandage', 3], ['sunfruit', 2]],
 };
 const pick = (rnd, table) => { const tot = table.reduce((s, e) => s + e[1], 0); let r = rnd() * tot; for (const [id, w] of table) if ((r -= w) <= 0) return id; return table[0][0]; };
@@ -39,10 +41,25 @@ export class World {
     await new Promise((r) => setTimeout(r, 0));
     this._wreck(); this.props.build(sc, onProgress);       // the wreck goes in first, so trees and rocks keep out of its way
     this._lights(); this._sky(); this._sea(); this._camps(); this._lava(); this._loot(); this._weatherFx();
-    this.creatures = new Creatures(this, this.seed); this.creatures.build();
+    this.creatures = new Creatures(this, this.seed); this.creatures.build(); this._naturalRopes();
     onProgress?.(1);
   }
 
+  // Ropes already hanging on some of the tall walls (like the fixed ropes and vines of the real mountain): at the hardest spot of about half the bands, never beside a camp
+  _naturalRopes() {
+    if (/[?&]nohaz=1/.test(location.search)) return; const T = this.terrain, rnd = mulberry32(this.seed ^ 0x40be5); let n = 0;
+    T.cliffs.forEach((cl, k) => {
+      if (rnd() > 0.6) return; let bi = -1, bh = 5.5;
+      for (let i = 20; i < cl.HG.length - 20; i += 2) {
+        const x = -120 + i + 0.5; if (Math.abs(x) > 80 || cl.HG[i] <= bh) continue; const zc = cl.ZC[i];
+        if (this.camps.some((c) => Math.hypot(c.x - x, c.z - zc) < 22 || (c.wallZ !== null && Math.abs(c.wallZ - zc) < 10))) continue;
+        T.normalAt(x, zc - 2.5, _n); if (_n.y < 0.6 || !this.spotFree(x, zc - 0.7, 0.5)) continue; bh = cl.HG[i]; bi = i;
+      }
+      if (bi < 0) return; const x = -120 + bi + 0.5, z = cl.ZC[bi] - 0.7;
+      this.placeRope(x, T.heightAt(x, z) + 0.15, z, Math.min(bh + 1, 13)); n++;
+    });
+    this.naturalRopes = n;
+  }
   // The crashed plane on the beach, a short walk from the first camp: a fuselage section, the tail and an engine, with colliders so you can walk round it and climb on it.
   _wreck() {
     const src = wreckModel(); if (!src) return;
@@ -86,10 +103,7 @@ export class World {
         '  #include <colorspace_fragment>', '}'].join('\n') });
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(420, 24, 12), mat); this.sky.renderOrder = -10; this.sky.frustumCulled = false; this.scene.add(this.sky);
   }
-  _sea() {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(1600, 900), toonMat({ color: 0x4aa7c0, transparent: true, opacity: 0.82 }));
-    m.rotation.x = -Math.PI / 2; m.position.set(0, CFG.seaLevel, 400); this.scene.add(m); this.sea = m;
-  }
+  _sea() { const m = makeSea(this.terrain); this.scene.add(m); this.sea = m; }
 
   // ---- camps, fires, fog walls ---------------------------------------------------------------------------------
   _camps() {
@@ -99,16 +113,30 @@ export class World {
     const fogTex = this._fogTexture();
     for (const c of this.camps) {
       const g = new THREE.Group(); g.position.set(c.x, c.y, c.z); const stat = new THREE.Group(); g.add(stat); c.stat = stat;
-      for (let i = 0; i < 3; i++) { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 1.2, 6), logM); l.rotation.set(Math.PI / 2 - 0.5, 0, 0); l.rotation.order = 'YXZ'; l.rotation.y = i * 2.1; l.position.y = 0.2; stat.add(l); }
-      for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283, s = new THREE.Mesh(new THREE.IcosahedronGeometry(0.2 + (i % 3) * 0.04, 0), stoneM); s.position.set(Math.cos(a) * 0.85, 0.1, Math.sin(a) * 0.85); stat.add(s); }
+      const MODELS = campPart('tent') && campPart('fire') && campPart('flagpole') && campPart('crates') && campPart('stump');
+      if (!MODELS) { for (let i = 0; i < 3; i++) { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 1.2, 6), logM); l.rotation.set(Math.PI / 2 - 0.5, 0, 0); l.rotation.order = 'YXZ'; l.rotation.y = i * 2.1; l.position.y = 0.2; stat.add(l); }
+      for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283, s = new THREE.Mesh(new THREE.IcosahedronGeometry(0.2 + (i % 3) * 0.04, 0), stoneM); s.position.set(Math.cos(a) * 0.85, 0.1, Math.sin(a) * 0.85); stat.add(s); } }
+      else {
+        // the camp as one mesh: fire ring, log seats, a tent with its door toward the fire, the flagpole and a stack of supplies (each camp turns them a little differently)
+        const r0 = (this.camps.indexOf(c) * 1.37) % 6.28, face = (x, z) => Math.atan2(-(0 - x), -(0 - z)), pt = (a, d) => [Math.cos(a) * d, Math.sin(a) * d], put = (name, x, z, ry, s = 1) => ({ obj: campPart(name), x, y: this.terrain.heightAt(c.x + x, c.z + z) - c.y - 0.04, z, ry, s });
+        const tx = -3.4 * Math.cos(r0) - -1.2 * Math.sin(r0), tz = -3.4 * Math.sin(r0) + -1.2 * Math.cos(r0), items = [put('fire', 0, 0, r0)];
+        for (let k = 0; k < 3; k++) { const [x, z] = pt(r0 + 0.8 + k * 2.1, 1.75); items.push(put('stump', x, z, k)); }
+        items.push(put('tent', tx, tz, Math.atan2(tx, tz) + Math.PI, 1.05), put('flagpole', 2.2, 1.0, r0 * 2), put('crates', -1.6 * Math.cos(r0 + 1), 3.9 * Math.sin(r0 + 1) + 1.5, r0 + 0.4));
+        const sa = r0 + 3.4, sx = Math.cos(sa) * 4.6, sz = Math.sin(sa) * 4.6, ga = r0 + 5.2;
+        items.push(put('statue', sx, sz, Math.atan2(-sx, -sz)), put('sign', Math.cos(ga) * 6.2, Math.sin(ga) * 6.2, ga + 1.2), put('lantern', 2.9 * Math.cos(r0 + 0.3), 2.9 * Math.sin(r0 + 0.3), r0));
+        c.statue = { x: c.x + sx, z: c.z + sz, y: this.terrain.heightAt(c.x + sx, c.z + sz) };
+        const col = (lx, ly, lz, r) => this.props.addCollider({ type: 'sph', x: c.x + lx, y: c.y + ly, z: c.z + lz, r, group: 'camp' }), dx = Math.sin(Math.atan2(tx, tz) + Math.PI), dz = Math.cos(Math.atan2(tx, tz) + Math.PI);
+        col(tx + dx * 0.75, 0.75, tz + dz * 0.75, 0.95); col(tx - dx * 0.75, 0.75, tz - dz * 0.75, 0.95); col(sx, c.statue.y - c.y + 0.7, sz, 0.95); col(sx, c.statue.y - c.y + 1.7, sz, 0.55);
+        const body = solidGroup(items); stat.add(body);
+      }
       const fl = new THREE.Group(); fl.visible = false;
       for (let i = 0; i < 4; i++) { const f = new THREE.Mesh(new THREE.ConeGeometry(0.28 - i * 0.04, 1.0 + i * 0.2, 6), i % 2 ? flame2 : flameM); f.position.set((i - 1.5) * 0.08, 0.6, (i % 2 - 0.5) * 0.12); fl.add(f); }
       g.add(fl); c.flame = fl; c.group = g; c.lit = c.id === 'base' ? true : false; fl.visible = c.lit;
       // checkpoint flag
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 3.2, 5), logM); pole.position.set(2.2, 1.6, 1.0); stat.add(pole);
+      if (!MODELS) { const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 3.2, 5), logM); pole.position.set(2.2, 1.6, 1.0); stat.add(pole); }
       const cloth = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.7), toonMat({ color: [0xd9622b, 0x3aa6a0, 0xe0b53a, 0xc43a4c, 0x7a5ac2, 0xf0f0e8][this.camps.indexOf(c)], side: THREE.DoubleSide })); cloth.position.set(2.75, 2.85, 1.0); g.add(cloth); c.cloth = cloth;
       // a tent
-      const tent = new THREE.Mesh(new THREE.ConeGeometry(1.6, 1.8, 4), toonMat({ color: 0xc9a066, flatShading: true })); tent.position.set(-3.4, 0.9, -1.2); tent.rotation.y = 0.8; stat.add(tent);
+      if (!MODELS) { const tent = new THREE.Mesh(new THREE.ConeGeometry(1.6, 1.8, 4), toonMat({ color: 0xc9a066, flatShading: true })); tent.position.set(-3.4, 0.9, -1.2); tent.rotation.y = 0.8; stat.add(tent); }
       sc.add(g); g.updateMatrixWorld(true); g.traverse((o) => { o.matrixAutoUpdate = false; });
       if (c.wallZ !== null) {
         const wall = new THREE.Mesh(new THREE.PlaneGeometry(250, 170), new THREE.MeshBasicMaterial({ map: fogTex, transparent: true, opacity: 0.96, depthWrite: false, fog: false, side: THREE.DoubleSide, color: 0xffffff }));
@@ -116,8 +144,9 @@ export class World {
       }
       if (c.id === 'summit') { // the beacon the flare lights
         const b = new THREE.Group(); b.position.set(0, 0, -4);
-        const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.0, 1.4, 6), stoneM); plinth.position.y = 0.7; b.add(plinth);
-        const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.5, 0.4, 8), stoneM); bowl.position.y = 1.55; b.add(bowl);
+        if (campPart('beacon')) b.add(solidGroup([{ obj: campPart('beacon') }])); else {
+          const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.0, 1.4, 6), stoneM); plinth.position.y = 0.7; b.add(plinth);
+          const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.5, 0.4, 8), stoneM); bowl.position.y = 1.55; b.add(bowl); }
         const bf = new THREE.Group(); bf.visible = false; for (let i = 0; i < 5; i++) { const f = new THREE.Mesh(new THREE.ConeGeometry(0.4 - i * 0.04, 2.4 + i * 0.5, 6), i % 2 ? flame2 : flameM); f.position.set((i - 2) * 0.15, 2.8, 0); bf.add(f); } b.add(bf);
         g.add(b); c.beacon = { group: b, flame: bf, lit: false, pos: new THREE.Vector3(c.x, c.y, c.z - 4) };
       }
@@ -135,7 +164,12 @@ export class World {
   // True when no tree, rock or bush collider is within r of the spot (used so crates, items and lava never spawn inside them).
   spotFree(x, z, r) { let ok = true; this.props.near(x, z, r + 4, (c) => { if (Math.hypot(c.x - x, c.z - z) < c.r + r) ok = false; }); return ok; }
   nearestCamp(p, maxD = 1e9) { let best = null, bd = maxD; for (const c of this.camps) { const d = Math.hypot(p.x - c.x, p.z - c.z); if (d < bd) { bd = d; best = c; } } return best ? { camp: best, d: bd } : null; }
-  lightCamp(c) { c.lit = true; c.flame.visible = true; if (c.wall) c.opening = true; if (c.id !== 'base') this.checkpoint = c; }
+  // Light a camp's fire. Like the real game, food is left stuck in the ground by the fire when it catches: a marshmallow or a hot dog for every player.
+  lightCamp(c, players = 1) {
+    if (c.lit && c.fed) return; c.lit = true; c.flame.visible = true; if (c.wall) c.opening = true; if (c.id !== 'base') this.checkpoint = c;
+    if (c.fed) return; c.fed = true; const k = this.camps.indexOf(c), r = mulberry32(this.seed ^ (0xf00d + k * 77));
+    for (let i = 0; i < Math.max(1, Math.min(4, players)); i++) { const a = 0.9 + i * 0.75 + (k * 1.37) % 6.28, d = 2.4 + r() * 0.4, x = c.x + Math.cos(a) * d, z = c.z + Math.sin(a) * d, kind = r() < 0.625 ? 'marshmallow' : 'hotdog'; if (!this.items.some((e) => e.id === 'cf' + k + '_' + i)) this.dropItem(makeItem(kind), x, z, true, null, undefined, 'cf' + k + '_' + i); }
+  }
   fogWallBlocks(z) { // the first closed wall ahead: you cannot pass it until its camp's fire is lit
     for (const c of this.camps) if (c.wall && c.wallOpen < 0.98 && z < c.wallZ + 0.6 && z > c.wallZ - 40) return c.wallZ + 0.6;
     return null;
@@ -145,8 +179,8 @@ export class World {
   _lava() {
     const T = this.terrain, rnd = mulberry32(this.seed ^ 0x1a7a), lavaM = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff6a1a).multiplyScalar(3.4), fog: false });
     const rimM = toonMat({ color: 0x1e1615 });
-    const t0 = 0.64, t1 = 0.8; let tries = 0;
-    while (this.lava.length < 16 && tries++ < 1600) {
+    const t0 = 0.56, t1 = 0.86; let tries = 0;
+    while (this.lava.length < 22 && tries++ < 2000) {
       const relax = Math.min(1, tries / 1200);       // the mountain is steep, so flat spots are rare: the longer the search, the more tilt a pool may sit on
       const t = t0 + rnd() * (t1 - t0), z = 40 - t * 1000, x = (rnd() - 0.5) * 190, r = 2 + rnd() * 3.6;
       if (Math.abs(x) > 100) continue; if (this.camps.some((c) => Math.hypot(c.x - x, c.z - z) < r + 22)) continue; if (!this.spotFree(x, z, r + 1.2)) continue;
@@ -180,7 +214,7 @@ export class World {
     }
     // luggage at each camp, so a rest always means supplies
     const free = (x, z, r) => { for (let k = 0; k < 12; k++) { const a = k * 0.9, d = k * 0.35; if (this.spotFree(x + Math.cos(a) * d, z + Math.sin(a) * d, r)) return [x + Math.cos(a) * d, z + Math.sin(a) * d]; } return [x, z]; };
-    for (const c of this.camps) place(...free(c.x + 4.2 + (rnd() - 0.5), c.z + 3.4, 1.1), c.id === 'base' ? 'shore' : c.id === 'summit' ? 'crown' : c.id, c.id === 'ember' ? 'flare' : c.id === 'summit' ? 'flare' : null);
+    for (const c of this.camps) place(...free(c.x + 4.2 + (rnd() - 0.5), c.z + 3.4, 1.1), c.id === 'base' ? 'shore' : c.id === 'summit' ? 'crown' : c.id, c.id === 'kiln' ? 'flare' : c.id === 'summit' ? 'flare' : null);
     // the first backpack and a little food lie near the start
     const b0 = this.camps[0];
     this.dropItem(makeItem('backpack'), b0.x - 2.6, b0.z + 2.6, true); this.dropItem(makeItem('trailberry'), b0.x - 1.2, b0.z + 3.4, true); this.dropItem(makeItem('bandage'), b0.x - 3.6, b0.z + 3.8, true);
@@ -321,7 +355,7 @@ export class World {
     this.terrain.normalAt(x, z, _n);
     if (b.id === 'shore') return y < 1.2 ? 'wet' : _n.y < 0.8 ? 'rock' : 'sand';
     if (_n.y < 0.8) return 'rock';
-    return b.id === 'canopy' || b.id === 'roots' ? 'grass' : b.id === 'frost' ? 'snow' : b.id === 'ember' ? 'ash' : b.id === 'mesa' ? 'sand' : 'stone';
+    return b.id === 'canopy' || b.id === 'roots' ? 'grass' : b.id === 'frost' ? 'snow' : b.id === 'ember' || b.id === 'kiln' ? 'ash' : b.id === 'mesa' ? 'sand' : 'stone';
   }
   lavaAt(x, z) { for (const l of this.lava) if (Math.hypot(l.x - x, l.z - z) < l.r + 0.3) return l; return null; }
 
@@ -348,6 +382,7 @@ export class World {
     if (id === 'mesa') heat = 0.85 + 0.15 * Math.sin(this.time * 0.15);
     if (id === 'frost') snow = (this.time % 60 < 32) ? 1 : 0.18;
     if (id === 'ember') heat = 1;
+    if (id === 'kiln') heat = 1;
     if (id === 'crown') gust = clamp(0.35 + 0.65 * Math.sin(this.time * 0.37) * Math.sin(this.time * 0.11 + 1), 0, 1);
     const w = this.weather, k = Math.min(1, dt * 0.6);
     w.rain += (rain - w.rain) * k; w.snow += (snow - w.snow) * k; w.heat += (heat - w.heat) * k; w.gust += (gust - w.gust) * k; w.wind = e.wind * (0.6 + 0.4 * Math.sin(this.time * 0.5)) + w.gust;
@@ -402,7 +437,7 @@ export class World {
     }
     for (const c of this.crates) if (c.opened && c.openT < 1) { c.openT = Math.min(1, c.openT + dt * 3); c.lid.rotation.x = -c.openT * 1.9; }
     // sea
-    this.sea.material.opacity = 0.8; this.sea.position.y = CFG.seaLevel + Math.sin(this.time * 0.8) * 0.04;
+    this.sea.material.uniforms.uTime.value = this.time; this.sea.position.y = CFG.seaLevel + Math.sin(this.time * 0.8) * 0.02;
   }
   setShadows(on) { this.shadowsOn = on; this.sun.castShadow = on; }
 }

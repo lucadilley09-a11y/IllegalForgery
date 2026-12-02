@@ -48,25 +48,33 @@ export class Terrain {
   // Decide where camps, fog walls and cliffs go, before any height is computed.
   _plan() {
     const rnd = mulberry32(this.seed ^ 0x5eed), n = this.noise;
-    const campT = [0.02, 0.155, 0.375, 0.595, 0.795, 0.985];
-    const ids = ['base', 'shore', 'canopy', 'frost', 'ember', 'summit'];
+    // The day's character (its own random stream, so the rest of the layout is unchanged): how the mountain is shaped sideways, how tall it is, how many wall bands it has.
+    const classic = typeof location !== 'undefined' && /[?&]classic=1/.test(location.search), sr = mulberry32(this.seed ^ 0x5ba9e);
+    const pickShape = sr(), jr = sr(), ph1 = sr() * 100, ph2 = sr() * 100;
+    this.shape = classic ? 'open' : pickShape < 0.34 ? 'open' : pickShape < 0.67 ? 'ridge' : 'gorge';       // a narrow exposed spine, a walled-in gorge, or the open slope
+    this.rise = CFG.mountain.rise * (classic ? 1 : 0.92 + 0.2 * jr);
+    this.bandJit = classic ? [0, 0, 0, 0, 0] : [0, 1, 2, 3, 4].map(() => (sr() < 0.3 ? -1 : sr() > 0.72 ? 1 : 0));
+    const SA = this.shape === 'open' ? 0 : 14 + 10 * jr;
+    this.spine = (z) => SA * (0.65 * Math.sin(z / 95 + ph1) + 0.35 * Math.sin(z / 41 + ph2));            // where the way up runs sideways at each height
+    const campT = [0.02, 0.125, 0.325, 0.525, 0.705, 0.855, 0.985];
+    const ids = ['base', 'shore', 'canopy', 'frost', 'ember', 'kiln', 'summit'];
     campT.forEach((t, k) => {
-      const x = k === 0 ? 0 : Math.round((rnd() - 0.5) * 50);
-      this.camps.push({ id: ids[k], x, z: Math.round(zOfT(t)), t, wallZ: k > 0 && k < 5 ? Math.round(zOfT(BIOMES[k - 1].t1 - 0.012)) : null, lit: k === 0 });
+      const x = k === 0 ? 0 : Math.round((rnd() - 0.5) * 50 * (this.shape === 'open' ? 1 : 0.3) + (this.shape === 'open' ? 0 : this.spine(zOfT(t))));
+      this.camps.push({ id: ids[k], x, z: Math.round(zOfT(t)), t, wallZ: k > 0 && k < 6 ? Math.round(zOfT(BIOMES[k - 1].t1 - 0.012)) : null, lit: k === 0 });
     });
-    const plan = CFG.mountain.bands.map((n, i) => [i, n]);
+    const plan = CFG.mountain.bands.map((n, i) => [i, Math.max(1, n + (i === 0 ? 0 : this.bandJit[i]))]);
     for (const [bi, count] of plan) {
       const b = BIOMES[bi];
       const lo = b.t0 + (bi === 0 ? 0.045 : 0.045), hi = b.t1 - 0.085;
       for (let c = 0; c < count; c++) {
         const t = lo + (hi - lo) * ((c + 0.5 + (rnd() - 0.5) * 0.45) / count);
         const style = rnd();
-        const mesa = b.id === 'mesa', total = (bi === 0 ? 7 : 9 + rnd() * 5) * (bi === 3 ? 1.05 : 1) * (mesa ? 1.12 : 1) * (bi === 0 ? 1 : CFG.mountain.cliffMul);
+        const mesa = b.id === 'mesa', total = (bi === 0 ? 7 : 9 + rnd() * 5) * (bi >= 3 && bi <= 4 ? 1.05 : 1) * (mesa ? 1.12 : 1) * (bi === 0 ? 1 : CFG.mountain.cliffMul);
         let steps;
         if (style < (mesa ? 0.42 : 0.22) && bi > 0) steps = [{ dz: 0, h: total * 0.95 }];                      // one sheer wall
         else if (style < 0.65) steps = [{ dz: 0, h: total * 0.5 }, { dz: -(3.5 + rnd() * 2), h: total * 0.5 }]; // two steps and a ledge
         else steps = [{ dz: 0, h: total * 0.36 }, { dz: -(3 + rnd() * 2), h: total * 0.34 }, { dz: -(7 + rnd() * 2.5), h: total * 0.3 }];
-        const z0 = zOfT(t), lane = (rnd() - 0.5) * 120;       // every cluster of walls has one lane where they are all low: a guaranteed way up
+        const z0 = zOfT(t), lane = this.shape === 'open' ? (rnd() - 0.5) * 120 : this.spine(zOfT(t)) + (rnd() - 0.5) * 30;       // every cluster of walls has one lane where they are all low: a guaranteed way up
         for (const s of steps) {
           const k = this.cliffs.length;
           const ZC = new Float32Array(W1), HG = new Float32Array(W1);
@@ -88,10 +96,10 @@ export class Terrain {
     const n = this.noise, H = this.H;
     for (let j = 0; j <= NZ; j++) {
       const z = Z0 + j, t = tOfZ(z), bi = biomeIndex(t), b = BIOMES[bi];
-      const nb = BIOMES[Math.min(bi + 1, 4)], kb = bi < 4 ? smoothstep(b.t1 - 0.02, b.t1, t) : 0;
+      const nb = BIOMES[Math.min(bi + 1, BIOMES.length - 1)], kb = bi < BIOMES.length - 1 ? smoothstep(b.t1 - 0.02, b.t1, t) : 0;
       const amp = lerp(b.amp, nb.amp, kb), ramp = lerp(b.rockAmp, nb.rockAmp, kb);
       const fade = smoothstep(0.0, 0.05, t);
-      const base = -3 + CFG.mountain.rise * t;
+      const base = -3 + this.rise * t;
       for (let i = 0; i < W1; i++) {
         const x = X0 + i;
         let h = base;
@@ -103,9 +111,10 @@ export class Terrain {
           if (z < zc - cl.w) h += cl.HG[i];
           else if (z < zc + cl.w) h += cl.HG[i] * (1 - smoothstep(zc - cl.w, zc + cl.w, z));
         }
+        if (this.shape !== 'open') { const d = Math.abs(x - this.spine(z)), f = fade * smoothstep(0.03, 0.1, t); h += f * (this.shape === 'ridge' ? -20 * smoothstep(22, 62, d) : 24 * smoothstep(24, 58, d)); }      // the spine sinks away at its sides, or the gorge rises around it
         const ax = Math.abs(x);
         h += 150 * smoothstep(80, 114, ax) * (0.75 + 0.5 * n.n2(x / 9, z / 9));
-        const e = tOfZ(z) - 0.97; // the summit rolls over so there is a clear top
+        const e = tOfZ(z) - 0.975; // the summit rolls over so there is a clear top
         if (e > 0) h -= 70 * smoothstep(0, 0.03, e);
         H[j * W1 + i] = h;
       }
@@ -233,7 +242,7 @@ export class Terrain {
   lodStats() { const o = [0, 0, 0, 0]; let hidden = 0; for (const m of this.chunks) { if (m.visible) o[m.userData.lod]++; else hidden++; } return { levels: o, hidden }; }
 
   _color(out, x, z, h, ny, n, camps) {
-    const t = tOfZ(z), bi = biomeIndex(t), b = BIOMES[bi], nb = BIOMES[Math.min(4, bi + 1)];
+    const t = tOfZ(z), bi = biomeIndex(t), b = BIOMES[bi], nb = BIOMES[Math.min(BIOMES.length - 1, bi + 1)];
     const k = bi < 4 ? smoothstep(b.t1 - 0.012, b.t1 + 0.004, t) : 0;
     const mixc = (key) => [lerp(b[key][0], nb[key][0], k), lerp(b[key][1], nb[key][1], k), lerp(b[key][2], nb[key][2], k)];
     const g1 = mixc('groundF'), g2 = mixc('ground2F'), r1 = mixc('rockF'), r2 = mixc('rock2F');

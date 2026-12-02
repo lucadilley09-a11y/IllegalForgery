@@ -116,7 +116,9 @@ function build(T) {
   { const t = new Tpl(); t.add(cyl(0.2, 0.17, 4.2, 9), col(0x9a8f7c), { rz: Math.PI / 2, y: 0.32, jitter: 0.2, seed: 2 }); t.add(cyl(0.1, 0.08, 1.4, 6), col(0x8a7f6c), { rz: Math.PI / 2 + 0.5, x: 0.6, y: 0.2, z: 0.2, jitter: 0.2, seed: 3 }); T.driftwood = { tpl: t.done() }; }
   { const t = new Tpl(), IC = col(0xbfe7f5); for (let i = 0; i < 4; i++) t.add(cone(0.35, 1.8 + i * 0.5, 5), IC, { x: Math.cos(i * 1.6) * 0.5, z: Math.sin(i * 1.6) * 0.5, rx: Math.sin(i) * 0.25, rz: Math.cos(i) * 0.25, jitter: 0.3, seed: i }); T.ice = { tpl: t.done() }; }
 }
-build(T); DQ = 0.5; build(TF); DQ = 1;     // full-detail templates, then the cheap far versions of the same shapes
+build(T); DQ = 0.5; build(TF); DQ = 1;
+// The Kiln has the Caldera's black stone, so it shares its shapes (the shapes are looked up by name, so give it the same ones)
+for (const tab of [T, TF]) for (const k of Object.keys(tab)) if (/^(rock|stack|spire)_ember/.test(k)) tab[k.replace('_ember', '_kiln')] = tab[k];     // full-detail templates, then the cheap far versions of the same shapes
 
 // The Blender-made trees, rocks and plants (assets/props.glb) replace the built-in shapes one by one: every shape in the file (name, and name_lo for the cheap
 // far version) swaps in its mesh, with the colours and the wind-sway weights painted into it. Colliders stay as they are. If the file fails to load, nothing changes.
@@ -152,6 +154,7 @@ const TABLES = {
   ember: [['dead0', 4], ['dead1', 3], ['stack_ember0', 3], ['stack_ember1', 2], ['stack_ember2', 2], ['rock_ember0', 4], ['rock_ember1', 3], ['spire_ember0', 2]],
   crown: [['stack_crown0', 3], ['stack_crown1', 2], ['stack_crown2', 2], ['rock_crown0', 3], ['rock_crown1', 2], ['spire_crown0', 2], ['tuftDry', 3]],
   // the biomes a day can pick instead of the Tropics and the Alpine (their shapes are made in Blender; the colliders are set here)
+  kiln: [['dead0', 3], ['dead1', 2], ['stack_kiln0', 3], ['stack_kiln1', 2], ['stack_kiln2', 2], ['rock_kiln0', 4], ['rock_kiln1', 3], ['spire_kiln0', 3], ['spire_kiln1', 1]],
   mesa: [['cactus0', 5], ['cactus1', 4], ['cactus2', 3], ['cactusRound', 4], ['butte0', 2], ['butte1', 1], ['rock_mesa0', 3], ['rock_mesa1', 3], ['stack_mesa0', 2], ['stack_mesa1', 2], ['dryBush', 9], ['tuftDry', 10], ['spire_mesa0', 2], ['spire_mesa1', 1]],
   roots: [['twisted0', 5], ['twisted1', 4], ['twisted2', 3], ['rootArch0', 2], ['rootArch1', 2], ['mushroom0', 5], ['mushroom1', 4], ['rootMound', 4], ['rock_roots0', 3], ['rock_roots1', 3], ['stack_roots0', 2], ['fern', 8], ['bush', 3], ['tuftGreen', 6], ['thorn', 3]],
 };
@@ -170,7 +173,7 @@ export function creatureGeometry(name) { return CREATURE_GEO[name] || null; }
 // true when a sphere is completely inside the ground (such a collider could never be touched, and the shape would be invisible)
 const _bo = {}; function buriedAt(tr, x, y, z, r) { return tr.closest(x, y, z, 0.05, _bo) && _bo.dist < -(r + 1.0); }
 const SMALL = new Set(['dryBush', 'grass', 'fern', 'bush', 'thorn', 'driftwood', 'ice', 'tuftDry', 'tuftGreen', 'bigleaf']);
-const DENSITY = { shore: 56, canopy: 80, frost: 44, ember: 32, crown: 22, mesa: 42, roots: 84 };
+const DENSITY = { kiln: 30, shore: 56, canopy: 80, frost: 44, ember: 32, crown: 22, mesa: 42, roots: 84 };
 const MATERIAL_TINT = { frost: 1 };
 
 let _detail = null;

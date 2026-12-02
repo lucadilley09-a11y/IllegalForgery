@@ -213,7 +213,7 @@ class Game {
     if (m.k === 'crate') { const c = W.crates[m.i]; if (c) { W.openCrate(c); this.audio.open(); } }
     else if (m.k === 'pick') { const it = W.itemById(m.id); if (it) W.removeItemEntity(it); }
     else if (m.k === 'drop') W.dropItem(m.item, m.x, m.z, false, { x: m.vx, y: m.vy, z: m.vz }, m.y, m.id);
-    else if (m.k === 'fire') { const c = W.camps[m.i]; if (c && !c.lit) { W.lightCamp(c); this.audio.ignite(); this.hud.toast('A teammate lit the fire'); } }
+    else if (m.k === 'fire') { const c = W.camps[m.i]; if (c && !c.lit) { W.lightCamp(c, this.net?.roster?.length || 1); this.audio.ignite(); this.hud.toast('A teammate lit the fire'); } }
     else if (m.k === 'rope') { W.placeRope(m.x, m.y, m.z, m.len); this.party?.av.get(m.from)?.kick(); }
     else if (m.k === 'piton') { this.party?.av.get(m.from)?.kick(); W.placePiton(m.x, m.y, m.z, new THREE.Vector3(m.nx, m.ny, m.nz)); }
     else if (m.k === 'win') { const c = W.camps.find((c) => c.beacon); if (c) { c.beacon.lit = true; c.beacon.flame.visible = true; } this.won = true; this.winT = 0; this.badges.award('summit'); }
@@ -284,6 +284,7 @@ class Game {
     if (this.party) for (const [idx, a] of this.party.down()) consider('revive', { idx }, a.root.position.x, a.root.position.y + 0.4, a.root.position.z, 3.6, [held && ITEMS[held.id].kind === 'heal' ? 'revive' : 'needs a healing item', a.name]);
     for (const c of W.camps) {
       const d = Math.hypot(c.x - P.pos.x, c.z - P.pos.z); if (d > 5) continue;
+      if (c.statue && c.lit && this.party && this.party.down().length) consider('statue', c, c.statue.x, c.statue.y + 1.5, c.statue.z, 4.5, ['revive fallen friends', 'ancient statue']);
       if (!c.lit) consider('fire', c, c.x, c.y + 0.4, c.z, 5, ['light', 'campfire']);
       else if (held && ITEMS[held.id].cook) consider('cook', c, c.x, c.y + 0.5, c.z, 5, ['cook ' + itemName(held).toLowerCase(), 'campfire']);
       if (c.beacon && !c.beacon.lit) { const b = c.beacon.pos; if (held && held.id === 'flare') consider('beacon', c, b.x, b.y + 1.5, b.z, 5, ['light the flare', 'summit beacon']); else if (Math.hypot(b.x - P.pos.x, b.z - P.pos.z) < 6) consider('beaconHint', c, b.x, b.y + 1.5, b.z, 6, ['', 'summit beacon: needs a flare']); }
@@ -294,7 +295,8 @@ class Game {
     const W = this.world, P = this.player; if (!t) return;
     if (t.type === 'item') { const it = t.obj; if (this.inv.add(it.inst)) { this.net?.send({ t: 'ev', k: 'pick', id: it.id }); W.removeItemEntity(it); this.audio.pickup(); this.stats.items++; this.hud.toast('Picked up ' + itemName(it.inst)); } else this.hud.toast('Your hands are full'); }
     else if (t.type === 'crate') { W.openCrate(t.obj); this.net?.send({ t: 'ev', k: 'crate', i: W.crates.indexOf(t.obj) }); this.audio.open(); this.badges.add('luggage', 1, 10, 'luggage10'); }
-    else if (t.type === 'fire') { W.lightCamp(t.obj); this.net?.send({ t: 'ev', k: 'fire', i: W.camps.indexOf(t.obj) }); this.badges.award('fire'); this.audio.ignite(); this.hud.toast(t.obj.wall ? 'The fire catches. The fog ahead begins to lift.' : 'The fire catches.'); this.checkpointToast(t.obj); }
+    else if (t.type === 'fire') { W.lightCamp(t.obj, this.net?.roster?.length || 1); this.net?.send({ t: 'ev', k: 'fire', i: W.camps.indexOf(t.obj) }); this.badges.award('fire'); this.audio.ignite(); this.hud.toast(t.obj.wall ? 'The fire catches. The fog ahead begins to lift.' : 'The fire catches.'); this.checkpointToast(t.obj); }
+    else if (t.type === 'statue') { for (const [idx] of this.party.down()) this.net?.send({ t: 'ev', k: 'revive', to: idx, statue: 1 }); this.audio.heal(); this.badges.award('statue'); this.hud.toast('The statue glows. Your friends wake up.'); }
     else if (t.type === 'cook') { const h = this.inv.held(); if (h.cooked < 3) { h.cooked++; this.badges.award('cook'); this.audio.eat(); this.hud.toast(h.cooked === 1 ? 'Cooked: twice as filling' : h.cooked === 2 ? 'Overdone' : 'Burnt to a crisp'); } }
     else if (t.type === 'revive') { const h = this.inv.held(); if (h && ITEMS[h.id].kind === 'heal') { this.inv.removeHeld(); this.net?.send({ t: 'ev', k: 'revive', to: t.obj.idx }); this.audio.heal(); this.hud.toast('You helped them up'); } else this.hud.toast('Hold a bandage or first aid kit to revive'); }
     else if (t.type === 'beacon') { const h = this.inv.held(); this.inv.removeHeld(); t.obj.beacon.lit = true; t.obj.beacon.flame.visible = true; this.won = true; this.net?.send({ t: 'ev', k: 'win' }); this.badges.award('summit'); this.winT = 0; this.audio.ignite(); this.audio.win(); this.hud.toast('The beacon is lit!'); void h; }
@@ -371,7 +373,7 @@ class Game {
     let coldRate = 0, hotRate = 0;
     if (id === 'frost') coldRate = CFG.cold.base + W.weather.snow * CFG.cold.blizzard * (W.weather.snow > 0.5 ? 1 : 0.1); else if (id === 'crown') coldRate = CFG.cold.base * 2 + W.weather.gust * 0.9;
     if (id === 'mesa') hotRate = W.weather.heat * CFG.hot.base * 0.8;
-    if (id === 'ember') { hotRate = W.weather.heat * CFG.hot.base; for (const l of W.lava) { const d = Math.hypot(l.x - P.pos.x, l.z - P.pos.z) - l.r; if (d < 7) hotRate += CFG.hot.lava * (1 - Math.max(0, d) / 7); } }
+    if (id === 'ember' || id === 'kiln') { hotRate = W.weather.heat * CFG.hot.base; for (const l of W.lava) { const d = Math.hypot(l.x - P.pos.x, l.z - P.pos.z) - l.r; if (d < 7) hotRate += CFG.hot.lava * (1 - Math.max(0, d) / 7); } }
     const regenMul = F.rest ? 0.6 : 1; // hanging from a piton is a rest, but a slower one than sitting on the ground
     sv.update(dt, { exerting: F.exert || P.mode === 'air' || P.mode === 'tumble' || P.mode === 'mantle', regenMul, nearFire: nf, coldRate: nf ? 0 : coldRate, hotRate, weight: this.inv.weight() });
     if (near && near.camp.lit && near.d < 8 && W.checkpoint !== near.camp && near.camp.id !== 'base') { W.checkpoint = near.camp; this.hud.toast('Checkpoint saved'); }

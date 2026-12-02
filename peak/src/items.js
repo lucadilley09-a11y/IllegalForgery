@@ -20,6 +20,8 @@ export const ITEMS = {
     model: () => G(mesh(cyl(0.035, 0.16, 6), 0xeadfc6, 0, 0.08), mesh(new THREE.SphereGeometry(0.12, 9, 6, 0, 6.283, 0, 1.4), 0x5aa8d8, 0, 0.17)) },
   marshmallow: { name: 'Marshmallow', weight: 0.2, kind: 'food', hunger: 10, reserve: 4, cook: true, useTime: 0.6, desc: 'Fluffy. Toast it over a fire for a real boost.',
     model: () => G(mesh(cyl(0.07, 0.14, 10), 0xf6f1ea, 0, 0.07), mesh(cyl(0.01, 0.35, 5), 0x8a6a46, 0, 0.12)) },
+  hotdog: { name: 'Hot Dog', weight: 0.3, kind: 'food', hunger: 16, reserve: 3, cook: true, useTime: 0.9, desc: 'On a stick, ready for the fire. Better hot.',
+    model: () => { const m = mesh(cyl(0.05, 0.3, 10), 0xc8663a, 0, 0.1); m.rotation.z = Math.PI / 2; return G(m, mesh(cyl(0.01, 0.4, 5), 0x8a6a46, 0, 0.1)); } },
   sparkdrink: { name: 'Spark Drink', weight: 0.6, kind: 'drink', reserve: 50, drowsy: 28, useTime: 1.0, desc: 'Reserve stamina on demand, then a drowsy crash.',
     model: () => G(mesh(cyl(0.07, 0.24, 12), 0x39c6d6, 0, 0.12), mesh(cyl(0.072, 0.06, 12), 0xf0f4f6, 0, 0.12), mesh(cyl(0.05, 0.02, 12), 0xcfd6da, 0, 0.25)) },
   bandage: { name: 'Bandage', weight: 0.2, kind: 'heal', injury: 35, useTime: 1.4, desc: 'Mends injury. Falls leave marks only this removes.',
@@ -114,7 +116,7 @@ export class Inventory {
 export const HOLD = {
   _: { w: 0.08, y: -0.1, rx: 0.3, ry: -0.3, scale: 0.9 },
   trailberry: { w: 0.15, y: -0.1, rx: 0.3, ry: -0.3, scale: 1.1 }, sourberry: { w: 0.15, y: -0.1, rx: 0.3, ry: -0.3, scale: 1.1 }, sunfruit: { w: 0.15, y: -0.15, rx: 0.15, ry: 0, scale: 0.95 },
-  glowcap: { w: 0.13, y: -0.13, rx: 0.3, ry: 0, scale: 1.1 }, marshmallow: { w: 0.07, y: -0.1, rx: 0.4, ry: 0, scale: 1 }, sparkdrink: { w: 0.07, y: -0.12, rx: 0.2, ry: 0.4, scale: 1 },
+  glowcap: { w: 0.13, y: -0.13, rx: 0.3, ry: 0, scale: 1.1 }, marshmallow: { w: 0.07, y: -0.1, rx: 0.4, ry: 0, scale: 1 }, hotdog: { w: 0.07, y: -0.1, rx: 0.4, ry: 0, scale: 1 }, sparkdrink: { w: 0.07, y: -0.12, rx: 0.2, ry: 0.4, scale: 1 },
   bandage: { w: 0.11, y: -0.06, rx: 0.35, ry: 0, scale: 1.1 }, antidote: { w: 0.05, y: -0.1, rx: 0.25, ry: 0.4, scale: 1 }, warmstone: { w: 0.17, y: -0.12, rx: 0.1, ry: 0, scale: 1 },
   piton: { w: 0.07, y: -0.17, rx: 0.5, ry: 0, scale: 1.2 }, flare: { w: 0.04, y: -0.17, rx: 0.5, ry: 0, scale: 1 },
   rope: { w: 0.15, y: -0.14, rx: 0.35, ry: 0, scale: 0.8 }, medkit: { w: 0.13, y: -0.08, rx: 0.4, ry: 0, scale: 0.72 }, backpack: { w: 0.11, y: -0.14, rx: 0.25, ry: 0, scale: 0.55 },

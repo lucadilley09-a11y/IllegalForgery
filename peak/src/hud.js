@@ -2,6 +2,7 @@
 // backpack, prompts, toasts, zone banners and the damage overlays.
 import { AFFLICTIONS } from './survival.js';
 import { ITEMS, itemName } from './items.js';
+import { BIOMES } from './biomes.js';
 
 const $ = (id) => document.getElementById(id);
 const SVG = (path, color) => `<svg viewBox="0 0 24 24"><path d="${path}" fill="${color}" stroke="#18200f" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
@@ -70,7 +71,7 @@ export class Hud {
     if (nm !== this.last.nm) { e.slotname.textContent = nm; this.last.nm = nm; }
     this._acts(g, h);
     // place
-    const b = W.env.biome; if (b && b.name !== this.biomeShown) { if (this.biomeShown) this.banner(b.name, 'Stage ' + (W.env.index + 1) + ' of 5'); this.biomeShown = b.name; e.biome.textContent = b.name; }
+    const b = W.env.biome; if (b && b.name !== this.biomeShown) { if (this.biomeShown) this.banner(b.name, 'Stage ' + (W.env.index + 1) + ' of ' + BIOMES.length); this.biomeShown = b.name; e.biome.textContent = b.name; }
     const alt = Math.max(0, Math.round(g.player.pos.y)); if (alt !== this.last.alt) { e.altv.textContent = alt + ' m'; this.last.alt = alt; this.altBar.style.width = Math.min(100, (g.player.pos.y / 330) * 100) + '%'; }
     let hint = ''; if (sv.exhausted) hint = 'Out of breath: rest to grab again'; else if (g.player.flags.atPiton) hint = 'Resting on a piton'; else if (sv.aff.hunger > 40) hint = 'You are hungry'; else if (sv.aff.cold > 30) hint = 'You are freezing: find a fire'; else if (sv.aff.hot > 30) hint = 'You are overheating'; else if (sv.aff.poison > 8) hint = 'Poisoned';
     if (hint !== this.last.hint) { e.hint.textContent = hint; this.last.hint = hint; }

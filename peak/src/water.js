@@ -1,0 +1,59 @@
+// The sea. Colour follows how deep the water is over the sand (a baked depth map of the real terrain): pale turquoise over the shallows, clear teal, then deep blue. White foam
+// breathes in and out along the shore, a second thin streak of foam runs just beyond it, light lines and sparkles drift over the surface. All painted, no reflections.
+import * as THREE from 'three';
+import { CFG } from './config.js';
+
+const X0 = -120, X1 = 120, Z0 = -40, Z1 = 140, RES = 1, MAXD = 8;
+
+export function makeSea(terrain) {
+  const w = (X1 - X0) / RES, h = (Z1 - Z0) / RES, data = new Uint8Array(w * h);
+  for (let j = 0; j < h; j++) {
+    const z = Z0 + (j + 0.5) * RES;
+    for (let i = 0; i < w; i++) {
+      const x = X0 + (i + 0.5) * RES; let y;
+      if (z <= 36) y = terrain.heightAt(x, z); else y = terrain.heightAt(x, 36) - (z - 36) * 0.18;         // past the end of the terrain the seabed keeps falling away
+      data[j * w + i] = Math.max(0, Math.min(255, Math.round((CFG.seaLevel - y) / MAXD * 255)));
+    }
+  }
+  const tex = new THREE.DataTexture(data, w, h, THREE.RedFormat, THREE.UnsignedByteType); tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
+    uTime: { value: 0 }, uDepth: { value: tex }, uRect: { value: new THREE.Vector4(X0, Z0, X1 - X0, Z1 - Z0) },
+    uShallow: { value: new THREE.Color(0x8fe6d2) }, uMid: { value: new THREE.Color(0x35b5c4) }, uDeep: { value: new THREE.Color(0x1f7ea8) }, uFoam: { value: new THREE.Color(0xf4fbf6) }, uSun: { value: new THREE.Color(0xfff2c8) },
+  }]);
+  const mat = new THREE.ShaderMaterial({
+    uniforms, fog: true, transparent: true, depthWrite: false,
+    vertexShader: `varying vec3 vW;
+      #include <fog_pars_vertex>
+      void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; vec4 mvPosition = viewMatrix * wp; gl_Position = projectionMatrix * mvPosition;
+      #include <fog_vertex>
+      }`,
+    fragmentShader: `uniform float uTime; uniform sampler2D uDepth; uniform vec4 uRect; uniform vec3 uShallow, uMid, uDeep, uFoam, uSun; varying vec3 vW;
+      #include <fog_pars_fragment>
+      float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+      void main(){
+        vec2 p = vW.xz, uv = (p - uRect.xy) / uRect.zw; float d = ${MAXD.toFixed(1)};
+        if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) d = texture2D(uDepth, uv).r * ${MAXD.toFixed(1)};
+        float w1 = noise(p * 0.32 + vec2(uTime * 0.10, uTime * 0.06)), w2 = noise(p * 0.9 - vec2(uTime * 0.08, -uTime * 0.12));
+        float dd = d + (w1 * 0.6 + w2 * 0.4 - 0.5) * 0.7;
+        vec3 col = mix(uShallow, uMid, smoothstep(0.05, 2.0, dd)); col = mix(col, uDeep, smoothstep(1.8, 6.5, dd));
+        // soft bands of light and shade drifting over the water, and thin bright caustic lines in the shallows
+        col *= 0.93 + 0.14 * noise(p * 0.18 + uTime * 0.03);
+        float cl = abs(noise(p * 1.15 + vec2(uTime * 0.18, -uTime * 0.13)) - 0.5); col += uSun * 0.2 * (1.0 - smoothstep(0.0, 0.04, cl)) * (1.0 - smoothstep(1.4, 4.2, dd));
+        float sp = noise(p * 3.1 + vec2(uTime * 0.55, uTime * 0.3)) * noise(p * 2.3 - vec2(uTime * 0.35, uTime * 0.5)); col += uSun * 0.4 * smoothstep(0.43, 0.5, sp) * (1.0 - smoothstep(20.0, 90.0, length(vW - cameraPosition)));
+        // surf: the edge breathes in and out; a second streak rolls in behind it
+        float edge = 0.3 + 0.22 * sin(uTime * 0.9 + p.x * 0.23 + w1 * 6.0);
+        float foam = 1.0 - smoothstep(edge - 0.04, edge + 0.14, dd);
+        float streak = 1.0 - smoothstep(0.0, 0.07, abs(dd - (1.1 + 0.4 * sin(uTime * 0.7 + p.x * 0.17 + w2 * 4.0)))); streak *= 0.7 * (0.6 + 0.4 * noise(p * 1.7 + uTime * 0.2));
+        float ft = clamp(foam + streak, 0.0, 1.0) * (0.78 + 0.22 * noise(p * 2.4 + uTime * 0.1));
+        col = mix(col, uFoam, ft);
+        float a = max(mix(0.42, 0.94, smoothstep(0.0, 2.4, dd)), ft);
+        gl_FragColor = vec4(col, a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+  });
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1600, 900, 1, 1), mat); m.rotation.x = -Math.PI / 2; m.position.set(0, CFG.seaLevel, 400); m.renderOrder = 2;
+  return m;
+}

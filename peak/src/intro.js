@@ -7,10 +7,17 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { toonMat } from './toon.js';
 import { mulberry32, clamp, smoothstep } from './rng.js';
 
-let PLANE = null;
+let PLANE = null, CAMP = null;
 export async function loadPlaneModels() {
   try { const g = await new GLTFLoader().loadAsync(new URL('./assets/plane.glb', import.meta.url).href); g.scene.updateMatrixWorld(true); PLANE = g.scene; }
   catch (e) { console.warn('plane models failed to load, the flight is skipped', e); }
+  try { const g = await new GLTFLoader().loadAsync(new URL('./assets/camp.glb', import.meta.url).href); g.scene.updateMatrixWorld(true); CAMP = g.scene; } catch (e) { console.warn('camp models failed to load, using the plain camps', e); }
+}
+export const campPart = (n) => CAMP?.getObjectByName(n) || null;
+// Several parts, each placed ({ obj, x, y, z, ry, s }), baked into one vertex-coloured mesh (one draw call).
+export function solidGroup(items) {
+  const geos = []; for (const it of items) { const g = solidMesh(it.obj, it.recolor || {}).geometry; _m.compose(_p.set(it.x || 0, it.y || 0, it.z || 0), _q.setFromEuler(_e.set(0, it.ry || 0, 0)), _s.setScalar(it.s || 1)); g.applyMatrix4(_m); geos.push(g); }
+  const m = new THREE.Mesh(mergeGeometries(geos, false), toonMat({ vertexColors: true })); m.castShadow = true; m.receiveShadow = true; return m;
 }
 export const hasPlane = () => !!PLANE;
 export const planePart = (n) => PLANE?.getObjectByName(n) || null;
