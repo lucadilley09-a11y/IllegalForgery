@@ -94,9 +94,9 @@ export class Avatar {
     this.head = new THREE.Group(); this.head.position.y = 1.46; this.head.scale.setScalar(1.22);
     const skull = new THREE.Mesh(headGeometry(), toonMat({ color: skin, vertexColors: true })); skull.scale.set(1.04, 1, 1); this.head.add(skull);
     for (const x of [-0.14, 0.14]) {
-      const ring = new THREE.Mesh(new THREE.SphereGeometry(0.115, 16, 10), mat(0x1c2a3a)); ring.position.set(x, 0.05, -0.322); ring.scale.set(0.93, 1.03, 0.4);
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.095, 16, 10), mat(0xffffff)); eye.position.set(x, 0.05, -0.333); eye.scale.set(1, 1.1, 0.45);
-      const pup = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 6), mat(0x1c2a3a)); pup.position.set(x * 0.9, 0.045, -0.358); pup.scale.set(1, 1.1, 0.5); pup.userData.pup = true;
+      const ring = new THREE.Mesh(new THREE.SphereGeometry(0.115, 16, 10), mat(0x1c2a3a)); ring.position.set(x, 0.05, -0.322); ring.scale.set(0.97, 1.06, 0.2);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.095, 16, 10), mat(0xffffff)); eye.position.set(x, 0.05, -0.336); eye.scale.set(1, 1.1, 0.2);
+      const pup = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 6), mat(0x1c2a3a)); pup.position.set(x * 0.9, 0.045, -0.349); pup.scale.set(1, 1.1, 0.3); pup.userData.pup = true;
       this.head.add(ring, eye, pup); (this.eyeRefs ||= []).push({ ring, eye, pup, x });
     }
     this.skull = skull; this.skinHex = skin;
@@ -151,7 +151,7 @@ export class Avatar {
     if (state === this.face) return; this.face = state;
     const E = { '': [1.1, 1.1, 0.045, 1, 1, Math.PI], strain: [0.5, 0.6, 0.03, 1.6, 0.45, Math.PI * 2], drowsy: [0.5, 0.55, -0.02, 0.8, 0.8, Math.PI], sick: [0.9, 0.95, 0.02, 1.5, 0.7, Math.PI * 2], out: [0.08, 0.1, 0.05, 0.9, 0.9, Math.PI * 2], scream: [1.4, 1.5, 0.05, 1.3, 2.0, Math.PI] }[state] || [1.1, 1.1, 0.045, 1, 1, Math.PI];
     this.eyeY = E[0]; this.ringY = E[1];
-    for (const r of this.eyeRefs) { r.eye.scale.set(1, E[0], 0.5); r.ring.scale.set(1, E[1], 0.5); r.pup.position.y = E[2]; r.pup.scale.set(1, state === 'scream' ? 0.7 : 1.1, 0.5); r.pup.visible = state !== 'out'; }
+    for (const r of this.eyeRefs) { r.eye.scale.set(1, E[0], 0.2); r.ring.scale.set(0.97, E[1] * 0.96, 0.2); r.pup.position.y = E[2]; r.pup.scale.set(1, state === 'scream' ? 0.7 : 1.1, 0.3); r.pup.visible = state !== 'out'; }
     this.mouth.scale.set(E[3], E[4], 1); this.mouth.rotation.z = E[5]; this.mb = [E[3], E[4]]; this.pupY = E[2];
     const BR = { '': [0.2, 0], strain: [0.15, 0.5], drowsy: [0.14, -0.25], sick: [0.17, -0.45], out: [0.18, 0], scream: [0.27, -0.3] }[state] || [0.2, 0];   // [height, tilt]: angry-strained, droopy, worried, raised
     for (const b of this.brows) { b.position.y = BR[0]; b.rotation.z = b.userData.s * BR[1]; } this.skull.material.color.setHex(state === 'sick' ? 0x9bbf55 : this.skinHex);

@@ -43,6 +43,10 @@ export class Hands {
     this.arms = [new Arm(-1, scene, SKIN, SLEEVE), new Arm(1, scene, SKIN, SLEEVE)];
     this.heldGroup = new THREE.Group(); scene.add(this.heldGroup); this.model = null; this.hold = null;
     this.nr = {};
+    // your own shoes, seen when you look down: brown shoe, cream sock, a short leg
+    const shoeMat = toonMat({ color: 0x7a4a2c }), sole = toonMat({ color: 0x2b2521 }), sock = toonMat({ color: 0xf1ead6 }), pants = toonMat({ color: 0x55657a });
+    this.feet = [0, 1].map(() => { const g = new THREE.Group(); const sh = new THREE.Mesh(new THREE.SphereGeometry(0.15, 24, 16), shoeMat); sh.scale.set(1, 0.78, 1.5); sh.position.set(0, 0.1, -0.06); const so = new THREE.Mesh(new THREE.SphereGeometry(0.15, 20, 10), sole); so.scale.set(1.04, 0.3, 1.52); so.position.set(0, 0.035, -0.06);
+      const sk = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.115, 0.14, 18), sock); sk.position.set(0, 0.24, 0.07); const lg = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.09, 0.5, 18), pants); lg.position.set(0, 0.57, 0.08); g.add(sh, so, sk, lg); g.visible = false; scene.add(g); return g; });
   }
   // The held item is swapped with a short lower-then-raise animation instead of popping in.
   _syncHeld(inst, dt) {
@@ -142,6 +146,20 @@ export class Hands {
       m.scale.setScalar(m.userData.s0 * (1 - 0.35 * (food ? u : 0)));
       if (kindNow === 'flare' && game.inv.held()?.lit) this.heldGroup.rotateX(Math.sin(this.t * 11) * 0.015);
     } else this.heldGroup.visible = false;
+    // shoes: planted on the ground with the walking stride, hanging when you fall, pressed against the wall when you climb
+    const yaw = P.yaw, cy = Math.cos(yaw), sy = Math.sin(yaw), showFeet = !game.thirdPerson && P.mode !== 'down' && this.arms[0].group.visible !== false;
+    for (let i = 0; i < 2; i++) { const ft = this.feet[i], side = i ? 1 : -1; ft.visible = showFeet; if (!showFeet) continue;
+      if (climbing || roping) {
+        const up = P.climbUp, rt = P.climbRight, n = P.cn, ph = this.t * (spd > 0.2 ? 5 : 0) + i * Math.PI, lift = Math.max(0, Math.sin(ph)) * 0.1 * Math.min(1, P.vel.length() / 2);
+        ft.position.copy(P.chest).addScaledVector(up, -0.95 + lift).addScaledVector(rt, side * 0.17).addScaledVector(n, -0.2); ft.position.y -= 0.1;
+        ft.quaternion.setFromUnitVectors(Z.clone().negate(), d.copy(up).multiplyScalar(0.55).addScaledVector(n, -0.85).normalize());
+      } else {
+        const ph = this.swing + i * Math.PI, stride = 0.3 * Math.min(1.2, walk), lift = Math.max(0, Math.cos(ph)) * 0.12 * Math.min(1, walk), air = P.mode === 'air';
+        const fwd = (air ? 0.05 : Math.sin(ph) * stride) * (F.sprinting ? 1.2 : 1);
+        const x = P.pos.x + cy * side * 0.15 - sy * fwd, z = P.pos.z - sy * side * 0.15 - cy * fwd;
+        ft.position.set(x, Math.max(W.terrain.heightAt(x, z), P.pos.y - 0.4) + (air ? 0.12 + Math.sin(this.t * 6 + i) * 0.03 : lift), z); ft.rotation.set(air ? 0.35 : -lift * 1.2, yaw, 0);
+      }
+    }
     this.hemi.color.copy(W.hemi.color); this.hemi.groundColor.copy(W.hemi.groundColor); this.hemi.intensity = W.hemi.intensity * 0.95; this.key.color.copy(W.sun.color); this.key.intensity = W.sun.intensity * 0.8;
     for (const a of this.arms) a.group.visible = P.mode !== 'down' && !game.thirdPerson;
     if (game.thirdPerson) this.heldGroup.visible = false;
