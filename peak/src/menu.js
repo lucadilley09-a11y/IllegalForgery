@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { mulberry32 } from './rng.js';
 
 function signTexture(label, { w = 512, h = 128, hot = false, icons = 0, seed = 1 } = {}) {
-  const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d'), rnd = mulberry32(seed * 77 + label.length);
+  const cv = document.createElement('canvas'); cv.width = w * 2; cv.height = h * 2; const g = cv.getContext('2d'); g.scale(2, 2); const rnd = mulberry32(seed * 77 + label.length);
   const tip = h * 0.42, base = hot ? '#f4c52c' : '#c8a375', dark = hot ? '#d19a14' : '#a47f55';
   const path = () => { g.beginPath(); g.moveTo(10, 14); g.lineTo(w - tip, 8); g.lineTo(w - 8, h / 2); g.lineTo(w - tip, h - 12); g.lineTo(12, h - 8); g.closePath(); };
   path(); g.fillStyle = base; g.fill();

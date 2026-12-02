@@ -4,7 +4,16 @@ import * as THREE from 'three';
 
 // 1 = full grain (eight texture reads per pixel), 0 = only the broad painted blotches (two reads): the quality ladder flips this on slow GPUs
 export const grainLevel = { value: 1 };
+// The 1024 x 1024 painted detail texture is made once, offline (assets/detail.png): broad brush blotches, chunky variation, fine grit and faint stone cracks, all tiling
+// seamlessly. It is loaded before the world is built; if it cannot load, the small texture made below is used instead.
+let HI = null;
+export async function loadDetailTexture() {
+  if (new URLSearchParams(location.search).has('lowtex')) return;
+  try { const t = await new THREE.TextureLoader().loadAsync(new URL('./assets/detail.png', import.meta.url).href); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true; HI = t; }
+  catch (e) { console.warn('detail texture failed to load, using the small one', e); }
+}
 export function makeDetailTexture(size = 256) {
+  if (HI) return HI;
   const cv = document.createElement('canvas'); cv.width = cv.height = size; const g = cv.getContext('2d'), img = g.createImageData(size, size);
   let s = 90210; const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
   const oct = [[8, 0.5], [16, 0.28], [32, 0.14], [64, 0.08]];

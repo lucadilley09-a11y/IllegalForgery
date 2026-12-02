@@ -32,11 +32,28 @@ const mat = (c, o = {}) => toonMat({ color: c, ...o });
 const basic = (c, o = {}) => new THREE.MeshBasicMaterial({ color: c, ...o });
 const box = (w, h, d, m) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
 const tex = (cv, rx = 1, ry = 1) => { const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.anisotropy = 4; return t; };
-const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; };
+// every picture is drawn at 2x (or 4x for the big tiling floor and carpet) resolution; the drawing code keeps using the logical size
+const canvas = (w, h, S = 2) => { const c = document.createElement('canvas'); c.width = w * S; c.height = h * S; const g = c.getContext('2d'); g.scale(S, S); return [c, g]; };
 const HALL = { x0: -18, x1: 18, z0: -14, z1: 14, h: 9 };
 
-function checkerTexture() { const [c, g] = canvas(256, 256); for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { g.fillStyle = (i + j) % 2 ? '#f6f1e3' : '#e4dcc8'; g.fillRect(i * 64, j * 64, 64, 64); } g.strokeStyle = '#c9bfa6'; g.lineWidth = 2; g.strokeRect(0, 0, 256, 256); return tex(c, 5, 4); }
-function carpetTexture() { const [c, g] = canvas(256, 256); g.fillStyle = '#2d68ad'; g.fillRect(0, 0, 256, 256); g.strokeStyle = '#1f4f8c'; g.lineWidth = 6; for (const [x, y] of [[64, 64], [192, 64], [64, 192], [192, 192], [128, 128]]) for (let r = 14; r < 62; r += 14) { g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke(); } return tex(c, 2, 8); }
+function checkerTexture() {
+  const [c, g] = canvas(256, 256, 4), rnd = mulberry32(31);
+  for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {            // polished stone tiles, each a touch different
+    const d = (i + j) % 2, k = (rnd() - 0.5) * 8; g.fillStyle = `rgb(${(d ? 248 : 222) + k},${(d ? 243 : 213) + k},${(d ? 229 : 190) + k})`; g.fillRect(i * 64, j * 64, 64, 64);
+    const gr = g.createLinearGradient(i * 64, j * 64, i * 64 + 64, j * 64 + 64); gr.addColorStop(0, 'rgba(255,255,255,0.18)'); gr.addColorStop(1, 'rgba(120,100,70,0.08)'); g.fillStyle = gr; g.fillRect(i * 64, j * 64, 64, 64);
+    g.strokeStyle = 'rgba(150,130,95,0.16)'; g.lineWidth = 0.6; for (let v = 0; v < 2; v++) { g.beginPath(); let x = i * 64 + rnd() * 64, y = j * 64 + rnd() * 64; g.moveTo(x, y); for (let s = 0; s < 4; s++) { x += (rnd() - 0.3) * 18; y += (rnd() - 0.3) * 18; g.lineTo(x, y); } g.stroke(); }   // faint veins
+  }
+  for (let n = 0; n < 900; n++) { g.fillStyle = rnd() < 0.5 ? 'rgba(120,100,75,0.16)' : 'rgba(255,255,255,0.32)'; g.fillRect(rnd() * 256, rnd() * 256, 0.5 + rnd() * 0.9, 0.5 + rnd() * 0.9); }      // terrazzo flecks
+  g.strokeStyle = '#bfb396'; g.lineWidth = 1.4; for (let k = 0; k <= 4; k++) { g.beginPath(); g.moveTo(k * 64, 0); g.lineTo(k * 64, 256); g.moveTo(0, k * 64); g.lineTo(256, k * 64); g.stroke(); }   // grout lines
+  g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 0.5; for (let k = 0; k < 4; k++) { g.beginPath(); g.moveTo(k * 64 + 1.2, 0); g.lineTo(k * 64 + 1.2, 256); g.moveTo(0, k * 64 + 1.2); g.lineTo(256, k * 64 + 1.2); g.stroke(); }
+  const t = tex(c, 5, 4); t.anisotropy = 8; return t;
+}
+function carpetTexture() {
+  const [c, g] = canvas(256, 256, 4), rnd = mulberry32(37); g.fillStyle = '#2d68ad'; g.fillRect(0, 0, 256, 256);
+  for (let n = 0; n < 5200; n++) { g.strokeStyle = rnd() < 0.5 ? 'rgba(20,60,120,0.16)' : 'rgba(110,170,225,0.12)'; g.lineWidth = 0.6; const x = rnd() * 256, y = rnd() * 256, a = rnd() * 6.28; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * 3, y + Math.sin(a) * 3); g.stroke(); }      // woven fibres
+  for (const [x, y] of [[64, 64], [192, 64], [64, 192], [192, 192], [128, 128]]) for (let r = 14; r < 62; r += 14) { g.strokeStyle = '#1f4f8c'; g.lineWidth = 6; g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke(); g.strokeStyle = 'rgba(120,175,230,0.35)'; g.lineWidth = 1; g.beginPath(); g.arc(x, y, r + 2.6, 0, 7); g.stroke(); g.strokeStyle = 'rgba(10,40,90,0.3)'; g.beginPath(); g.arc(x, y, r - 2.6, 0, 7); g.stroke(); }
+  const t = tex(c, 2, 8); t.anisotropy = 8; return t;
+}
 function signTexture(text, { w = 512, h = 128, bg = '#2a2118', fg = '#f2e8c8', size = 54 } = {}) { const [c, g] = canvas(w, h); g.fillStyle = bg; g.beginPath(); g.roundRect(4, 4, w - 8, h - 8, 18); g.fill(); g.strokeStyle = '#b9a173'; g.lineWidth = 6; g.stroke(); g.fillStyle = fg; g.font = `400 ${size}px 'Darumadrop One', sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, w / 2, h / 2 + 3); return tex(c); }
 
 export class LobbyPlayer {
@@ -135,7 +152,7 @@ export class Lobby {
     const pad = box(0.7, 0.04, 0.5, mat(0x5a6fd8)); pad.position.set(0, 1.66, 0.12); g.add(pad);
     const stem = box(0.3, 0.3, 0.16, mat(0xf4efe0)); stem.position.set(0, 1.72, -0.18); g.add(stem); // behind the screen, not through it
     const frame = box(1.42, 1.9, 0.14, mat(0xf4efe0)); frame.position.set(0, 2.75, 0); g.add(frame);
-    this.screen = document.createElement('canvas'); this.screen.width = 512; this.screen.height = 700; this.screenTex = new THREE.CanvasTexture(this.screen); this.screenTex.colorSpace = THREE.SRGBColorSpace;
+    this.screen = document.createElement('canvas'); this.screen.width = 1024; this.screen.height = 1400; this.screenTex = new THREE.CanvasTexture(this.screen); this.screenTex.colorSpace = THREE.SRGBColorSpace;
     const scr = new THREE.Mesh(new THREE.PlaneGeometry(1.26, 1.72), basic(0xffffff, { map: this.screenTex })); scr.position.set(0, 2.75, 0.08); g.add(scr);
     const head = box(1.5, 0.5, 0.16, mat(0xf4efe0)); head.position.set(0, 4.0, 0); g.add(head);
     const [hc, hg] = canvas(512, 180); hg.fillStyle = '#f7f2e6'; hg.fillRect(0, 0, 512, 180); hg.fillStyle = '#3f55b4'; hg.font = "400 52px 'Darumadrop One', sans-serif"; hg.textAlign = 'center'; hg.textBaseline = 'middle'; hg.fillText('TRAILHEAD', 256, 66); hg.font = "400 30px 'Darumadrop One', sans-serif"; hg.fillText('AIRLINES', 256, 120);
@@ -160,7 +177,7 @@ export class Lobby {
   }
   // The kiosk screen: gate title, who is here, the code to share.
   redraw() {
-    const c = this.screen, g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height); g.fillStyle = '#f7f2e6'; g.fillRect(0, 0, c.width, c.height);
+    const c = this.screen, g = c.getContext('2d'); g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, 512, 700); g.fillStyle = '#f7f2e6'; g.fillRect(0, 0, 512, 700);
     g.fillStyle = '#3f55b4'; g.beginPath(); g.roundRect(30, 28, 452, 350, 22); g.fill(); g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
     g.font = "400 34px 'Darumadrop One', sans-serif"; g.fillText('GATE 7', 54, 78); g.fillText('MEMBERS', 54, 116);
     g.setLineDash([8, 6]); g.strokeStyle = '#cfd8ff'; g.lineWidth = 3; g.beginPath(); g.moveTo(54, 134); g.lineTo(458, 134); g.stroke(); g.setLineDash([]);

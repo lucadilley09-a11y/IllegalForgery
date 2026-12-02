@@ -18,6 +18,7 @@ import { Menu } from './menu.js';
 import { Net } from './net.js';
 import { Lobby, loadLobbyModels } from './lobby.js';
 import { loadPropModels } from './props.js';
+import { loadDetailTexture } from './detail.js';
 import { Party } from './party.js';
 import { Avatar } from './avatar.js';
 import { grainLevel } from './detail.js';
@@ -65,6 +66,7 @@ class Game {
     await loadItemModels();
     await loadLobbyModels();
     await loadPropModels();
+    await loadDetailTexture();
     const canvas = this.canvas = $('c');
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.pixelRatio = Math.min(devicePixelRatio || 1, 1.25); r.setPixelRatio(this.pixelRatio); r.autoClear = false;

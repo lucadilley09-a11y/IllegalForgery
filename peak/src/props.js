@@ -208,6 +208,7 @@ export class Props {
           const x = x0 + rnd() * CHUNK, z = z0 + rnd() * CHUNK;
           if (Math.abs(x) > 112) continue;
           let nearCamp = false; for (const c of tr.camps) if (Math.hypot(x - c.x, z - c.z) < 14) nearCamp = true;
+          for (const c of tr.camps) if (c.wallZ !== null && Math.abs(z - c.wallZ) < 9 && Math.abs(x - c.x) < 6) nearCamp = true;      // keep the way through each fog wall clear
           if (nearCamp) continue;
           const y = tr.heightAt(x, z); if (y < 0.7 && id === 'shore') continue;
           tr.normalAt(x, z, nrm);
@@ -226,7 +227,7 @@ export class Props {
           const x = x0 + rnd() * CHUNK, z = z0 + rnd() * CHUNK; if (Math.abs(x) > 108) continue;
           tr.normalAt(x, z, nrm); if (nrm.y > 0.55) continue;
           const v = [1, 2, 3, 4][(rnd() * 4) | 0], sc = 0.8 + rnd() * 0.9, R = [1, 1.55, 2.1, 1.35, 1.75][v] * sc, y = tr.heightAt(x, z);
-          const ox = x + nrm.x * R * 0.4, oz = z + nrm.z * R * 0.4; if (!clear(ox, oz, R * 0.8) || tr.camps.some((c) => Math.hypot(ox - c.x, oz - c.z) < 14)) continue;
+          const ox = x + nrm.x * R * 0.4, oz = z + nrm.z * R * 0.4; if (!clear(ox, oz, R * 0.8) || tr.camps.some((c) => Math.hypot(ox - c.x, oz - c.z) < 14 || (c.wallZ !== null && Math.abs(oz - c.wallZ) < 9 && Math.abs(ox - c.x) < 6))) continue;
           const q = { name: T[rid + v] ? rid + v : rid + (1 + (v & 1)), x: ox, y: y + nrm.y * R * 0.4 - R * 0.3, z: oz, rot: rnd() * 6.283, sc, tint: 0.85 + rnd() * 0.25, out: true }; placed.push(q); reg(q.name, q.x, q.y, q.z, q.sc); q.reg = true;
         }
         if (!placed.length) continue;

@@ -108,7 +108,7 @@ export class World {
     this.checkpoint = this.camps[0];
   }
   _fogTexture() {
-    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256; const g = cv.getContext('2d');
+    const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 512; const g = cv.getContext('2d'); g.scale(2, 2);
     g.clearRect(0, 0, 512, 256); const rnd = mulberry32(5);
     for (let i = 0; i < 90; i++) { const x = rnd() * 512, y = rnd() * 256, r = 40 + rnd() * 80, gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(235,240,245,0.55)'); gr.addColorStop(1, 'rgba(235,240,245,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
     g.fillStyle = 'rgba(232,238,243,0.55)'; g.fillRect(0, 0, 512, 256);
