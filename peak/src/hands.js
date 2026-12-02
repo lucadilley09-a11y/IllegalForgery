@@ -52,6 +52,8 @@ export class Hands {
       const sk = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.115, 0.14, 18), sock); sk.position.set(0, 0.24, 0.07); const lg = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.09, 0.5, 18), pants); lg.position.set(0, 0.57, 0.08); g.add(sh, so, sk, lg); g.visible = false; scene.add(g); return g; });
   }
   // Your own first-person arms from a custom model (the same upper arm, forearm and hand pieces the scouts use), or null for the default arms.
+  // your own arms take the colour other players see on your scout (your slot's colour), so first person and third person agree
+  setSkin(hex) { for (const a of this.arms) { if (a.h && a.h.mat) a.h.mat.color.setHex(hex); if (a.tube && a.tube.mesh.material.color) a.tube.mesh.material.color.setHex(hex); } }
   setCustomArms(spec) {
     if (this.cb) { this.scene.remove(this.cb.root); this.cb = null; for (const a of this.arms) { if (a.tube) a.tube.mesh.visible = true; a.hand.visible = true; a.group.visible = a.group.visible; } }
     for (const a of this.arms) a.L1 = a.L2 = 0;

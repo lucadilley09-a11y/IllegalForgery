@@ -12,7 +12,7 @@ const cap = (r, l, c = 5, rs = 14) => geo[r + ':' + l + ':' + c] ||= new THREE.C
 export class Hand {
   constructor(skin, side, simple = false) {
     this.group = new THREE.Group(); this.side = side; this.curl = 0.3; this.simple = simple; this.fingers = [];
-    const m = toonMat({ color: skin }), sw = simple ? 12 : 24, sh = simple ? 8 : 16, rs = simple ? 8 : 14;
+    const m = toonMat({ color: skin }); this.mat = m; const sw = simple ? 12 : 24, sh = simple ? 8 : 16, rs = simple ? 8 : 14;
     const palm = new THREE.Mesh(new THREE.SphereGeometry(0.1, sw, sh), m); palm.scale.set(1.1, 0.5, 1.2); palm.position.z = -0.03; this.group.add(palm);
     const knuckle = new THREE.Mesh(new THREE.SphereGeometry(0.1, sw, sh), m); knuckle.scale.set(1.08, 0.46, 0.55); knuckle.position.z = -0.1; this.group.add(knuckle);
     // the wrist piece: the forearm's round end swells smoothly into the paw

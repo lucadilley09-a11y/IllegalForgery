@@ -20,7 +20,7 @@ import { Lobby, loadLobbyModels } from './lobby.js';
 import { loadPropModels } from './props.js';
 import { loadDetailTexture } from './detail.js';
 import { Party } from './party.js';
-import { Avatar } from './avatar.js';
+import { Avatar, SKINS } from './avatar.js';
 import { grainLevel } from './detail.js';
 import { loadArmRigs } from './armrig.js';
 import { parseModel, buildSpec, saveCustom, loadSavedCustom, toB64, fromB64, MAX_BYTES, MAX_SHARE } from './customchar.js';
@@ -134,7 +134,7 @@ class Game {
     const name = this.playerName(); this.audio.init();
     if (kind === 'offline') { this.net = null; this.lobby.setRoom({ offline: true, code: '', isHost: true, members: [{ name, host: true }] }); this.hud.toast('Welcome to Gate 7'); return; }
     const net = this.net = new Net();
-    net.on('roster', (r) => { this.party.sync(r, net.idx); if (this.cRec) setTimeout(() => this.shareCustom(), 700); this.world.idPrefix = 'p' + net.idx + '_'; this.lobby.setRoom({ offline: false, code: net.code, isHost: net.isHost, members: r.map((p) => ({ name: p.name, host: p.idx === 0 })) }); })
+    net.on('roster', (r) => { this.party.sync(r, net.idx); this.hands.setSkin(SKINS[(net.idx || 0) % 4]); if (this.cRec) setTimeout(() => this.shareCustom(), 700); this.world.idPrefix = 'p' + net.idx + '_'; this.lobby.setRoom({ offline: false, code: net.code, isHost: net.isHost, members: r.map((p) => ({ name: p.name, host: p.idx === 0 })) }); })
       .on('msg', (m) => this.onNet(m)).on('left', () => this.hud.toast('A player left'))
       .on('closed', () => { this.hud.toast('The host left the game'); try { sessionStorage.setItem('peak.msg', 'The host left the game'); } catch { /* storage blocked */ } setTimeout(() => { const u = new URL(location.href); u.searchParams.delete('join'); location.href = u.toString(); }, 1800); }).on('error', (e) => console.warn('net', e.type || e));
     try {

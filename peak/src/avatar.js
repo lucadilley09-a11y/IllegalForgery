@@ -14,7 +14,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const Z = new THREE.Vector3(0, 0, 1), Y = new THREE.Vector3(0, 1, 0), V = (x, y, z) => new THREE.Vector3(x, y, z);
-const SKINS = [0xe9682b, 0x2fa6a0, 0xe84f87, 0xe6b82d];
+export const SKINS = [0xe9682b, 0x2fa6a0, 0xe84f87, 0xe6b82d];
 const SHIRTS = [0x2e6fb5, 0xf2efe4, 0x6b4aa8, 0x3f8f4e];
 const mat = (c) => toonMat({ color: c });
 const _wo = {}, _W1 = new THREE.Vector3(), _W2 = new THREE.Vector3(), _W3 = new THREE.Vector3();
