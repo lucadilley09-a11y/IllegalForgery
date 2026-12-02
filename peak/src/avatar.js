@@ -8,6 +8,7 @@ import { collideProps } from './props.js';
 import { buildItemModel, ITEMS, HOLD } from './items.js';
 import { Hand } from './hand.js';
 import { Tube } from './tube.js';
+import { ArmRig, HandProxy, armRigReady } from './armrig.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
@@ -133,7 +134,8 @@ export class Avatar {
     this.heldId = ''; this.heldGroup = new THREE.Group(); this.root.add(this.heldGroup); this.heldGroup.visible = false; this.wallFn = null; this.useP = 0;
     this.emote = ''; this.emT = 0; this._em = ''; this.groundFn = null; this.mb = [1, 1]; this.pupY = 0.045;
     this.J = { hand: [V(0, 0, 0), V(0, 0, 0)], foot: [V(0, 0, 0), V(0, 0, 0)], elbow: [V(0, 0, 0), V(0, 0, 0)], knee: [V(0, 0, 0), V(0, 0, 0)], sh: [V(0, 0, 0), V(0, 0, 0)], hip: [V(0, 0, 0), V(0, 0, 0)] };
-    this.arms = [limb(0.105, shirt, skin, 0.3), limb(0.105, shirt, skin, 0.3)]; this.hands = [new Hand(skin, -1, true), new Hand(skin, 1, true)]; for (const h of this.hands) h.group.scale.setScalar(1.05); this.legs = [limb(0.12, pants, skin, 0.5, true), limb(0.12, pants, skin, 0.5, true)];
+    if (armRigReady('a')) { this.armRig = new ArmRig('a', skin, shirt); this.arms = this.armRig.sides; this.hands = [new HandProxy(), new HandProxy()]; this.root.add(this.armRig.root); }      // the Blender-made rigged arms
+    else { this.arms = [limb(0.105, shirt, skin, 0.3), limb(0.105, shirt, skin, 0.3)]; this.hands = [new Hand(skin, -1, true), new Hand(skin, 1, true)]; } for (const h of this.hands) h.group.scale.setScalar(1.05); this.legs = [limb(0.12, pants, skin, 0.5, true), limb(0.12, pants, skin, 0.5, true)];
     this.pack = new THREE.Mesh(new RoundedBoxGeometry(0.36, 0.48, 0.2, 5, 0.07), mat(0xd9692e)); this.pack.position.set(0, 0.85, 0.25);
     this.root.add(this.body, this.head, this.pack, ...this.arms.map((a) => a.g), ...this.hands.map((h) => h.group), ...this.legs.map((l) => l.g));
     this.label = this._label(name); this.label.position.y = 2.05; this.root.add(this.label);
@@ -204,7 +206,7 @@ export class Avatar {
       curl = two ? 0.62 : i === 1 ? 0.82 : 0.5;
     } else if (air) { finger.copy(fd); palm.set(-side * 0.3, -1, 0.3); curl = vy < -3 ? 0.05 : 0.3; }
     else { finger.copy(fd).add(_b.set(0, -0.15, -0.1)).normalize(); palm.set(-side, -0.25, 0.25); curl = 0.34 + Math.sin(this.t * 1.3 + i) * 0.03 + Math.min(1, S.spd / 6) * 0.2; }
-    S.curl ||= [0.3, 0.3]; S.spr ||= [0, 0]; S.spr[i] += (((air && !(S.hw > 0.3)) ? 1 : 0) - S.spr[i]) * Math.min(1, dt * 12); h.setSpread(S.spr[i]); S.curl[i] += (curl - S.curl[i]) * Math.min(1, dt * 14); h.setCurl(S.curl[i]); h.orient(finger, palm); h.group.position.copy(J.hand[i]);
+    S.curl ||= [0.3, 0.3]; this.arms[i].commit && (this._commitI = i); S.spr ||= [0, 0]; S.spr[i] += (((air && !(S.hw > 0.3)) ? 1 : 0) - S.spr[i]) * Math.min(1, dt * 12); h.setSpread(S.spr[i]); S.curl[i] += (curl - S.curl[i]) * Math.min(1, dt * 14); h.setCurl(S.curl[i]); h.orient(finger, palm); h.group.position.copy(J.hand[i]); if (this.arms[i].commit) this.arms[i].commit(h);
   }
   _l2w(l, out) { const rp = this.root.position, y = this.root.rotation.y, c = Math.cos(y), s = Math.sin(y); return out.set(rp.x + l.x * c + l.z * s, rp.y + l.y, rp.z - l.x * s + l.z * c); }
   _w2l(w, out) { const rp = this.root.position, y = this.root.rotation.y, c = Math.cos(y), s = Math.sin(y), dx = w.x - rp.x, dz = w.z - rp.z; return out.set(dx * c - dz * s, w.y - rp.y, dx * s + dz * c); }
@@ -421,7 +423,7 @@ export class Avatar {
     this.pack.position.copy(this.body.position).add(_a.set(0, 0.1, 0.27).applyQuaternion(this.torsoQ)); this.pack.quaternion.copy(this.torsoQ);
     const right = _c.set(1, 0, 0).applyQuaternion(this.torsoQ);
     for (let i = 0; i < 2; i++) { const side = i ? 1 : -1, el = pts[i ? P.elR : P.elL].p, ha = pts[i ? P.haR : P.haL].p, kn = pts[i ? P.knR : P.knL].p, ft = pts[i ? P.ftR : P.ftL].p;
-      this.arms[i].set(V(ch.x, ch.y, ch.z).addScaledVector(right, side * 0.2).addScaledVector(up, -0.02), el, ha); { const hh = this.hands[i]; hh.setCurl(0.3); hh.group.position.copy(ha); hh.orient(ha.clone().sub(el).normalize(), right.clone().multiplyScalar(-side)); } this.legs[i].set(V(pel.x, pel.y, pel.z).addScaledVector(right, side * 0.15), kn, ft); }
+      this.arms[i].set(V(ch.x, ch.y, ch.z).addScaledVector(right, side * 0.2).addScaledVector(up, -0.02), el, ha); { const hh = this.hands[i]; hh.setCurl(0.3); hh.group.position.copy(ha); hh.orient(ha.clone().sub(el).normalize(), right.clone().multiplyScalar(-side)); if (this.arms[i].commit) this.arms[i].commit(hh); } this.legs[i].set(V(pel.x, pel.y, pel.z).addScaledVector(right, side * 0.15), kn, ft); }
     this.label.position.copy(hd).add(_a.set(0, 0.75, 0));
   }
 }

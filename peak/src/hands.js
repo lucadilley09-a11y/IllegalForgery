@@ -7,6 +7,7 @@ import { buildItemModel, ITEMS, HOLD } from './items.js';
 import { clamp } from './rng.js';
 import { Hand } from './hand.js';
 import { Tube } from './tube.js';
+import { ArmRig, HandProxy, armRigReady } from './armrig.js';
 
 const mat = (c) => toonMat({ color: c });
 const Z = new THREE.Vector3(0, 0, 1);
@@ -15,11 +16,11 @@ const _S = new THREE.Vector3(), _H = new THREE.Vector3(), _P = new THREE.Vector3
 const lerp = (a, b, t) => a + (b - a) * t, ease = (k) => k * k * (3 - 2 * k), easeOutBack = (k) => 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2);
 
 class Arm {
-  constructor(side, scene, skin, sleeve) {
+  constructor(side, scene, skin, sleeve, rs) {
     this.side = side; this.group = new THREE.Group();
-    this.tube = new Tube(mat(sleeve), 22, 18, 4); this.tube.soft = true;      // first-person arms: one smooth tapered tube with no visible elbow, like the reference                                  // the whole arm is one smooth tube
-    this.h = new Hand(skin, side, false, null); this.hand = this.h.group; this.hand.scale.setScalar(1.15);
-        this.group.add(this.tube.mesh, this.hand); scene.add(this.group);
+    this.rs = rs || null; if (!rs) { this.tube = new Tube(mat(sleeve), 22, 18, 4); this.tube.soft = true; }      // first-person arms: one smooth tapered tube with no visible elbow, like the reference                                  // the whole arm is one smooth tube
+    this.h = rs ? new HandProxy() : new Hand(skin, side, false, null); this.hand = this.h.group; if (!rs) this.hand.scale.setScalar(1.15);
+        if (this.tube) this.group.add(this.tube.mesh, this.hand); scene.add(this.group);
     this.pos = new THREE.Vector3(); this.anchor = null; this.from = new THREE.Vector3(); this.flight = 1; this.has = false; this.elbow = new THREE.Vector3(); this.tgt = new THREE.Vector3();
   }
   put(h, p, q) { const len = Math.max(0.02, p.distanceTo(q)); h.position.copy(p).lerp(q, 0.5); h.quaternion.setFromUnitVectors(Z, d.copy(q).sub(p).normalize()); h.userData.s.scale.set(1, len / 1.2, 1); }
@@ -29,7 +30,7 @@ class Arm {
     const x = (L1 * L1 - L2 * L2 + dist * dist) / (2 * dist), h = Math.sqrt(Math.max(0, L1 * L1 - x * x));
     b.copy(pole).addScaledVector(a, -pole.dot(a)); if (b.lengthSq() < 1e-4) b.set(0, -1, 0); b.normalize();
     c.copy(S).addScaledVector(a, x).addScaledVector(b, h); this.elbow.copy(c);
-    e.copy(S).addScaledVector(a, dist); this.tube.update(S, c, e, 0.112, 0.092, 0.07); this.hand.position.copy(e);
+    e.copy(S).addScaledVector(a, dist); if (this.rs) this.rs.set(S, c, e); else this.tube.update(S, c, e, 0.112, 0.092, 0.07); this.hand.position.copy(e);
   }
 }
 
@@ -39,7 +40,9 @@ export class Hands {
     this.eq = 0; this.eqT = 0; this.kick = 0; this.sw = { x: 0, y: 0, vx: 0, vy: 0 }; this.lastYaw = 0; this.lastPitch = 0; this.vy = 0; this.lag = 0; this.curlL = 0.3; this.curlR = 0.3; this.sprint = 0;
     this.hemi = new THREE.HemisphereLight(0xe8eef2, 0x77705a, 1.5); this.key = new THREE.DirectionalLight(0xfff0d0, 1.8); this.key.position.set(-1, 2, 1.5); scene.add(this.hemi, this.key);
     const SKIN = 0xe9682b, SLEEVE = 0xe9682b; // thick orange arms, like the reference
-    this.arms = [new Arm(-1, scene, SKIN, SLEEVE), new Arm(1, scene, SKIN, SLEEVE)];
+    this.armRig = armRigReady('f') ? new ArmRig('f', SKIN, SKIN) : null; if (this.armRig) scene.add(this.armRig.root);
+    this.arms = [new Arm(-1, scene, SKIN, SLEEVE, this.armRig && this.armRig.sides[0]), new Arm(1, scene, SKIN, SLEEVE, this.armRig && this.armRig.sides[1])];
+    if (this.armRig) { const sync = () => { this.armRig.root.visible = this.arms.some((a) => a._vis); }; for (const a of this.arms) { a._vis = true; Object.defineProperty(a.group, 'visible', { get() { return a._vis; }, set(v) { a._vis = v; sync(); } }); } }   // hiding the arms hides the rig
     this.heldGroup = new THREE.Group(); scene.add(this.heldGroup); this.model = null; this.hold = null;
     this.nr = {};
     // your own shoes, seen when you look down: brown shoe, cream sock, a short leg
@@ -135,7 +138,7 @@ export class Hands {
       if (tr > 0) H.add(d.set(Math.sin(this.t * 37 + i * 2.1), Math.sin(this.t * 43 + i), Math.sin(this.t * 31 + i * 3)).multiplyScalar(0.007 * tr));
       arm.solve(S, H, pole);   // the hand sits at the end of the arm (solve limits the reach), so it can never come away from the forearm
       { const open = !climbing && !roping && P.mode === 'air' && !isHold; this.spr = this.spr || [0, 0]; this.spr[i] += ((open ? 1 : 0) - this.spr[i]) * Math.min(1, dt * 14); arm.h.setSpread(this.spr[i]); if (open) curl = 0.05; }
-      arm.h.orient(fingerDir, palmDir); this[i ? 'curlR' : 'curlL'] += (curl - this[i ? 'curlR' : 'curlL']) * Math.min(1, dt * 16); arm.h.setCurl(this[i ? 'curlR' : 'curlL']);
+      arm.h.orient(fingerDir, palmDir); this[i ? 'curlR' : 'curlL'] += (curl - this[i ? 'curlR' : 'curlL']) * Math.min(1, dt * 16); arm.h.setCurl(this[i ? 'curlR' : 'curlL']); if (arm.rs) arm.rs.commit(arm.h);
       arm.tgt.copy(H);
     }
     // the item sits in the right hand (or between both hands) following the hand's own orientation, with a tilt so you can see it

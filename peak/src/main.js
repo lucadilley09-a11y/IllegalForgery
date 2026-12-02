@@ -20,6 +20,7 @@ import { Lobby } from './lobby.js';
 import { Party } from './party.js';
 import { Avatar } from './avatar.js';
 import { grainLevel } from './detail.js';
+import { loadArmRigs } from './armrig.js';
 
 const params = new URLSearchParams(location.search);
 const seedName = params.get('seed') || dailySeedName();
@@ -57,6 +58,7 @@ class Game {
   }
 
   async boot() {
+    await loadArmRigs();      // the Blender-made rigged arms (the built-in arms are used if this fails)
     const canvas = this.canvas = $('c');
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.pixelRatio = Math.min(devicePixelRatio || 1, 1.25); r.setPixelRatio(this.pixelRatio); r.autoClear = false;
