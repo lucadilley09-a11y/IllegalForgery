@@ -120,6 +120,7 @@ build(T); DQ = 0.5; build(TF); DQ = 1;     // full-detail templates, then the ch
 
 // The Blender-made trees, rocks and plants (assets/props.glb) replace the built-in shapes one by one: every shape in the file (name, and name_lo for the cheap
 // far version) swaps in its mesh, with the colours and the wind-sway weights painted into it. Colliders stay as they are. If the file fails to load, nothing changes.
+const BIOMES_ROCK = { shore: 1, canopy: 1, frost: 1, ember: 1, crown: 1 };
 function tplFrom(geo) {
   const g = geo.index ? geo.toNonIndexed() : geo, p = g.attributes.position, n = p.count, c = g.attributes.color, sw = g.attributes._sway || g.attributes._SWAY, nm = g.attributes.normal;
   const col = new Float32Array(n * 3), sway = new Float32Array(n), nrm = new Float32Array(n * 3);
@@ -132,6 +133,12 @@ export async function loadPropModels() {
     const gl = await new GLTFLoader().loadAsync(new URL('./assets/props.glb', import.meta.url).href); let n = 0;
     for (const name of Object.keys(T)) for (const [tab, nm] of [[T, name], [TF, name]]) { const o = gl.scene.getObjectByName(tab === TF ? name + '_lo' : name); const mesh = o && (o.isMesh ? o : o.children.find((k) => k.isMesh)); if (mesh && tab[nm]) { tab[nm].tpl = tplFrom(mesh.geometry); n++; } }
     if (!n) console.warn('props.glb had no matching shapes');
+    // extra variants of the same kind (so no two trees or rocks in a row look alike): they share the collider of a similar-sized original and join the same spawn tables
+    const EXTRA = { palm3: 'palm0', palm4: 'palm1', jungle3: 'jungle0', jungle4: 'jungle1', pine3: 'pine0', pine4: 'pine1', dead2: 'dead0' };
+    for (const b of Object.keys(BIOMES_ROCK)) { EXTRA['rock_' + b + '3'] = 'rock_' + b + '1'; EXTRA['rock_' + b + '4'] = 'rock_' + b + '1'; }
+    for (const [ex, base] of Object.entries(EXTRA)) { const o = gl.scene.getObjectByName(ex), lo = gl.scene.getObjectByName(ex + '_lo'); const mesh = (x) => x && (x.isMesh ? x : x.children.find((k) => k.isMesh)); if (!mesh(o) || !T[base]) continue;
+      T[ex] = { ...T[base], tpl: tplFrom(mesh(o).geometry) }; TF[ex] = { ...(TF[base] || T[base]), tpl: tplFrom((mesh(lo) || mesh(o)).geometry) };
+      for (const tab of Object.values(TABLES)) { const e = tab.find((r) => r[0] === base); if (e) { const w = e[1] * 0.4; e[1] -= w; tab.push([ex, w]); } } }       // the new variants take a share of the original's weight, so the mix of trees, rocks and plants stays the same
   } catch (e) { console.warn('prop models failed to load, using the built-in shapes', e); }
 }
 
@@ -218,9 +225,9 @@ export class Props {
         for (let a = 0; a < outs * 3 && placed.filter((q) => q.out).length < outs; a++) {
           const x = x0 + rnd() * CHUNK, z = z0 + rnd() * CHUNK; if (Math.abs(x) > 108) continue;
           tr.normalAt(x, z, nrm); if (nrm.y > 0.55) continue;
-          const v = 1 + ((rnd() * 2) | 0), sc = 0.8 + rnd() * 0.9, R = (1 + v * 0.55) * sc, y = tr.heightAt(x, z);
+          const v = [1, 2, 3, 4][(rnd() * 4) | 0], sc = 0.8 + rnd() * 0.9, R = [1, 1.55, 2.1, 1.35, 1.75][v] * sc, y = tr.heightAt(x, z);
           const ox = x + nrm.x * R * 0.4, oz = z + nrm.z * R * 0.4; if (!clear(ox, oz, R * 0.8) || tr.camps.some((c) => Math.hypot(ox - c.x, oz - c.z) < 14)) continue;
-          const q = { name: rid + v, x: ox, y: y + nrm.y * R * 0.4 - R * 0.3, z: oz, rot: rnd() * 6.283, sc, tint: 0.85 + rnd() * 0.25, out: true }; placed.push(q); reg(q.name, q.x, q.y, q.z, q.sc); q.reg = true;
+          const q = { name: T[rid + v] ? rid + v : rid + (1 + (v & 1)), x: ox, y: y + nrm.y * R * 0.4 - R * 0.3, z: oz, rot: rnd() * 6.283, sc, tint: 0.85 + rnd() * 0.25, out: true }; placed.push(q); reg(q.name, q.x, q.y, q.z, q.sc); q.reg = true;
         }
         if (!placed.length) continue;
         for (const small of [false, true]) {
@@ -229,12 +236,12 @@ export class Props {
             let total = 0; for (const q of list) total += TT[q.name].tpl.n;
             const pos = new Float32Array(total * 3), cl = new Float32Array(total * 3), sw = new Float32Array(total), nr = new Float32Array(total * 3); let o = 0;
             for (const q of list) {
-              const tp = TT[q.name].tpl, cr = Math.cos(q.rot), sr = Math.sin(q.rot), cs = cr * q.sc, sn = sr * q.sc, sy = q.sc;
+              const tp = TT[q.name].tpl, cr = Math.cos(q.rot), sr = Math.sin(q.rot), cs = cr * q.sc, sn = sr * q.sc, st = 0.9 + ((q.rot * 13.37) % 1) * 0.24, sy = q.sc * (SMALL.has(q.name) ? 1 : st), hs = (((q.tint * 91.7) % 1) - 0.5) * 0.14, wide = 0.92 + ((q.rot * 7.11) % 1) * 0.2;
               for (let i = 0; i < tp.n; i++) {
                 const x = tp.pos[i * 3], y = tp.pos[i * 3 + 1], z = tp.pos[i * 3 + 2], nx = tp.nrm[i * 3], nz = tp.nrm[i * 3 + 2];
-                pos[(o + i) * 3] = q.x + x * cs + z * sn; pos[(o + i) * 3 + 1] = q.y + y * sy; pos[(o + i) * 3 + 2] = q.z - x * sn + z * cs;
+                pos[(o + i) * 3] = q.x + (x * cs + z * sn) * wide; pos[(o + i) * 3 + 1] = q.y + y * sy; pos[(o + i) * 3 + 2] = q.z + (-x * sn + z * cs) * (2 - wide);
                 nr[(o + i) * 3] = nx * cr + nz * sr; nr[(o + i) * 3 + 1] = tp.nrm[i * 3 + 1]; nr[(o + i) * 3 + 2] = -nx * sr + nz * cr;
-                cl[(o + i) * 3] = tp.col[i * 3] * q.tint; cl[(o + i) * 3 + 1] = tp.col[i * 3 + 1] * q.tint; cl[(o + i) * 3 + 2] = tp.col[i * 3 + 2] * q.tint; sw[o + i] = tp.sway[i];
+                cl[(o + i) * 3] = tp.col[i * 3] * q.tint * (1 + hs); cl[(o + i) * 3 + 1] = tp.col[i * 3 + 1] * q.tint; cl[(o + i) * 3 + 2] = tp.col[i * 3 + 2] * q.tint * (1 - hs); sw[o + i] = tp.sway[i];
               }
               o += tp.n; if (cnt) count++;
             }

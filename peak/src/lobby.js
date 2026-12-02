@@ -12,7 +12,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 // Every placed copy is merged into one mesh per colour, so the whole set costs only a dozen draw calls. If the file cannot load, the plain hall is used.
 const PRO = {};
 export async function loadLobbyModels() {
-  try { const g = await new GLTFLoader().loadAsync(new URL('./assets/lobby.glb', import.meta.url).href); g.scene.updateMatrixWorld(true); for (const n of ['bench', 'desk', 'suitcase', 'suitcase_s', 'duffel', 'trolley', 'palm', 'vending', 'bin', 'plane']) { const o = g.scene.getObjectByName(n); if (o) PRO[n] = o; } }
+  try { const g = await new GLTFLoader().loadAsync(new URL('./assets/lobby.glb', import.meta.url).href); g.scene.updateMatrixWorld(true); for (const n of ['bench', 'desk', 'suitcase', 'suitcase_s', 'duffel', 'trunk', 'briefcase', 'hatbox', 'rucksack', 'trolley', 'palm', 'vending', 'bin', 'plane']) { const o = g.scene.getObjectByName(n); if (o) PRO[n] = o; } }
   catch (e) { console.warn('lobby models failed to load, using the plain hall', e); }
 }
 class Dress {
@@ -103,17 +103,19 @@ export class Lobby {
   _dress(hang) {
     const s = this.scene, d = new Dress(), PI = Math.PI;
     const CASES = [0xc9372c, 0x2f62a6, 0xf2c14e, 0x3aa6a0, 0x7a4a2e, 0x4a8a4a], RED = [[0xc9372c, 0]];
-    const bag = (n, x, y, z, ry, col) => d.place(n, x, y, z, ry, 1, [[0xc9372c, col]]);
+    const bag = (n, x, y, z, ry, col, sc = 1) => d.place(n, x, y, z, ry, sc, [[0xc9372c, col]]);
     // benches: against the walls, and a row facing the windows
     for (const [x, z, r] of [[-12, -12.6, 0], [-8, 12.6, PI], [13, 12.6, PI], [16.9, -3, -PI / 2], [-16.6, -5, PI / 2], [-16.6, 5, PI / 2]]) { d.place('bench', x, 0, z, r); this._solid(x, z, Math.abs(Math.cos(r)) > 0.5 ? 3 : 1, Math.abs(Math.cos(r)) > 0.5 ? 1 : 3); }
     // check-in desks along the back wall, each with a belt and a scale
     for (const x of [-14.2, -8.6]) { d.place('desk', x, 0, -12.5, 0); this._solid(x + 0.9, -12.5, 5, 2.4); }
     hang('CHECK-IN', -10.6, 6.4, -12.2, 4.4);
-    // luggage: waiting at the desks, by the benches, and on trolleys along the right wall
-    [[-11.6, -10.7, 0.3, 'suitcase', 1], [-12.3, -10.4, -0.2, 'suitcase_s', 2], [-6.7, -10.9, 0.5, 'suitcase', 5], [-6.0, -10.6, 0.1, 'duffel', 3],
-     [-6.4, 11.3, 0.6, 'suitcase', 0], [-5.7, 11.1, 0.1, 'duffel', 3], [-9.8, 11.5, -0.3, 'suitcase_s', 4], [15.6, 11.0, 0.5, 'suitcase_s', 5], [14.9, 11.2, -0.4, 'suitcase', 2],
-     [-15.0, -2.4, 1.2, 'suitcase', 1], [-15.1, 7.6, 0.4, 'duffel', 0]].forEach(([x, z, r, n, c]) => bag(n, x, 0, z, r, CASES[c]));
-    for (const [x, z, k] of [[16.8, 6.5, 0], [16.8, 8.4, 3]]) { d.place('trolley', x, 0, z, PI / 2); bag('suitcase', x, 0.27, z, PI / 2, CASES[k]); this._solid(x, z, 1, 1.1); }
+    // luggage: piles waiting at the desks and by the benches, bags on trolleys along the right wall. Every piece is a different kind, size, colour and angle.
+    const rnd = mulberry32(11), KINDS = ['suitcase', 'suitcase', 'suitcase_s', 'suitcase_s', 'duffel', 'duffel', 'rucksack', 'briefcase', 'hatbox', 'trunk'];
+    const bagAt = (x, z, y = 0, yaw = null) => { const n = KINDS[(rnd() * KINDS.length) | 0], c = CASES[(rnd() * CASES.length) | 0], sc = 0.85 + rnd() * 0.35; return bag(n, x, y, z, yaw === null ? rnd() * 6.28 : yaw + (rnd() - 0.5) * 0.5, c, sc); };
+    for (const [cx, cz, n] of [[-11.6, -10.6, 4], [-6.4, -10.8, 3], [-6.2, 11.2, 4], [-9.8, 11.5, 2], [15.4, 11.0, 3], [-15.0, -2.6, 2], [-15.1, 7.6, 2], [14.2, -5.2, 2]]) {
+      for (let i = 0; i < n; i++) { const x = cx + (rnd() - 0.5) * 1.6, z = cz + (rnd() - 0.5) * 1.1; if (i > 1 && rnd() < 0.5) bagAt(x, z, 0.42 + (rnd() - 0.5) * 0.05); else bagAt(x, z); }
+    }
+    for (const [x, z] of [[16.8, 6.5], [16.8, 8.4]]) { d.place('trolley', x, 0, z, PI / 2); bagAt(x, z, 0.25, PI / 2); if (rnd() < 0.7) bagAt(x + 0.05, z + 0.1, 0.62, PI / 2); this._solid(x, z, 1, 1.1); }
     // vending machines, bins and palms
     for (const z of [-6.6, -5.3]) { d.place('vending', 17.2, 0, z, -PI / 2); } this._solid(17.2, -5.95, 1.1, 2.6);
     for (const [x, z] of [[-4.6, 12.9], [4.0, -13.0], [16.9, 10.2], [-16.9, 1]]) d.place('bin', x, 0, z, 0);

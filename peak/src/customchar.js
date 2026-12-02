@@ -250,6 +250,8 @@ export function buildSpec(obj, quarter = 0) {
 }
 
 // ---- an instance of a spec on one scout (or one pair of first-person arms) ------------------------------------------------------------
+// First person shows the model's own hand, exactly as in the file (fingers curl from its open shape). Switch this on for the plain rounded mitten instead.
+const FP_MITTEN = false;
 const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _d = new THREE.Vector3();
 // A smooth rounded mitten that continues the forearm (swelling a little at the knuckles, a round tip) with a small thumb on the palm side.
 function makeMitten({ r, mat, u, len, palmSign, tz }) {
@@ -267,7 +269,7 @@ export class CustomBody {
     this.spec = spec; this.root = new THREE.Group(); this.nodes = {}; this.k = k;
     this.fing = {};
     this.mit = {}; const skinOnly = armsOnly && Object.entries(spec.pieces).some(([k, ms]) => k.startsWith('arm') && ms.some((m) => m.userData && m.userData.skin));
-    for (const [k, meshes] of Object.entries(spec.pieces)) { if (armsOnly && !k.startsWith('arm')) continue; const g = new THREE.Group(); const mit = armsOnly && /:hand$/.test(k) ? spec.mitten && spec.mitten[k.split(':')[0]] : null;
+    for (const [k, meshes] of Object.entries(spec.pieces)) { if (armsOnly && !k.startsWith('arm')) continue; const g = new THREE.Group(); const mit = FP_MITTEN && armsOnly && /:hand$/.test(k) ? spec.mitten && spec.mitten[k.split(':')[0]] : null;
       if (mit) { const mg = makeMitten(mit); g.add(mg); this.mit[k] = mg; this.root.add(g); this.nodes[k] = g; continue; }
       for (const m of meshes) { if (skinOnly && !(m.userData && m.userData.skin)) continue; const c = new THREE.Mesh(m.geometry, m.material); c.castShadow = true; c.frustumCulled = false; g.add(c); } this.root.add(g); this.nodes[k] = g;
       for (const f of (spec.fingers && spec.fingers[k]) || []) {        // fingers: a knuckle joint and a second joint each
@@ -279,8 +281,8 @@ export class CustomBody {
   curlHand(i, curl, spread = 0) {
     const key = (i ? 'armR' : 'armL') + ':hand', list = this.fing[key], s = i ? -1 : 1; if (this.mit[key]) { this.mit[key].rotation.z = s * curl * 0.4; this.mit[key].scale.set(1 - curl * 0.06, 1 - curl * 0.1, 1); return; } if (!list) return;
     for (const { a, b, f } of list) {
-      if (f.thumb) { a.rotation.set(0, 0, -s * (0.1 + curl * 0.7)); b.rotation.set(0, 0, -s * (0.1 + curl * 0.8)); continue; }
-      const z = Math.sign(f.z) || 0; a.rotation.set(z * spread * 0.22, 0, s * (0.15 + curl * 1.25)); b.rotation.set(0, 0, s * (0.1 + curl * 1.15));
+      if (f.thumb) { a.rotation.set(0, 0, -s * curl * 0.6); b.rotation.set(0, 0, -s * curl * 0.7); continue; }
+      const z = Math.sign(f.z) || 0; a.rotation.set(z * spread * 0.22, 0, s * curl * 1.15); b.rotation.set(0, 0, s * curl * 1.05);
     }
   }
   get ok() { return this.spec.ok; }
