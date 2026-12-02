@@ -2,9 +2,10 @@
 // controller (flat floor, boxes to bump into) and two things to use: the invite kiosk (shows the room code and who has
 // joined) and the boarding gate (the host takes everyone to the mountain).
 import * as THREE from 'three';
+import { toonMat } from './toon.js';
 import { mulberry32 } from './rng.js';
 
-const mat = (c, o = {}) => new THREE.MeshLambertMaterial({ color: c, ...o });
+const mat = (c, o = {}) => toonMat({ color: c, ...o });
 const basic = (c, o = {}) => new THREE.MeshBasicMaterial({ color: c, ...o });
 const box = (w, h, d, m) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
 const tex = (cv, rx = 1, ry = 1) => { const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.anisotropy = 4; return t; };

@@ -18,6 +18,7 @@ import { Menu } from './menu.js';
 import { Net } from './net.js';
 import { Lobby } from './lobby.js';
 import { Party } from './party.js';
+import { Avatar } from './avatar.js';
 
 const params = new URLSearchParams(location.search);
 const seedName = params.get('seed') || dailySeedName();
@@ -46,7 +47,7 @@ class Game {
     const canvas = this.canvas = $('c');
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.pixelRatio = Math.min(devicePixelRatio || 1, 1.25); r.setPixelRatio(this.pixelRatio); r.autoClear = false;
-    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false; // re-rendered only when the sun's view moves (see World.update)
+    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.shadowMap.autoUpdate = false; // re-rendered only when the sun's view moves (see World.update)
     this.scene = new THREE.Scene(); this.handScene = new THREE.Scene(); this.post = new Post(r); this.post.enabled = !params.has('flat');
     this.camera = new THREE.PerspectiveCamera(75, 1, 0.08, 420); this.camera.position.set(0, 3, 30);
     this.settings = Object.assign({ sens: 1, fov: 75, vol: 0.8, mus: 0.5, shadows: true, invert: false }, store.get('settings', {}));
@@ -127,7 +128,7 @@ class Game {
     L.update(dt, inp);
     const bob = P.flags.moving ? Math.abs(Math.sin(t * (P.flags.sprinting ? 12 : 8.5))) * (P.flags.sprinting ? 0.04 : 0.022) : 0;
     cam.position.set(P.pos.x, 1.6 + bob, P.pos.z); cam.rotation.set(P.pitch, P.yaw, 0, 'YXZ');
-    this.party.update(dt); this.hands.update(dt, this._proxy);
+    this.party.update(dt, this.world); this.hands.update(dt, this._proxy);
     const tg = L.target(), pr = this.hud.el.prompt;
     if (tg) { pr.innerHTML = `<div class="nm">${tg.text[1]}</div><div class="ac"><span class="key">E</span>${tg.text[0]}</div>`; pr.classList.add('on'); } else pr.classList.remove('on');
     if (inp.interact && tg) { if (tg.type === 'kiosk') this.showInvite(true); else if (L.isHost) this.startFlight(); else this.hud.toast('Waiting for the host to board'); }
@@ -286,6 +287,7 @@ class Game {
     const W = this.world, P = this.player, sv = this.survival, inp = this.input.frame(), F = P.flags;
     if (this.mode === 'menu') { this.menuTick(dt); return inp; }
     if (this.mode === 'lobby') { this.lobbyTick(dt, inp); return inp; }
+    if (inp.persp && this.mode === 'run') { this.thirdPerson = !this.thirdPerson; $('downscr').classList.toggle('thirdp', this.thirdPerson); this.hud.toast(this.thirdPerson ? 'Third-person view (F5 to go back)' : 'First-person view'); }
     if (inp.debug) { this.hud.el.stats.style.display = this.hud.el.stats.style.display === 'block' ? 'none' : 'block'; }
     if (this.paused || !this.running) { W.update(dt * 0.0, this); return inp; }
     this.stats.time += dt;
@@ -336,12 +338,21 @@ class Game {
     this.hands.update(dt, this);
     const lowSt = sv.stamina < 25 || sv.exhausted ? 1 - sv.stamina / 25 : 0;
     this.audio.update(dt, { altitude: P.pos.y, wind: W.weather.wind, rain: W.weather.rain, snow: W.weather.snow, fireDist: near && near.camp.lit ? near.d : 99, lowStamina: clamp(lowSt, 0, 1), climbing: P.climbing, biome: id });
-    this.netTick(dt, { x: P.pos.x, y: P.pos.y, z: P.pos.z, yaw: P.yaw, mode: P.mode }); this.party?.update(dt);
+    this.netTick(dt, { x: P.pos.x, y: P.pos.y, z: P.pos.z, yaw: P.yaw, mode: P.mode }); this.party?.update(dt, this.world); this.selfAvatarTick(dt);
     this.hud.update(this);
     this.hud.el.cross.classList.toggle('on', P.climbing || !!this.target);
     return inp;
   }
 
+  // Your own body, shown in the third-person view: posed like a teammate's, and it goes limp (ragdoll) when you tumble or pass out.
+  selfAvatarTick(dt) {
+    const P = this.player, av = this.selfAv;
+    if (!this.thirdPerson) { if (av) av.root.visible = false; return; }
+    const a = this.selfAv ||= (() => { const n = new Avatar(this.net?.idx || 0, 'You'); n.label.visible = false; this.scene.add(n.root); return n; })();
+    a.root.visible = true; if (a.root.parent !== this.scene) this.scene.add(a.root);
+    if (P.mode === 'tumble' || P.mode === 'down') { if (!a.ragdoll) { a.root.position.copy(P.pos); a.root.rotation.y = P.yaw; a.startRagdoll(P.vel); } a.ragdollStep(dt, this.world, P.pos); return; }
+    a.root.position.copy(P.pos); a.root.rotation.y = P.yaw; a.pose(dt, Math.hypot(P.vel.x, P.vel.z), P.mode === 'climb' || P.mode === 'rope' || P.mode === 'mantle' ? 'climb' : P.mode === 'air' ? 'air' : 'ground');
+  }
   updateCamera(dt, inp) {
     const P = this.player, cam = this.camera, F = P.flags, S = this.settings;
     const bobAmt = P.mode === 'ground' && F.moving ? (F.sprinting ? 0.045 : 0.025) : 0; P.bob += dt * (F.sprinting ? 12 : 8.5) * (bobAmt ? 1 : 0);
@@ -358,8 +369,13 @@ class Game {
       roll += Math.sin(t * 0.9) * 0.004 + Math.sin(t * 37) * 0.006 * tired; pitch += Math.sin(t * 29) * 0.004 * tired;
       if (P.slipping) { pitch += Math.sin(t * 55) * 0.012; roll += Math.sin(t * 47) * 0.01; }
     }
-    if (P.mode === 'down') { roll += 0.9; pitch = -0.3; }
+    if (P.mode === 'down' && !this.thirdPerson) { roll += 0.9; pitch = -0.3; }
     cam.rotation.set(pitch, P.yaw, roll, 'YXZ');
+    if (this.thirdPerson) { // pull the camera back behind the head, stopping short of rock and ground
+      cam.updateMatrixWorld(); const d = new THREE.Vector3(), e = cam.position.clone(), o = {}; cam.getWorldDirection(d); let t = 3.4;
+      for (let s = 0.3; s <= 3.4; s += 0.25) { if (this.world.terrain.closest(e.x - d.x * s, e.y - d.y * s + 0.5 * s / 3.4, e.z - d.z * s, 0.4, o) && o.dist < 0.35) { t = Math.max(0.5, s - 0.25); break; } }
+      cam.position.set(e.x - d.x * t, e.y - d.y * t + 0.5 * t / 3.4, e.z - d.z * t);
+    }
     const speedFov = clamp((Math.hypot(P.vel.x, P.vel.z) - 5) * 0.9, 0, 5) + (P.mode === 'air' ? clamp(-P.vel.y - 8, 0, 14) * 0.5 : 0) + (P.mode === 'climb' || P.mode === 'rope' ? CFG.camera.climbFov : 0);
     const fov = S.fov + speedFov; cam.fov += (fov - cam.fov) * Math.min(1, dt * 6); cam.updateProjectionMatrix();
   }

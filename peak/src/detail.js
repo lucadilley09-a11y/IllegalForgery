@@ -36,6 +36,10 @@ export function addGrain(material, tex, strength = 1, flat = false) {
         float b = texture2D(detailMap, vWPos.zy * 0.55).r * w.x + texture2D(detailMap, vWPos.xz * 0.55).r * w.y + texture2D(detailMap, vWPos.xy * 0.55).r * w.z;
         float fade = 1.0 - smoothstep(35.0, 120.0, length(vViewPosition));
         float m = (0.62 + 0.9 * a) * (0.8 + 0.4 * b);
+        // broad painted blotches: patches of the surface a little lighter or darker, as if laid in with a wide brush
+        float mot = texture2D(detailMap, vWPos.xz * 0.011 + vWPos.y * 0.006).r, mot2 = texture2D(detailMap, vWPos.xz * 0.037 - vWPos.y * 0.02).r;
+        float farFade = 1.0 - smoothstep(70.0, 260.0, length(vViewPosition));
+        diffuseColor.rgb *= mix(1.0, (0.80 + 0.46 * mot) * (0.92 + 0.16 * mot2), grain * farFade);
         diffuseColor.rgb *= mix(1.0, m, grain * fade);
       }`);
   };

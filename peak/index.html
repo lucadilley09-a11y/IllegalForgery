@@ -111,7 +111,7 @@
     /* ---- main menu overlay (the signs themselves are 3D) ---- */
     #menuui { position:fixed; inset:0; display:none; pointer-events:none; font-family:var(--hand); z-index:4; }
     body.inmenu #menuui { display:block; }
-    #title { position:absolute; left:calc(var(--u)*150); top:calc(var(--u)*130); font-size:calc(var(--u)*330); line-height:.9; font-weight:700; letter-spacing:.02em; color:#f1eadb; filter:url(#rough); text-shadow:0 calc(var(--u)*6) 0 #0003; }
+    #title { position:absolute; left:calc(var(--u)*150); top:calc(var(--u)*130); font-size:calc(var(--u)*330); line-height:.9; font-weight:700; letter-spacing:.02em; color:#f1eadb; filter:url(#speckle); text-shadow:none; }
     #ver { position:absolute; left:calc(var(--u)*165); top:calc(var(--u)*118); font-size:calc(var(--u)*20); font-weight:600; color:#f1eadb; opacity:.8; }
     #newtag { position:absolute; right:0; top:calc(var(--u)*255); padding:calc(var(--u)*22) calc(var(--u)*34) calc(var(--u)*22) calc(var(--u)*70); background:#c8a375; border:calc(var(--u)*5) solid #3a2a16; border-right:0; clip-path:polygon(calc(var(--u)*34) 0, 100% 0, 100% 100%, calc(var(--u)*34) 100%, 0 50%); text-align:center; font-weight:700; font-size:calc(var(--u)*26); color:#3a2a16; line-height:1.1; letter-spacing:.04em; }
     #newtag b { display:block; font-size:calc(var(--u)*44); letter-spacing:.02em; }
@@ -131,6 +131,7 @@
     .bdg i { display:grid; place-items:center; width:calc(var(--u)*130); height:calc(var(--u)*130); margin:0 auto calc(var(--u)*10); border-radius:50%; border:calc(var(--u)*6) solid #18200f; box-shadow:inset 0 calc(var(--u)*-8) 0 #0003, 0 calc(var(--u)*5) 0 #0005; }
     .bdg i svg { width:55%; height:55%; } .bdg.lock i { filter:grayscale(1) brightness(.45); }
     .bdg small { display:block; font-size:calc(var(--u)*16); opacity:.75; }
+    #downscr.thirdp { background:#10140c55; align-items:flex-start; padding-top:8vh; }
     #load { background:#a9c4d4; color:var(--ink); align-items:center; justify-content:center; padding:0; text-align:center; z-index:9; }
     #load .lb { width:300px; height:10px; background:#fff6; border-radius:5px; overflow:hidden; margin:14px auto 0; } #load .lb i { display:block; height:100%; width:0; background:#4a7a3a; transition:width 100ms; }
     #load h1 { margin:0; font-size:46px; font-weight:900; }
@@ -157,7 +158,7 @@
 
   <div class="screen center on" id="load"><div><h1>PEAK</h1><div id="loadmsg" style="margin-top:8px;font-weight:700">Shaping today's mountain…</div><div class="lb"><i></i></div></div></div>
 
-  <svg width="0" height="0" style="position:absolute"><filter id="rough"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="9"/></filter></svg>
+  <svg width="0" height="0" style="position:absolute"><filter id="speckle" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="9" result="d"/><feTurbulence type="fractalNoise" baseFrequency="0.11" numOctaves="3" seed="8" result="m"/><feColorMatrix in="m" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -16 11.6" result="holes"/><feComposite in="d" in2="holes" operator="in"/></filter><filter id="rough"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="9"/></filter></svg>
   <div id="menuui"><div id="ver"></div><div id="title">PEAK</div><div id="newtag">NEW MOUNTAIN IN<b id="cd">--</b></div><div id="note"></div></div>
   <div id="joinbox"><div class="card"><h2>Join a game</h2><p>Type the 4-letter code from your friend's kiosk.</p><input id="joincode" maxlength="4" autocomplete="off" spellcheck="false"><p id="joinmsg"></p><button class="btn" id="joingo">Join</button><button class="btn alt" id="joinback">Back</button></div></div>
   <div id="invitebox"><div class="card"><h2>Invite friends</h2><p>Give them this code, or send the link. Up to 4 players.</p><div id="invcode"></div><p id="invlink"></p><button class="btn" id="invcopy">Copy link</button><button class="btn alt" id="invclose">Close</button></div></div>

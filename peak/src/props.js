@@ -1,6 +1,7 @@
 // Trees, rocks, spires and plants. Each kind is a small hand-built template; every chunk of mountain merges its props into
 // one mesh (one draw call), and trunks and boulders get colliders so they can be walked around and climbed.
 import * as THREE from 'three';
+import { toonMat } from './toon.js';
 import { CFG } from './config.js';
 import { BIOMES, biomeIndex } from './biomes.js';
 import { mulberry32, smoothstep, clamp } from './rng.js';
@@ -45,7 +46,7 @@ function build() {
   for (let v = 0; v < 3; v++) {
     const t = new Tpl(); let x = 0, y = 0; const bend = 0.12 + v * 0.05, h = 1.7 + v * 0.25;
     for (let s = 0; s < 4; s++) { t.add(cyl(0.26 - s * 0.03, 0.23 - s * 0.03, h, 5), BARK, { x, y, rz: -bend * (s + 1) * 0.35, shade: 0.12, seed: v + s }); x += Math.sin(bend * (s + 1) * 0.35) * h * -0.9; y += h * 0.97; }
-    for (let f = 0; f < 7; f++) { const a = (f / 7) * Math.PI * 2; t.add(cone(0.55, 3.4, 3), f % 2 ? PALM : LEAF, { x, y, rx: Math.cos(a) * 1.15, rz: -Math.sin(a) * 1.15, ry: a, sway: 1, jitter: 0.2, seed: f }); }
+    for (let f = 0; f < 11; f++) { const a = (f / 11) * Math.PI * 2, up = f % 3 === 0 ? 0.55 : 1.15; t.add(new THREE.SphereGeometry(0.5, 9, 5), f % 2 ? PALM : LEAF, { x: x + Math.cos(a) * 1.0, y: y - (up - 0.55) * 0.35, z: Math.sin(a) * 1.0, sx: 0.5, sy: 0.07, sz: 1.9, ry: -a + Math.PI / 2, rx: -up * 0.5, sway: 1.2, jitter: 0.12, seed: f, shade: 0.28 }); }
     t.add(ico(0.28, 0), BARK2, { x, y, shade: 0.1 });
     T['palm' + v] = { tpl: t.done(), coll: { type: 'cyl', r: 0.3, h: y } };
   }
@@ -87,7 +88,7 @@ function build() {
     T['spire_' + id + v] = { tpl: t.done(), coll: { type: 'cyl', r: 1.0 + v * 0.25, h: H } };
   }
   // boulder stacks: big rounded stones piled into climbable towers, moss or snow on top (the shapes in the reference shots)
-  const STACK = { shore: [0x707b74, 0x5b6660, 0x6a9a42, 0.42], canopy: [0x5e6f66, 0x48584f, 0x4a9a4a, 0.62], frost: [0x6a7a8c, 0x52627a, 0xeef4fa, 0.9], ember: [0x5a3d34, 0x33251f, 0x3a2a26, 0], crown: [0x857f94, 0x635d75, 0xdcd6e6, 0.35] };
+  const STACK = { shore: [0x74705f, 0x58554a, 0xd0a468, 0.62], canopy: [0x7a6e5e, 0x544a3f, 0x56a850, 0.55], frost: [0x6a7a8c, 0x52627a, 0xeef4fa, 0.9], ember: [0x5a3d34, 0x33251f, 0x3a2a26, 0], crown: [0x857f94, 0x635d75, 0xdcd6e6, 0.35] };
   for (const [id, [a, b, mc, ma]] of Object.entries(STACK)) for (let v = 0; v < 3; v++) {
     const t = new Tpl(), rnd = mulberry32(v * 97 + id.length * 13), parts = [], C1 = col(a), C2 = col(b), M = col(mc);
     const put = (r, x, y, z, sy) => { parts.push({ r, x, y, z }); t.add(lump(ico(r, 1), 0.32, (rnd() * 1e5) | 0), rnd() < 0.5 ? C1 : C2, { x, y, z, sy, ry: rnd() * 6, jitter: 0.2, seed: parts.length + v, shade: 0.3, moss: ma, mossColor: M }); };
@@ -98,7 +99,7 @@ function build() {
     T['stack_' + id + v] = { tpl: t.done(), colls: parts.map((q) => ({ r: q.r * 0.86, x: q.x, y: q.y, z: q.z })), rad: 4.2 };
   }
   // tall grass: dry gold on the shore, green in the forest
-  for (const [nm, c1, c2] of [['tuftDry', 0xcaa35a, 0xa9853f], ['tuftGreen', 0x6aa846, 0x4f8a36]]) { const t = new Tpl(); for (let i = 0; i < 11; i++) { const a = i * 0.57; t.add(cone(0.045, 0.9 + (i % 4) * 0.22, 3), col(i % 2 ? c1 : c2), { x: Math.cos(a) * 0.12, z: Math.sin(a) * 0.12, rx: Math.sin(a) * 0.3, rz: -Math.cos(a) * 0.3, sway: 1.3, seed: i }); } T[nm] = { tpl: t.done() }; }
+  for (const [nm, c1, c2] of [['tuftDry', 0xd2ac5e, 0xb28a43], ['tuftGreen', 0x6aa846, 0x4f8a36]]) { const t = new Tpl(); for (let i = 0; i < 16; i++) { const a = i * 0.71; t.add(cone(0.05, 1.1 + (i % 5) * 0.27, 3), col(i % 2 ? c1 : c2), { x: Math.cos(a) * 0.2, z: Math.sin(a) * 0.2, rx: Math.sin(a) * 0.42, rz: -Math.cos(a) * 0.42, sway: 1.4, seed: i }); } T[nm] = { tpl: t.done() }; }
   // broad-leaf jungle plant
   { const t = new Tpl(); for (let i = 0; i < 6; i++) { const a = i * 1.047 + 0.3; t.add(new THREE.SphereGeometry(0.5, 10, 6), col(i % 2 ? 0x3f9a4a : 0x2f7f3c), { x: Math.cos(a) * 0.55, y: 0.45 + (i % 2) * 0.15, z: Math.sin(a) * 0.55, sx: 1.5, sy: 0.07, sz: 0.55, ry: -a, rz: 0.35, sway: 1, seed: i, shade: 0.3 }); } t.add(cyl(0.05, 0.04, 0.5, 5), col(0x3a6a2e), {}); T.bigleaf = { tpl: t.done() }; }
   // small plants
@@ -114,14 +115,14 @@ function build() {
 build();
 
 const TABLES = {
-  shore: [['palm0', 3], ['palm1', 3], ['palm2', 2], ['stack_shore0', 2], ['stack_shore1', 2], ['stack_shore2', 1], ['rock_shore0', 2], ['rock_shore1', 2], ['driftwood', 2], ['tuftDry', 12], ['grass', 3], ['bush', 2]],
+  shore: [['palm0', 3], ['palm1', 3], ['palm2', 2], ['stack_shore0', 2], ['stack_shore1', 2], ['stack_shore2', 1], ['rock_shore0', 2], ['rock_shore1', 2], ['driftwood', 2], ['tuftDry', 22], ['grass', 3], ['bush', 2]],
   canopy: [['jungle0', 6], ['jungle1', 5], ['jungle2', 3], ['bigleaf', 7], ['fern', 6], ['bush', 3], ['tuftGreen', 6], ['thorn', 3], ['stack_canopy0', 2], ['stack_canopy1', 1], ['rock_canopy1', 2]],
   frost: [['pine0', 6], ['pine1', 5], ['pine2', 3], ['stack_frost0', 2], ['stack_frost1', 2], ['rock_frost0', 3], ['rock_frost1', 2], ['ice', 3]],
   ember: [['dead0', 4], ['dead1', 3], ['stack_ember0', 3], ['stack_ember1', 2], ['stack_ember2', 2], ['rock_ember0', 4], ['rock_ember1', 3], ['spire_ember0', 2]],
   crown: [['stack_crown0', 3], ['stack_crown1', 2], ['stack_crown2', 2], ['rock_crown0', 3], ['rock_crown1', 2], ['spire_crown0', 2], ['tuftDry', 3]],
 };
 const SMALL = new Set(['grass', 'fern', 'bush', 'thorn', 'driftwood', 'ice', 'tuftDry', 'tuftGreen', 'bigleaf']);
-const DENSITY = { shore: 40, canopy: 80, frost: 44, ember: 32, crown: 22 };
+const DENSITY = { shore: 56, canopy: 80, frost: 44, ember: 32, crown: 22 };
 const MATERIAL_TINT = { frost: 1 };
 
 let _detail = null;
@@ -138,7 +139,7 @@ export class Props {
     this.hazards = [];          // thorn bushes (hurt on touch)
     this.meshes = [];
     this.uniforms = { uTime: { value: 0 }, uWind: { value: 0.3 } };
-    this.material = new THREE.MeshLambertMaterial({ vertexColors: true });
+    this.material = toonMat({ vertexColors: true });
     const grainCompile = addGrainHook(this.material);
     this.material.onBeforeCompile = (sh) => {
       grainCompile(sh);
@@ -187,7 +188,7 @@ export class Props {
           if (nrm.y < (isRock ? 0.5 : 0.82)) continue;
           if (Math.abs(x) > 98 && !isRock) continue;
           const sc = 0.8 + rnd() * 0.55, co = T[name].coll, rr = T[name].rad ? T[name].rad * sc : co ? co.r * sc : 0.4 * sc;
-          if (!clear(x, z, rr)) continue;          // never grow into another tree or rock
+          if (!clear(x, z, rr) || tr.camps.some((c) => Math.hypot(x - c.x, z - c.z) < 13 + rr)) continue; // big stacks need more room round a camp          // never grow into another tree or rock
           const q = { name, x, y: y - (isRock ? 0.15 : 0.05), z, rot: rnd() * 6.283, sc, tint: 0.88 + rnd() * 0.22 };
           placed.push(q); reg(name, q.x, q.y, q.z, q.sc, q.rot); q.reg = true;
         }

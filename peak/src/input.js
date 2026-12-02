@@ -3,7 +3,7 @@ export class Input {
   constructor(canvas) {
     this.keys = {}; this.pressed = {}; this.buttons = {}; this.lookDX = 0; this.lookDY = 0; this.locked = false; this.sens = 1; this.invert = false; this.base = 0.0022;
     this.move = { x: 0, z: 0 }; this.out = { move: this.move };
-    addEventListener('keydown', (e) => { if (e.repeat) return; this.keys[e.code] = true; this.pressed[e.code] = true; if (['Space', 'Tab', 'ControlLeft'].includes(e.code)) e.preventDefault(); });
+    addEventListener('keydown', (e) => { if (e.repeat) return; this.keys[e.code] = true; this.pressed[e.code] = true; if (['Space', 'Tab', 'ControlLeft', 'F5'].includes(e.code)) e.preventDefault(); });
     addEventListener('keyup', (e) => { this.keys[e.code] = false; });
     addEventListener('blur', () => { this.keys = {}; this.buttons = {}; });
     addEventListener('mousedown', (e) => { if (this.locked) this.buttons[e.button] = true; });
@@ -23,7 +23,7 @@ export class Input {
     o.select = this.pressed.Digit1 ? 0 : this.pressed.Digit2 ? 1 : this.pressed.Digit3 ? 2 : -1;
     if (this.wheel) { o.wheel = this.wheel; this.wheel = 0; } else o.wheel = 0;
     o.pack = this.pressed.KeyZ ? 0 : this.pressed.KeyX ? 1 : this.pressed.KeyC ? 2 : this.pressed.KeyV ? 3 : -1;
-    o.debug = !!this.pressed.F3; this.pressed = {};
+    o.debug = !!this.pressed.F3; o.persp = !!this.pressed.F5; this.pressed = {};
     return o;
   }
 }

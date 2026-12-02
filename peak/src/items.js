@@ -1,7 +1,8 @@
 // Every item: a model, a description, a weight and an effect that really changes the game. Icons are rendered from the models.
 import * as THREE from 'three';
+import { toonMat } from './toon.js';
 
-const mat = (c, o = {}) => new THREE.MeshLambertMaterial({ color: c, flatShading: true, ...o });
+const mat = (c, o = {}) => toonMat({ color: c, flatShading: true, ...o });
 const mesh = (geo, c, x = 0, y = 0, z = 0, o) => { const m = new THREE.Mesh(geo, mat(c, o)); m.position.set(x, y, z); return m; };
 const G = (...c) => { const g = new THREE.Group(); g.add(...c); return g; };
 const sph = (r, s = 8) => new THREE.SphereGeometry(r, s, Math.max(5, s - 2));

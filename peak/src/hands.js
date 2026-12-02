@@ -1,10 +1,11 @@
 // First-person arms with two-bone IK. On the ground they swing and carry items; on a wall each hand is pinned to a real
 // point on the surface and the two hands take turns reaching to the next hold as you move.
 import * as THREE from 'three';
+import { toonMat } from './toon.js';
 import { buildItemModel } from './items.js';
 import { clamp } from './rng.js';
 
-const mat = (c) => new THREE.MeshLambertMaterial({ color: c });
+const mat = (c) => toonMat({ color: c });
 const Z = new THREE.Vector3(0, 0, 1);
 const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), d = new THREE.Vector3(), e = new THREE.Vector3();
 
@@ -84,7 +85,8 @@ export class Hands {
     }
     if (!(game.inv.held() && !climbing && !roping)) this.heldGroup.visible = false;
     this.hemi.color.copy(W.hemi.color); this.hemi.groundColor.copy(W.hemi.groundColor); this.hemi.intensity = W.hemi.intensity * 0.95; this.key.color.copy(W.sun.color); this.key.intensity = W.sun.intensity * 0.8;
-    for (const a of this.arms) a.group.visible = P.mode !== 'down';
+    for (const a of this.arms) a.group.visible = P.mode !== 'down' && !game.thirdPerson;
+    if (game.thirdPerson) this.heldGroup.visible = false;
   }
   _reach(arm, target) { arm.from.copy(arm.has ? arm.hand.position : target); if (!arm.has) arm.from.copy(target).add(d.set(0, -0.5, 0)); arm.anchor = target.clone(); arm.flight = 0; arm.has = true; }
   _climbHands(arm, i, S, P, W, ch, up, rt, F, game) {

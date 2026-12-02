@@ -48,6 +48,17 @@ Legend: **done and tested in the running game** / *built, not play-tested* / not
   ropes are simulated chains that drape over rock, sway, take your weight, swing when you pump A / D, and keep your swing speed when you let go.
   Tested: 11 checks (bounce, rest height, slope slide, rope grab, 2.9 m swing, release momentum, ring, put-away, shake, pop).
 
+## Restyle, step 1 of 6: shading, lighting, grading (done)
+- Shared 3-band toon ramp (warm lit / mid / cool blue-violet shadow, soft edges) on terrain, props, items, avatars, arms; no black shadows.
+- Heavy outlines removed (faint silhouette line only); halftone nearly off; bloom ONLY on emissive things (flames, lava drawn brighter than white).
+- Soft shadow map; flat cartoon clouds with a cool underside; shore palette re-derived from colours measured in the reference screenshots;
+  Ember Fields palette and its fog wall fixed; big boulder stacks keep clear of camps.
+
+## Restyle, steps still to do (see chat)
+- 2: Darumadrop One font + HUD + ailment icons; 3: scout faces by state, badge sash, squash/stretch, Meyers and Bing Bong;
+  4: Roots, Mesa, Gloom, Kiln, Citadel, urchins, spiders, arrow traps, rising fog + palettes (needs reference screenshots);
+  5: frost / poison / drowsy / heat screen effects and flat-shape particles; 6: polish.
+
 ## Not started (be honest about these)
 - Voice chat, pulling a teammate up a ledge, carrying, ghosts / spectating, and host migration (if the host leaves, the game ends).
 - The lobby and the mountain still need a closer art match to the reference photos (see UI_REPORT.md).

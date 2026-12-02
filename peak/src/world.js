@@ -1,6 +1,7 @@
 // The world around the player: terrain and props, camps with fires and fog walls, luggage, loose items, ropes and pitons,
 // lava, weather, and the sky and light that change from one stage of the mountain to the next.
 import * as THREE from 'three';
+import { toonMat } from './toon.js';
 import { CFG } from './config.js';
 import { Terrain, tOfZ } from './terrain.js';
 import { Props, collideProps, nearestProp } from './props.js';
@@ -31,7 +32,7 @@ export class World {
   async init(onProgress) {
     const sc = this.scene, T = this.terrain;
     await T.generate(onProgress);
-    this.detail = makeDetailTexture(); this.terrainMat = addGrain(new THREE.MeshLambertMaterial({ vertexColors: true }), this.detail, 1);
+    this.detail = makeDetailTexture(); this.terrainMat = addGrain(toonMat({ vertexColors: true }), this.detail, 1);
     T.buildMeshes(sc, this.terrainMat, onProgress);
     await new Promise((r) => setTimeout(r, 0));
     this.props.build(sc, onProgress);
@@ -60,23 +61,24 @@ export class World {
         '  vec3 col = mix(hor, top, pow(h,0.7));',
         '  vec2 uv = v.xz / (abs(v.y) + 0.32) * 1.5 + vec2(time * 0.006, 0.0);',
         '  float c = 0.55*nz(uv) + 0.28*nz(uv*2.1+7.0) + 0.14*nz(uv*4.3+3.0);',
-        '  float m = smoothstep(0.62 - cloudiness*0.18, 0.82, c) * smoothstep(0.02, 0.28, v.y);',
-        '  vec3 cc = mix(vec3(1.0,0.98,0.94), hor, 0.35) * (0.86 + 0.14*nz(uv*3.0));',
-        '  col = mix(col, cc, m * 0.82);',
+        '  float m = smoothstep(0.585 - cloudiness*0.12, 0.605 - cloudiness*0.12, c) * smoothstep(0.02, 0.22, v.y);',
+        '  float under = smoothstep(0.66, 0.60, c);',
+        '  vec3 cc = mix(vec3(0.97,0.96,0.92), vec3(0.74,0.79,0.84), under * 0.9);',
+        '  col = mix(col, cc, m);',
         '  gl_FragColor = vec4(col, 1.0);',
         '  #include <colorspace_fragment>', '}'].join('\n') });
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(420, 24, 12), mat); this.sky.renderOrder = -10; this.sky.frustumCulled = false; this.scene.add(this.sky);
   }
   _sea() {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(1600, 900), new THREE.MeshLambertMaterial({ color: 0x4aa7c0, transparent: true, opacity: 0.82 }));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1600, 900), toonMat({ color: 0x4aa7c0, transparent: true, opacity: 0.82 }));
     m.rotation.x = -Math.PI / 2; m.position.set(0, CFG.seaLevel, 400); this.scene.add(m); this.sea = m;
   }
 
   // ---- camps, fires, fog walls ---------------------------------------------------------------------------------
   _camps() {
     const sc = this.scene, T = this.terrain;
-    const logM = new THREE.MeshLambertMaterial({ color: 0x5c3d24, flatShading: true }), stoneM = new THREE.MeshLambertMaterial({ color: 0x858a8e, flatShading: true });
-    const flameM = new THREE.MeshBasicMaterial({ color: 0xffa23a, transparent: true, opacity: 0.9, fog: false }), flame2 = new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.95, fog: false });
+    const logM = toonMat({ color: 0x5c3d24, flatShading: true }), stoneM = toonMat({ color: 0x858a8e, flatShading: true });
+    const flameM = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffa23a).multiplyScalar(4.2), transparent: true, opacity: 0.9, fog: false }), flame2 = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffe08a).multiplyScalar(4.2), transparent: true, opacity: 0.95, fog: false });
     const fogTex = this._fogTexture();
     for (const c of this.camps) {
       const g = new THREE.Group(); g.position.set(c.x, c.y, c.z); const stat = new THREE.Group(); g.add(stat); c.stat = stat;
@@ -87,9 +89,9 @@ export class World {
       g.add(fl); c.flame = fl; c.group = g; c.lit = c.id === 'base' ? true : false; fl.visible = c.lit;
       // checkpoint flag
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 3.2, 5), logM); pole.position.set(2.2, 1.6, 1.0); stat.add(pole);
-      const cloth = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.7), new THREE.MeshLambertMaterial({ color: [0xd9622b, 0x3aa6a0, 0xe0b53a, 0xc43a4c, 0x7a5ac2, 0xf0f0e8][this.camps.indexOf(c)], side: THREE.DoubleSide })); cloth.position.set(2.75, 2.85, 1.0); g.add(cloth); c.cloth = cloth;
+      const cloth = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.7), toonMat({ color: [0xd9622b, 0x3aa6a0, 0xe0b53a, 0xc43a4c, 0x7a5ac2, 0xf0f0e8][this.camps.indexOf(c)], side: THREE.DoubleSide })); cloth.position.set(2.75, 2.85, 1.0); g.add(cloth); c.cloth = cloth;
       // a tent
-      const tent = new THREE.Mesh(new THREE.ConeGeometry(1.6, 1.8, 4), new THREE.MeshLambertMaterial({ color: 0xc9a066, flatShading: true })); tent.position.set(-3.4, 0.9, -1.2); tent.rotation.y = 0.8; stat.add(tent);
+      const tent = new THREE.Mesh(new THREE.ConeGeometry(1.6, 1.8, 4), toonMat({ color: 0xc9a066, flatShading: true })); tent.position.set(-3.4, 0.9, -1.2); tent.rotation.y = 0.8; stat.add(tent);
       sc.add(g); g.updateMatrixWorld(true); g.traverse((o) => { o.matrixAutoUpdate = false; });
       if (c.wallZ !== null) {
         const wall = new THREE.Mesh(new THREE.PlaneGeometry(250, 170), new THREE.MeshBasicMaterial({ map: fogTex, transparent: true, opacity: 0.96, depthWrite: false, fog: false, side: THREE.DoubleSide, color: 0xffffff }));
@@ -124,8 +126,8 @@ export class World {
 
   // ---- lava, loot -----------------------------------------------------------------------------------------------
   _lava() {
-    const T = this.terrain, rnd = mulberry32(this.seed ^ 0x1a7a), lavaM = new THREE.MeshBasicMaterial({ color: 0xff6a1a, fog: false });
-    const rimM = new THREE.MeshLambertMaterial({ color: 0x1e1615 });
+    const T = this.terrain, rnd = mulberry32(this.seed ^ 0x1a7a), lavaM = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff6a1a).multiplyScalar(3.4), fog: false });
+    const rimM = toonMat({ color: 0x1e1615 });
     const t0 = 0.64, t1 = 0.8; let tries = 0;
     while (this.lava.length < 16 && tries++ < 400) {
       const t = t0 + rnd() * (t1 - t0), z = 40 - t * 1000, x = (rnd() - 0.5) * 190, r = 2 + rnd() * 3.6;
@@ -144,9 +146,9 @@ export class World {
     const place = (x, z, biomeId, forced) => {
       const y = T.heightAt(x, z); const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = rnd() * 6.28;
       const c = suitcase[(rnd() * suitcase.length) | 0];
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.45, 0.6), new THREE.MeshLambertMaterial({ color: c, flatShading: true })); body.position.y = 0.23; g.add(body);
-      const lid = new THREE.Group(); lid.position.set(0, 0.46, -0.3); const lm = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 0.6), new THREE.MeshLambertMaterial({ color: new THREE.Color(c).multiplyScalar(0.85), flatShading: true })); lm.position.set(0, 0.06, 0.3); lid.add(lm); g.add(lid);
-      const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.04), new THREE.MeshLambertMaterial({ color: 0xd9c27a })); clasp.position.set(0, 0.45, 0.31); g.add(clasp);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.45, 0.6), toonMat({ color: c, flatShading: true })); body.position.y = 0.23; g.add(body);
+      const lid = new THREE.Group(); lid.position.set(0, 0.46, -0.3); const lm = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 0.6), toonMat({ color: new THREE.Color(c).multiplyScalar(0.85), flatShading: true })); lm.position.set(0, 0.06, 0.3); lid.add(lm); g.add(lid);
+      const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.04), toonMat({ color: 0xd9c27a })); clasp.position.set(0, 0.45, 0.31); g.add(clasp);
       this.scene.add(g); g.updateMatrixWorld(true); g.traverse((o) => { if (o !== lid) o.matrixAutoUpdate = false; });
       this.crates.push({ x, y: y + 0.3, z, group: g, lid, opened: false, openT: 0, biome: biomeId, forced: forced || null, yaw: g.rotation.y });
     };
@@ -213,8 +215,8 @@ export class World {
   placeRope(x, y, z, length) {
     const n = Math.max(4, Math.round(length / 0.45)), seg = length / n, pts = [];
     for (let i = 0; i <= n; i++) { const py = y - i * seg; pts.push({ x, y: py, z, px: x, py, pz: z }); }
-    const mesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 6).translate(0, 0.5, 0), new THREE.MeshLambertMaterial({ color: 0xc9a066 }), n); mesh.frustumCulled = false;
-    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 5), new THREE.MeshLambertMaterial({ color: 0x8a6a40 })); knot.position.set(x, y, z);
+    const mesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 6).translate(0, 0.5, 0), toonMat({ color: 0xc9a066 }), n); mesh.frustumCulled = false;
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 5), toonMat({ color: 0x8a6a40 })); knot.position.set(x, y, z);
     this.scene.add(mesh, knot);
     const r = { x, z, top: y, bottom: y - length, seg, n, pts, mesh, knot, hold: -1, push: new THREE.Vector3(), sleep: 0 };
     this.ropes.push(r); for (let k = 0; k < 90; k++) this._ropeStep(r, 1 / 60); r.bottom = Math.min(...pts.map((p) => p.y)); return r;
@@ -245,8 +247,8 @@ export class World {
   }
   placePiton(x, y, z, n) {
     const g = new THREE.Group(); g.position.set(x, y, z);
-    const spike = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.25, 5), new THREE.MeshLambertMaterial({ color: 0xaeb6bd })); spike.rotation.x = Math.PI / 2; spike.position.z = 0.06; g.add(spike);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.016, 5, 10), new THREE.MeshLambertMaterial({ color: 0xc9d0d6 })); ring.position.z = 0.19; g.add(ring);
+    const spike = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.25, 5), toonMat({ color: 0xaeb6bd })); spike.rotation.x = Math.PI / 2; spike.position.z = 0.06; g.add(spike);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.016, 5, 10), toonMat({ color: 0xc9d0d6 })); ring.position.z = 0.19; g.add(ring);
     g.lookAt(x + n.x, y + n.y, z + n.z); this.scene.add(g); this.pitons.push({ x, y, z, mesh: g });
   }
   pitonNear(p, y) { for (const t of this.pitons) if (Math.hypot(t.x - p.x, t.z - p.z, t.y - y) < 1.5) return t; return null; }
@@ -257,7 +259,7 @@ export class World {
     const P = CFG.player, R = P.R, T = this.terrain;
     c.ground = false; c.wall = false; c.hazard = null; c.gy = 0; c.gnx = 0; c.gny = 1; c.gnz = 0; c.wnx = 0; c.wny = 0; c.wnz = 0;
     p.x = clamp(p.x, -P.maxX, P.maxX); p.z = clamp(p.z, -950, 38);
-    const hh = T.heightAt(p.x, p.z); if (p.y + 0.1 < hh) p.y = hh;
+    const hh = T.heightAt(p.x, p.z); let clamped = false; if (p.y + 0.1 < hh) { p.y = hh; clamped = true; } // very fast falls can tunnel a little: put the body back on the surface
     for (let it = 0; it < 3; it++) {
       for (let s = 0; s < 3; s++) {
         const cy = p.y + P.offs[s];
@@ -275,6 +277,8 @@ export class World {
         }
       }
     }
+    // ...and count that as touching the ground, otherwise a fast fall never lands (no damage, speed keeps building)
+    if (clamped && !c.ground) { T.normalAt(p.x, p.z, _n); if (_n.y >= P.walkableNy) { c.ground = true; c.gnx = _n.x; c.gny = _n.y; c.gnz = _n.z; } else { c.wall = true; c.wnx = _n.x; c.wny = _n.y; c.wnz = _n.z; } }
     // thorns hurt on a brush, not only on a push
     if (!c.hazard) for (const h of this.props.hazards) { if (Math.abs(h.x - p.x) < 1.6 && Math.abs(h.z - p.z) < 1.6 && Math.hypot(h.x - p.x, h.z - p.z, (h.y) - (p.y + 0.8)) < h.r + 0.6) { c.hazard = 'thorn'; break; } }
     return c;
@@ -359,7 +363,7 @@ export class World {
         if (d < ld) { ld = d; lightFire = c; }
       }
       if (c.opening) { c.wallOpen = Math.min(1, (c.wallOpen || 0) + dt * 0.28); c.wall.material.opacity = 0.96 * (1 - c.wallOpen); if (c.wallOpen >= 1) { c.wall.visible = false; c.opening = false; } }
-      if (c.wall) { c.wall.material.map.offset.x += dt * 0.004; c.wall.material.color.setRGB(...e.fogF).lerp(new THREE.Color(1, 1, 1), 0.4); }
+      if (c.wall) { c.wall.material.map.offset.x += dt * 0.004; c.wall.material.color.setRGB(...e.fogF).lerp(new THREE.Color(1, 1, 1), 0.12); }
       if (c.beacon?.lit) c.beacon.flame.children.forEach((f, i) => { const s = 0.85 + 0.3 * Math.sin(this.time * (8 + i * 2) + i); f.scale.set(1, s, 1); });
     }
     if (lightFire) { this.fireLight.position.set(lightFire.x, lightFire.y + 1.4, lightFire.z); this.fireLight.intensity = (3.2 + Math.sin(this.time * 17) * 0.5 + Math.sin(this.time * 7.3) * 0.4) * (1 - ld / 40); } else this.fireLight.intensity = 0;
@@ -369,7 +373,7 @@ export class World {
     for (const l of this.lava) l.mesh.visible = Math.hypot(p.x - l.x, p.z - l.z) < 260;
     for (const r of this.ropes) { const moving = r.hold >= 0 || r.pts.some((q) => Math.abs(q.x - q.px) + Math.abs(q.y - q.py) + Math.abs(q.z - q.pz) > 1e-4); if (moving || (r.sleep += dt) < 1) { if (moving) r.sleep = 0; this._ropeStep(r, Math.min(dt, 1 / 30)); this._ropeDraw(r); } }
     // lava shimmer
-    for (const l of this.lava) l.mesh.material.color.setRGB(1, 0.35 + 0.12 * Math.sin(this.time * 2), 0.08);
+    for (const l of this.lava) l.mesh.material.color.setRGB(3.4, (0.35 + 0.12 * Math.sin(this.time * 2)) * 3.4, 0.27);
     // loose items: fall, bob, spin
     for (const it of this.items) { it.age += dt; this._itemPhysics(it, dt); }
     for (const it of this.items) {
