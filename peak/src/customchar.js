@@ -226,7 +226,7 @@ export function buildSpec(obj, quarter = 0) {
       const ry = /:up$/.test(bk.sub) ? mn : /:thigh$/.test(bk.sub) ? mxy : 0;        // the open end of the piece: the shoulder end of an arm, the hip end of a leg, or the cut at a joint
       for (let i = 0; i < pp.count; i++) if (Math.abs(pp.getY(i) - ry) < (ry === 0 ? 2e-4 * H : e)) ring.push(i);
       if (ring.length >= 6) { const cx = ring.reduce((a, i) => a + pp.getX(i), 0) / ring.length, cz = ring.reduce((a, i) => a + pp.getZ(i), 0) / ring.length, r = ring.reduce((a, i) => a + Math.hypot(pp.getX(i) - cx, pp.getZ(i) - cz), 0) / ring.length, jk = bk.sub + '|' + (bk.mat.name || bk.mat.uuid);
-        if (!joints[jk] || ring.length > joints[jk].n) joints[jk] = { sub: bk.sub, skin: isSkin(bk.m, bk.mat), n: ring.length, cx, cy: ry, cz, r, mat, u: hasUV ? [g.attributes.uv.getX(ring[0]), g.attributes.uv.getY(ring[0])] : null }; } } mesh.userData.skin = isSkin(bk.m, bk.mat); mesh.castShadow = true; mesh.frustumCulled = false;
+        if (!joints[jk] || ring.length > joints[jk].n) joints[jk] = { sub: bk.sub, endR: /:lo$/.test(bk.sub) ? (() => { const e2 = []; for (let i = 0; i < pp.count; i++) if (Math.abs(pp.getY(i) - mxy) < 2e-4 * H) e2.push(i); if (e2.length < 6) return 0; const ex = e2.reduce((a, i) => a + pp.getX(i), 0) / e2.length, ez = e2.reduce((a, i) => a + pp.getZ(i), 0) / e2.length; return e2.reduce((a, i) => a + Math.hypot(pp.getX(i) - ex, pp.getZ(i) - ez), 0) / e2.length; })() : 0, skin: isSkin(bk.m, bk.mat), n: ring.length, cx, cy: ry, cz, r, mat, u: hasUV ? [g.attributes.uv.getX(ring[0]), g.attributes.uv.getY(ring[0])] : null }; } } mesh.userData.skin = isSkin(bk.m, bk.mat); mesh.castShadow = true; mesh.frustumCulled = false;
     const sp = /:hand$/.test(bk.sub) && !handSplit[bk.sub] && !hasC ? splitHand(g, mat) : null;
     if (sp) { handSplit[bk.sub] = sp.fingers; const pm = new THREE.Mesh(sp.palm, mat); pm.userData.skin = true; handInfo[bk.sub] = { palmSign: sp.palmSign, tz: Math.sign((sp.fingers.find((f) => f.thumb) || { z: 0 }).z) || -1 }; pm.castShadow = true; pm.frustumCulled = false; (pieces[bk.sub] ||= []).push(pm); } else (pieces[bk.sub] ||= []).push(mesh); count[bk.sub] = (count[bk.sub] || 0) + bk.tri.length / 3;
   }
@@ -236,7 +236,8 @@ export function buildSpec(obj, quarter = 0) {
     const ball = new THREE.Mesh(sg, J.mat); ball.userData.skin = J.skin; ball.frustumCulled = false; (pieces[sub] ||= []).push(ball);
   }
   // first person: the hand is a smooth rounded mitten with a small thumb (like the real game's first-person hands), in the model's own skin colour
-  const mitten = {}; for (const J of Object.values(joints)) { const m = /^(arm[LR]):hand$/.exec(J.sub); if (m && J.skin && handInfo[J.sub]) mitten[m[1]] = { r: J.r, mat: J.mat, u: J.u, len: restLen[J.sub], ...handInfo[J.sub] }; }
+  const wristR = {}; for (const J of Object.values(joints)) { const m = /^(arm[LR]):lo$/.exec(J.sub); if (m && J.skin && J.endR) wristR[m[1]] = Math.max(wristR[m[1]] || 0, J.endR); }
+  const mitten = {}; for (const J of Object.values(joints)) { const m = /^(arm[LR]):hand$/.exec(J.sub); if (m && J.skin && handInfo[J.sub]) mitten[m[1]] = { r: Math.max(J.r, wristR[m[1]] || 0), mat: J.mat, u: J.u, len: restLen[J.sub], ...handInfo[J.sub] }; }
   const needed = ['head', 'torso', 'armL:up', 'armR:up', 'armL:lo', 'armR:lo', 'armL:hand', 'armR:hand', 'legL:thigh', 'legR:thigh', 'legL:shin', 'legR:shin'];
   const ok = needed.every((k) => (count[k] || 0) >= 12);
   // a model that could not be cut up sensibly is shown as one piece that moves, leans and bobs with the player
@@ -252,12 +253,12 @@ export function buildSpec(obj, quarter = 0) {
 const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _d = new THREE.Vector3();
 // A smooth rounded mitten that continues the forearm (swelling a little at the knuckles, a round tip) with a small thumb on the palm side.
 function makeMitten({ r, mat, u, len, palmSign, tz }) {
-  const g = new THREE.Group(), L = Math.max(len, r * 2.2), pts = new THREE.SplineCurve([[0.97, -0.04], [1.0, 0.06], [1.14, 0.34], [1.18, 0.6], [1.02, 0.82], [0.62, 0.96], [0.0, 1.02]].map(([x, y]) => new THREE.Vector2(r * x, L * y))).getPoints(28);
+  const g = new THREE.Group(), L = Math.max(len * 1.15, r * 2.5), pts = new THREE.SplineCurve([[1.0, -0.08], [1.04, 0.05], [1.2, 0.3], [1.3, 0.58], [1.14, 0.8], [0.7, 0.95], [0.0, 1.02]].map(([x, y]) => new THREE.Vector2(r * x, L * y))).getPoints(28);
   pts[pts.length - 1].x = 0; const body = new THREE.LatheGeometry(pts, 22), flat = (geo, sx, sz) => { geo.scale(sx, 1, sz); return geo; };
   const setUV = (geo) => { if (!u) return geo; const a = geo.attributes.uv; for (let i = 0; i < a.count; i++) a.setXY(i, u[0], u[1]); return geo; };
   const m1 = new THREE.Mesh(setUV(flat(body, 0.9, 1.12)), mat); m1.frustumCulled = false; g.add(m1);
   // the thumb: a short rounded nub on the palm side, leaning toward the fingers
-  const th = new THREE.Mesh(setUV(new THREE.CapsuleGeometry(r * 0.36, L * 0.26, 4, 10)), mat); th.position.set(palmSign * r * 0.92, L * 0.4, tz * r * 0.55); th.rotation.set(0, 0, -palmSign * 0.5); th.frustumCulled = false; g.add(th);
+  const th = new THREE.Mesh(setUV(new THREE.CapsuleGeometry(r * 0.42, L * 0.34, 4, 10)), mat); th.position.set(palmSign * r * 1.0, L * 0.38, tz * r * 0.6); th.rotation.set(0, 0, -palmSign * 0.7); th.frustumCulled = false; g.add(th);
   return g;
 }
 export class CustomBody {
