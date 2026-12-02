@@ -44,21 +44,22 @@ export class Creatures {
     if (new URLSearchParams(location.search).has('nohaz')) return;       // ?nohaz=1: a world without the living hazards (for tests that need a quiet spot)
     const w = this.w, rnd = mulberry32(this.seed ^ 0xc4ea7), sc = w.scene; this.all = [];
     const zone = (i) => BIOMES[i];
+    const hz = (slot, k) => w.terrain.day?.variants?.[slot]?.haz?.[k] ?? 1;       // the day's variant can make a hazard rarer or more common (Jelly Hell, Black Sand, Scorpions Hell...)
     const add = (arr, s) => { if (s) { arr.push(s); this.all.push(s); } return s; };
     // jellyfish: pale, see-through domes lying about the beach and the cliff. A touch poisons you and throws you to the ground for two seconds.
-    for (let i = 0; i < 70; i++) { const s = add(this.jellies, this._spot(rnd, 0.01, 0.2, { minY: 0.4, r: 0.6, gap: 7, ny: 0.8 })); if (s) { s.ph = rnd() * 6.28; s.rot = rnd() * 6.28; } }
+    for (let i = 0, n = Math.round(70 * hz(0, 'jelly')); i < n; i++) { const s = add(this.jellies, this._spot(rnd, 0.01, 0.2, { minY: 0.4, r: 0.6, gap: 7, ny: 0.8 })); if (s) { s.ph = rnd() * 6.28; s.rot = rnd() * 6.28; } }
     // sea urchins: dark purple balls of spikes in the sand and shallows of the Shore
-    for (let i = 0; i < 40; i++) { const s = add(this.urchins, this._spot(rnd, 0.004, 0.06, { minY: 0.2, maxY: 8, r: 0.5, gap: 2.2, ny: 0.8 })); if (s) { s.rot = rnd() * 6.28; s.s = 0.9 + rnd() * 0.5; } }
+    for (let i = 0, n = Math.round(40 * hz(0, 'urchin')); i < n; i++) { const s = add(this.urchins, this._spot(rnd, 0.004, 0.06, { minY: 0.2, maxY: 8, r: 0.5, gap: 2.2, ny: 0.8 })); if (s) { s.rot = rnd() * 6.28; s.s = 0.9 + rnd() * 0.5; } }
     // the jungle stage (Tropics or Roots): bushes that burst when you come close, and beehives
     const j = zone(1);
-    for (let i = 0; i < 44; i++) { const s = add(this.bushes, this._spot(rnd, j.t0 + 0.01, j.t1 - 0.01, { r: 1.2, gap: 6 })); if (s) { s.rot = rnd() * 6.28; s.state = 0; s.fuse = 0; s.sc = 0.9 + rnd() * 0.4; } }
+    for (let i = 0, n = Math.round(44 * hz(1, 'bush')); i < n; i++) { const s = add(this.bushes, this._spot(rnd, j.t0 + 0.01, j.t1 - 0.01, { r: 1.2, gap: 6 })); if (s) { s.rot = rnd() * 6.28; s.state = 0; s.fuse = 0; s.sc = 0.9 + rnd() * 0.4; } }
     for (let i = 0; i < 12; i++) {
       const s = add(this.hives, this._spot(rnd, j.t0 + 0.02, j.t1 - 0.02, { r: 1.2, gap: 18, ny: 0.92 })); if (!s) continue;
       s.rot = rnd() * 6.28; s.angry = 0; s.bees = [];
       for (let b = 0; b < 6; b++) { const bee = { hive: s, a: rnd() * 6.28, rad: 0.9 + rnd() * 1.1, h: 0.9 + rnd() * 1.1, sp: 1.6 + rnd() * 1.4, x: s.x, y: s.y + 1.2, z: s.z, yaw: 0, cd: 0, ph: rnd() * 6.28 }; s.bees.push(bee); this.bees.push(bee); }
     }
     // scorpions: wander near their burrow and go after anyone who comes close (Mesa only)
-    const m = zone(2); if (m.id === 'mesa') for (let i = 0; i < 30; i++) { const s = add(this.scorpions, this._spot(rnd, m.t0 + 0.01, m.t1 - 0.01, { r: 0.8, gap: 8, ny: 0.8 })); if (s) { s.hx = s.x; s.hz = s.z; s.tx = s.x; s.tz = s.z; s.yaw = rnd() * 6.28; s.chase = false; s.wait = rnd() * 3; s.cd = 0; s.ph = rnd() * 6; } }
+    const m = zone(2); if (m.id === 'mesa') for (let i = 0, n = Math.round(30 * hz(2, 'scorpion')); i < n; i++) { const s = add(this.scorpions, this._spot(rnd, m.t0 + 0.01, m.t1 - 0.01, { r: 0.8, gap: 8, ny: 0.8 })); if (s) { s.hx = s.x; s.hz = s.z; s.tx = s.x; s.tz = s.z; s.yaw = rnd() * 6.28; s.chase = false; s.wait = rnd() * 3; s.cd = 0; s.ph = rnd() * 6; } }
 
     const inst = (name, n, g) => { if (!n) return null; const im = new THREE.InstancedMesh(g, this.mat, n); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; im.count = n; sc.add(im); this.meshes.push(im); return im; };
     { const dome = new THREE.SphereGeometry(0.42, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2); dome.scale(1, 0.7, 1); const parts = [dome]; const cols = [new THREE.Color(0xd5b3ff)];

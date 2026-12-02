@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { toonMat } from './toon.js';
 import { CFG } from './config.js';
+import { propMul } from './variants.js';
 import { BIOMES, biomeIndex } from './biomes.js';
 import { mulberry32, smoothstep, clamp } from './rng.js';
 import { CHUNK_M, tOfZ } from './terrain.js';
@@ -227,9 +228,11 @@ export class Props {
     {
       {
         const rnd = mulberry32(this.seed * 31 + cz * 977 + cx * 131 + 7), x0 = X0 + cx * CHUNK_M, z0 = Z0 + cz * CHUNK_M;
-        const t = tOfZ(z0 + CHUNK_M / 2), bi = biomeIndex(Math.min(0.999, Math.max(0, t))), id = BIOMES[bi].id, table = TABLES[id];
-        const tot = table.reduce((s, e) => s + e[1], 0), placed = [];
-        const dens = DENSITY[id] * (0.6 + 0.8 * rnd()) * (CHUNK_M / 40) * (CHUNK_M / 40);
+        const t = tOfZ(z0 + CHUNK_M / 2), bi = biomeIndex(Math.min(0.999, Math.max(0, t))), id = BIOMES[bi].id, table0 = TABLES[id];
+        // the day's variant of this biome (Deep Woods, Cactus Hell, Snake Beach...) reweights the props: a multiplier of 0 removes a kind, above 1 adds more of it (from variants.js)
+        const vr = tr.day?.variants?.[bi], fr = (t - BIOMES[bi].t0) / (BIOMES[bi].t1 - BIOMES[bi].t0), table = vr?.mul ? table0.map(([n, w]) => [n, w * propMul(vr, n, fr)]).filter((e) => e[1] > 0) : table0;
+        const tot = table0.reduce((s, e) => s + e[1], 0), placed = [];
+        const dens = DENSITY[id] * (vr?.dens && !(vr.half === 'a' && fr > 0.5) ? vr.dens : 1) * (0.6 + 0.8 * rnd()) * (CHUNK_M / 40) * (CHUNK_M / 40);
         const reg = (name, x, y, z, sc, rot = 0) => { // collider record for a prop, registered immediately
           if (T[name].colls) { const cs = Math.cos(rot), sn = Math.sin(rot); for (const k of T[name].colls) { const rc = { type: 'sph', x: x + (k.x * cs + k.z * sn) * sc, y: y + k.y * sc, z: z + (-k.x * sn + k.z * cs) * sc, r: k.r * sc, group: name + x }; if (!buriedAt(this.terrain, rc.x, rc.y, rc.z, rc.r + 2.5)) this.addCollider(rc); } return true; }
           const c = T[name].coll; if (!c) return null;

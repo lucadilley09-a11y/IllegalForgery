@@ -10,19 +10,12 @@ import { Creatures } from './creatures.js';
 import { makeSea, makeLavaMaterial } from './water.js';
 import { wreckModel, mergeByColour, campPart, solidGroup } from './intro.js';
 import { BIOMES, envAt } from './biomes.js';
+import { poolFor, rollItem } from './loot.js';
 import { ITEMS, makeItem, buildItemModel, addHull } from './items.js';
 import { mulberry32, lerp, clamp, smoothstep } from './rng.js';
 import { makeDetailTexture, addGrain, veinRange } from './detail.js';
 
 const _tc = {}, _pc = {}, _n = new THREE.Vector3(), _ax = new THREE.Vector3(), _q = new THREE.Vector3(), _m4 = new THREE.Matrix4(), _qt = new THREE.Quaternion(), _sc = new THREE.Vector3(), _Y = new THREE.Vector3(0, 1, 0);
-const LOOT = {
-  shore: [['trailberry', 5], ['sunfruit', 4], ['marshmallow', 3], ['bandage', 3], ['sparkdrink', 1], ['rope', 1]],
-  canopy: [['trailberry', 4], ['sourberry', 3], ['sunfruit', 3], ['glowcap', 3], ['bandage', 3], ['rope', 2], ['piton', 2], ['antidote', 1]],
-  frost: [['marshmallow', 4], ['warmstone', 4], ['sparkdrink', 2], ['bandage', 3], ['piton', 3], ['rope', 3], ['antidote', 1], ['sunfruit', 2]],
-  ember: [['sunfruit', 3], ['medkit', 2], ['antidote', 3], ['warmstone', 2], ['rope', 3], ['piton', 3], ['sparkdrink', 3], ['marshmallow', 2]],
-  kiln: [['medkit', 3], ['antidote', 3], ['warmstone', 1], ['rope', 3], ['piton', 3], ['sparkdrink', 3], ['sunfruit', 2], ['marshmallow', 2]],
-  crown: [['medkit', 3], ['sparkdrink', 3], ['rope', 3], ['piton', 3], ['bandage', 3], ['sunfruit', 2]],
-};
 const pick = (rnd, table) => { const tot = table.reduce((s, e) => s + e[1], 0); let r = rnd() * tot; for (const [id, w] of table) if ((r -= w) <= 0) return id; return table[0][0]; };
 
 export class World {
@@ -255,8 +248,8 @@ export class World {
   // What is inside a crate is decided by the seed and the crate's number, so every player sees (and can pick up) the same things.
   openCrate(c) {
     if (c.opened) return; c.opened = true;
-    const idx = this.crates.indexOf(c), rnd = mulberry32(this.seed ^ (idx * 7919 + 13)), tbl = LOOT[c.biome] || LOOT.shore, n = 1 + ((rnd() * 2.4) | 0);
-    const ids = []; if (c.forced) ids.push(c.forced); while (ids.length < n) ids.push(pick(rnd, tbl));
+    const idx = this.crates.indexOf(c), rnd = mulberry32(this.seed ^ (idx * 7919 + 13)), pool = poolFor(c.biome, c.y, c.z), n = 1 + ((rnd() * 2.4) | 0);
+    const ids = []; if (c.forced) ids.push(c.forced); while (ids.length < n) ids.push(rollItem(rnd, pool));
     ids.forEach((id, i) => { const a = c.yaw + (i - (ids.length - 1) / 2) * 0.9 + rnd() * 0.3; this.dropItem(makeItem(id), c.x, c.z, false, { x: Math.sin(a) * 1.8, y: 4.2 + rnd(), z: Math.cos(a) * 1.8 }, c.y + 0.5, 'c' + idx + '_' + i); });
   }
   itemById(id) { return this.items.find((i) => i.id === id); }

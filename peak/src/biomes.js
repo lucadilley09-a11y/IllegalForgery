@@ -1,6 +1,7 @@
 // Five stages of the mountain. Each one has its own colours, light, weather and dangers.
 import { lerp, clamp, smoothstep } from './rng.js';
 import { STAGE_T } from './layout.js';
+import { pickDay, VARIANT_KEY } from './variants.js';
 
 const hex = (h) => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255];
 
@@ -41,11 +42,15 @@ export function dayPick(seed) {
   const h = Math.imul(seed ^ 0x9e3779b9, 2654435761) >>> 0; return { roots: !!((h >>> 7) & 1), mesa: !!((h >>> 15) & 1) }; }
 // The beach of the Shore comes in variants too (weights from the real game: default 100, red 40, blue 20, snake 20, black sand 10, jelly hell 10)
 const SHORE0 = { ground: BIOMES[0].ground, ground2: BIOMES[0].ground2, rock: BIOMES[0].rock, rock2: BIOMES[0].rock2 };
-const SHORE_VARIANTS = [['default', 100, null], ['red', 40, { ground: 0xc4694a, ground2: 0xd98a5e, rock: 0x7a4a40, rock2: 0x573630 }], ['blue', 20, { ground: 0x9bafb8, ground2: 0xb3c4ca, rock: 0x5c6a78, rock2: 0x434f5c }], ['snake', 20, null], ['black', 10, { ground: 0x2c2c31, ground2: 0x3c3c43, rock: 0x2e2d33, rock2: 0x1f1e24 }], ['jelly', 10, null]];
 export function applyDay(seed) {
   const d = dayPick(seed); BIOMES[1] = d.roots ? ALT[1] : SLOTS[1]; BIOMES[2] = d.mesa ? ALT[2] : SLOTS[2];
-  let v = SHORE_VARIANTS[0]; if (!(typeof location !== 'undefined' && /[?&]classic=1/.test(location.search))) { let r = ((Math.imul(seed ^ 0x51ed27, 2246822519) >>> 0) % 200), i = 0; for (; i < SHORE_VARIANTS.length; i++) { if ((r -= SHORE_VARIANTS[i][1]) < 0) break; } v = SHORE_VARIANTS[Math.min(i, SHORE_VARIANTS.length - 1)]; }
-  Object.assign(BIOMES[0], SHORE0, v[2] || {}); for (const k of ['ground', 'ground2', 'rock', 'rock2']) BIOMES[0][k + 'F'] = hex(BIOMES[0][k]); d.beach = v[0]; return d;
+  const plain = typeof location !== 'undefined' && /[?&]classic=1/.test(location.search);
+  const all = pickDay(seed, plain), vs = (bi) => all[VARIANT_KEY[BIOMES[bi].id]];       // the variant of whichever biome is in slot bi today
+  d.variants = [vs(0), vs(1), vs(2), null, null, null];
+  const v = d.variants[0]; Object.assign(BIOMES[0], SHORE0, v.paint || {}); for (const k of ['ground', 'ground2', 'rock', 'rock2']) BIOMES[0][k + 'F'] = hex(BIOMES[0][k]);
+  d.beach = v.n === 'Default' ? 'default' : v.n === 'Red Beach' ? 'red' : v.n === 'Blue Beach' ? 'blue' : v.n === 'Snake Beach' ? 'snake' : v.n === 'Black Sand' ? 'black' : 'jelly';
+  d.variantNames = d.variants.map((x, i) => (x ? { slot: i + 1, biome: BIOMES[i].name, variant: x.n, weight: x.w, implemented: x.done !== false, missing: x.missing || null } : null)).filter(Boolean);
+  return d;
 }
 for (const b of [ROOTS, MESA]) for (const k of ['ground', 'ground2', 'rock', 'rock2', 'fog', 'sky', 'sun', 'hemiSky', 'hemiGround']) b[k + 'F'] = hex(b[k]);
 for (const b of BIOMES) for (const k of ['ground', 'ground2', 'rock', 'rock2', 'fog', 'sky', 'sun', 'hemiSky', 'hemiGround']) b[k + 'F'] = hex(b[k]);

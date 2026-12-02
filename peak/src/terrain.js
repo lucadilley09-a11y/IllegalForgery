@@ -144,19 +144,47 @@ export class Terrain {
   }
 
   // Checks that today's mountain can be climbed from the crash site to the summit (the real game does not check; we do). Walks a 4 m grid, letting a step of at most 20 m per 4 m (a climbable face, up to about 78 degrees) and never entering lava.
+  // Beyond the one-way check it also reports, for every stage: whether the leg between its two camps is connected, whether it still is with the main line (the lane) shut off (an alternate route),
+  // how many 40 m bands of the leg hold a flat shelf a group could rest on, and the narrowest walkable width across the lane (for a group of four).
   validate() {
-    const G = 4, x0 = -300, x1 = 300, nx = (x1 - x0) / G + 1, z0 = this.camps[5].z - 20, z1 = this.camps[0].z + 20, nz = Math.ceil((z1 - z0) / G) + 1, seen = new Uint8Array(nx * nz), h = new Float32Array(nx * nz), lava = new Uint8Array(nx * nz);
+    const G = 4, x0 = -300, x1 = 300, nx = (x1 - x0) / G + 1, z0 = this.camps[5].z - 20, z1 = this.camps[0].z + 20, nz = Math.ceil((z1 - z0) / G) + 1, h = new Float32Array(nx * nz), lava = new Uint8Array(nx * nz);
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const x = x0 + i * G, z = z0 + j * G; h[j * nx + i] = this.heightAt(x, z); if (Math.abs(x) > this.limitX(z) - 8) lava[j * nx + i] = 1; else for (const q of this.pools) if (Math.hypot(q.x - x, q.z - z) < q.r + 1.5) { lava[j * nx + i] = 1; break; } }
-    const c0 = this.camps[0], c5 = this.camps[5], sI = Math.round((c0.x - x0) / G), sJ = Math.round((c0.z - z0) / G), eI = Math.round((c5.x - x0) / G), eJ = Math.round((c5.z - z0) / G), stack = [sJ * nx + sI]; seen[stack[0]] = 1; let reached = false, count = 0;
-    while (stack.length) { const c = stack.pop(); count++; const ci = c % nx, cj = (c / nx) | 0; if (Math.abs(ci - eI) < 4 && Math.abs(cj - eJ) < 4) { reached = true; break; }
-      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ni = ci + di, nj = cj + dj; if (ni < 0 || nj < 0 || ni >= nx || nj >= nz) continue; const n = nj * nx + ni; if (seen[n] || lava[n] || Math.abs(h[n] - h[c]) > 20) continue; seen[n] = 1; stack.push(n); } }
-    return { route_connected: reached, cells_reached: count };
+    const cell = (c) => [Math.round((c.x - x0) / G), Math.round((c.z - z0) / G)];
+    const walk = (ca, cb, shut) => {
+      const [sI, sJ] = cell(ca), [eI, eJ] = cell(cb), seen = new Uint8Array(nx * nz), stack = [sJ * nx + sI]; seen[stack[0]] = 1; let count = 0;
+      while (stack.length) { const c = stack.pop(); count++; const ci = c % nx, cj = (c / nx) | 0; if (Math.abs(ci - eI) < 4 && Math.abs(cj - eJ) < 4) return { ok: true, count };
+        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ni = ci + di, nj = cj + dj; if (ni < 0 || nj < 0 || ni >= nx || nj >= nz) continue; const n = nj * nx + ni; if (seen[n] || lava[n] || Math.abs(h[n] - h[c]) > 20 || (shut && shut(x0 + ni * G, z0 + nj * G))) continue; seen[n] = 1; stack.push(n); } }
+      return { ok: false, count };
+    };
+    const main = walk(this.camps[0], this.camps[5]), legs = [];
+    const names = ['Shore', 'Jungle stage', 'Cold stage', 'Caldera', 'Kiln and Peak'];
+    for (let k = 0; k < 5; k++) {
+      const ca = this.camps[k], cb = this.camps[k + 1], za = Math.min(ca.z, cb.z), zb = Math.max(ca.z, cb.z);
+      const leg = walk(ca, cb);
+      // an alternate route: the same leg with a 30 m wide strip around the lane shut off (except right at the camps)
+      const alt = walk(ca, cb, (x, z) => z > za + 40 && z < zb - 40 && Math.abs(x - this.lane(z)) < 15);
+      // rest shelves: 40 m bands of the leg that hold a patch of flat, walkable ground (a 3 x 3 block of 4 m cells with less than 2.2 m of rise between neighbours)
+      const bands = new Set(); let minW = 1e9;
+      for (let j = 1; j < nz - 1; j++) { const z = z0 + j * G; if (z < za || z > zb) continue;
+        for (let i = 1; i < nx - 1; i++) { if (lava[j * nx + i]) continue; let flat = true; for (let dj = -1; dj <= 1 && flat; dj++) for (let di = -1; di <= 1; di++) { const o = (j + dj) * nx + i + di; if (lava[o] || Math.abs(h[o] - h[j * nx + i]) > 2.2) { flat = false; break; } } if (flat) bands.add(Math.floor(z / 40)); }
+        if (j % 5 === 0) { const li = Math.round((this.lane(z) - x0) / G); let w = 1; for (const dir of [-1, 1]) for (let i = li + dir; i >= 0 && i < nx && !lava[j * nx + i] && Math.abs(h[j * nx + i] - h[j * nx + i - dir]) <= 7; i += dir) w++; minW = Math.min(minW, w * G); } }
+      legs.push({ stage: names[k], connected: leg.ok, alternate_route: alt.ok, rest_bands: bands.size, rest_ok: bands.size > 0, min_lane_width_m: minW === 1e9 ? 0 : minW });
+    }
+    return { route_connected: main.ok, cells_reached: main.count, legs, all_legs_connected: legs.every((l) => l.connected), all_have_rest: legs.every((l) => l.rest_ok), alternates: legs.filter((l) => l.alternate_route).length };
   }
   // The map as data (like the field guide's schema): the seed, the stage order and today's variants, and the result of the route check.
   manifest(extra = {}) {
-    return { generator_version: '2.0.0', world_seed: this.seed, units: { u_in_game_metres: SC }, world_bounds: { length_game_m: Math.round(LEN_U * SC), height_game_m: Math.round(this.camps[5].y - this.camps[0].y) },
-      route: BIOMES.map((b, i) => ({ slot: i, biome: b.name, id: b.id })), camps: this.camps.map((c) => ({ id: c.id, x: Math.round(c.x), z: Math.round(c.z), y: Math.round(c.y) })), pools: this.pools.length, towers: this.towers.length,
-      spawner_passes: ['large landforms', 'rocks', 'biome objects', 'small clutter', 'hazards', 'luggage'], seed_streams: ['world', 'layout', 'spine', 'lava', 'peaks', 'props per chunk and pass', 'creatures', 'loot', 'ropes'], validation: this.validate(), ...extra };
+    const val = this.validate(), vn = this.day.variantNames || [];
+    const VOL = { shore: ['open_exposed'], canopy: ['forest_canopy'], roots: ['forest_canopy', 'cave_enclosed'], frost: ['open_exposed', 'cave_enclosed'], mesa: ['open_exposed', 'overhang'], ember: ['lava_basin'], kiln: ['lava_basin', 'cave_enclosed'], crown: ['open_exposed'] };
+    const ROLE = ['teach basic climbing and orientation', 'organic vertical network', 'weather or sun, canyon and cave challenge', 'separated towers across lava', 'committed vertical finale', 'quiet visual resolution'];
+    const GRAPH = [{ start: 'wreck_backshore', main: ['low_spires', 'shore_cliff', 'upper_shelf'], exit: 'shore_campfire' }, { main: ['lower_base', 'mid_network', 'upper_platforms'], exit: 'biome_campfire' }, { main: ['entry_slope', 'cave_or_canyon_decision', 'upper_cliff'], exit: 'biome_campfire' }, { main: ['entry_landmark', 'tower_crossings', 'terminal_temple'], exit: 'transition_campfire' }, { main: ['entry_platform', 'central_vertical_route', 'upper_exit'], exit: 'peak_transition' }, { main: ['summit_slope', 'flag'], exit: 'rescue_end' }];
+    const segments = BIOMES.map((b, i) => { const v = vn.find((x) => x.slot === i + 1); const leg = val.legs[Math.min(i, 4)];
+      return { slot: i + 1, biome: b.name, id: b.id, variant: v ? v.variant : 'fixed', variant_weight: v ? v.weight : null, variant_fully_built: v ? v.implemented : true, variant_missing: v ? v.missing : null, route_role: ROLE[i],
+        route_graph: { ...GRAPH[i], alternate_found: i < 5 ? leg.alternate_route : null, rest_bands: i < 5 ? leg.rest_bands : null, min_lane_width_m: i < 5 ? leg.min_lane_width_m : null }, environment_volumes: VOL[b.id] || [], environment_volume_status: 'proposed label, approximated from the stage (not baked from geometry)' }; });
+    return { generator_version: '3.0.0', world_seed: this.seed, units: { u_in_game_metres: SC }, world_bounds: { length_game_m: Math.round(LEN_U * SC), height_game_m: Math.round(this.camps[5].y - this.camps[0].y) },
+      route: BIOMES.map((b, i) => ({ slot: i, biome: b.name, id: b.id })), segments, camps: this.camps.map((c) => ({ id: c.id, x: Math.round(c.x), z: Math.round(c.z), y: Math.round(c.y) })), pools: this.pools.length, towers: this.towers.length,
+      generation_metadata: { selected_biomes: BIOMES.map((b) => b.name), selected_variant_names: vn.map((x) => x.variant), spawn_pool_ruleset: '04_EXTRACTED_GAME_VALUES.json (luggage pools by height and z, rarity weights)', source_facts_version: '2026-12-02', unknown_values_must_be_tagged: true, slot_rules: 'Shore, Tropics or Roots, Alpine or Mesa, Caldera, Kiln, Peak (Gloom and Citadel are not built yet)' },
+      spawner_passes: ['large landforms', 'rocks', 'biome objects', 'small clutter', 'hazards', 'luggage'], seed_streams: ['world', 'layout', 'spine', 'lava', 'peaks', 'props per chunk and pass', 'creatures', 'loot', 'ropes'], validation: val, ...extra };
   }
 
   // how far to either side the playable ground goes at a given z
