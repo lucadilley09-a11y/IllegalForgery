@@ -31,14 +31,14 @@ export class ArmRig {
 }
 class Side {
   constructor(B, n, side) {
-    this.side = side; this.g = new THREE.Group(); const up = B['upper_arm' + n], fo = B['forearm' + n], ha = B['hand' + n]; this.b = { up, fo, ha, fi: [1, 2, 3, 4].map((k) => B['finger' + k + n]), th: B['thumb' + n] };
+    this.side = side; this.g = new THREE.Group(); const up = B['upper_arm' + n], fo = B['forearm' + n], ha = B['hand' + n]; this.b = { up, fo, ha, fi: [1, 2, 3, 4].map((k) => B['finger' + k + 'a' + n]), fi2: [1, 2, 3, 4].map((k) => B['finger' + k + 'b' + n]), th: B['thumba' + n], th2: B['thumbb' + n] };
     const pw = (o, v) => o.getWorldPosition(v), qw = (o) => o.getWorldQuaternion(new THREE.Quaternion());
     this.rUp = pw(up, new THREE.Vector3()); this.rFo = pw(fo, new THREE.Vector3()); this.rHa = pw(ha, new THREE.Vector3());
     this.dUp = this.rFo.clone().sub(this.rUp).normalize(); this.dFo = this.rHa.clone().sub(this.rFo).normalize();
     this.qUp = qw(up); this.qFo = qw(fo); this.qHa = qw(ha);
     const fp = new THREE.Vector3(); for (const f of this.b.fi) fp.add(pw(f, new THREE.Vector3())); fp.multiplyScalar(0.25); const fdir = fp.sub(this.rHa).normalize();
     this.qBasis = basis(fdir, new THREE.Vector3(-side, 0, 0), new THREE.Quaternion());            // the palm faces the body at rest
-    this.fl = [...this.b.fi, this.b.th].map((f) => { const wq = qw(f), inv = wq.clone().invert(); return { f, rest: f.quaternion.clone(), curlAxis: new THREE.Vector3(0, 0, 1).applyQuaternion(inv), spreadAxis: new THREE.Vector3(1, 0, 0).applyQuaternion(inv) }; });
+    this.fl = [...this.b.fi, ...this.b.fi2, this.b.th, this.b.th2].map((f) => { const wq = qw(f), inv = wq.clone().invert(); return { f, rest: f.quaternion.clone(), curlAxis: new THREE.Vector3(0, 0, 1).applyQuaternion(inv), spreadAxis: new THREE.Vector3(1, 0, 0).applyQuaternion(inv) }; });
     this.sh = new THREE.Vector3(); this.el = new THREE.Vector3(); this.ha = new THREE.Vector3(); this.q = new THREE.Quaternion();
   }
   lod() {}       // the rigged arm is a single light mesh at every distance
@@ -48,7 +48,7 @@ class Side {
     _v.copy(this.el).sub(this.sh).normalize(); setWorld(this.b.up, this.sh, this.q.setFromUnitVectors(this.dUp, _v).multiply(this.qUp));
     _w.copy(this.ha).sub(this.el).normalize(); setWorld(this.b.fo, this.el, this.q.setFromUnitVectors(this.dFo, _w).multiply(this.qFo));
     basis(h.f, h.p, _q2); _q2.multiply(_q.copy(this.qBasis).invert()); setWorld(this.b.ha, this.ha, this.q.copy(_q2).multiply(this.qHa));
-    for (let i = 0; i < this.fl.length; i++) { const F = this.fl[i], th = i === 4, ang = -this.side * h.curl * (th ? 0.8 : 1.4 * (0.9 + i * 0.04)), sp = th ? 0 : (i - 1.5) * 0.2 * h.spread * this.side * -1;
+    for (let i = 0; i < this.fl.length; i++) { const F = this.fl[i], th = i >= 8, distal = i >= 4 && i < 8 || i === 9, ang = -this.side * h.curl * (th ? (distal ? 0.9 : 0.6) : (distal ? 1.5 : 1.1)), sp = (th || distal) ? 0 : (i - 1.5) * 0.2 * h.spread * this.side * -1;
       F.f.quaternion.copy(F.rest).multiply(_q.setFromAxisAngle(F.curlAxis, ang)).multiply(_q2.setFromAxisAngle(F.spreadAxis, sp)); }
   }
 }
