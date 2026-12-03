@@ -139,7 +139,7 @@ export async function loadPropModels() {
     for (const nm of ['urchin', 'boombush', 'hive', 'bee', 'scorpion', 'mesa_arch0', 'mesa_arch1', 'capybara', 'palm0', 'palm1', 'palm2']) { const o = gl.scene.getObjectByName(nm); const mesh = o && (o.isMesh ? o : o.children.find((k) => k.isMesh)); if (mesh) CREATURE_GEO[nm] = mesh.geometry; }
     for (const [name, def] of Object.entries(NEWCOLL)) { const o = gl.scene.getObjectByName(name), lo = gl.scene.getObjectByName(name + '_lo'), mesh = (x) => x && (x.isMesh ? x : x.children.find((k) => k.isMesh)); if (!mesh(o)) continue; T[name] = { tpl: tplFrom(mesh(o).geometry), ...def }; TF[name] = { tpl: tplFrom((mesh(lo) || mesh(o)).geometry), ...def }; }
     // extra variants of the same kind (so no two trees or rocks in a row look alike): they share the collider of a similar-sized original and join the same spawn tables
-    const EXTRA = { palm3: 'palm0', palm4: 'palm1', jungle3: 'jungle0', jungle4: 'jungle1', pine3: 'pine0', pine4: 'pine1', dead2: 'dead0' };
+    const EXTRA = { palm3: 'palm0', palm4: 'palm1', jungle3: 'jungle0', jungle4: 'jungle1', pine3: 'pine0', pine4: 'pine1', dead2: 'dead0', palm5: 'palm2', palm6: 'palm0', palm7: 'palm1', jungle5: 'jungle2', jungle6: 'jungle0', jungle7: 'jungle1', pine5: 'pine2', pine6: 'pine0', pine7: 'pine1', dead3: 'dead1', dead4: 'dead0' };
     for (const b of Object.keys(BIOMES_ROCK)) { EXTRA['rock_' + b + '3'] = 'rock_' + b + '1'; EXTRA['rock_' + b + '4'] = 'rock_' + b + '1'; }
     for (const [ex, base] of Object.entries(EXTRA)) { const o = gl.scene.getObjectByName(ex), lo = gl.scene.getObjectByName(ex + '_lo'); const mesh = (x) => x && (x.isMesh ? x : x.children.find((k) => k.isMesh)); if (!mesh(o) || !T[base]) continue;
       T[ex] = { ...T[base], tpl: tplFrom(mesh(o).geometry) }; TF[ex] = { ...(TF[base] || T[base]), tpl: tplFrom((mesh(lo) || mesh(o)).geometry) };
@@ -148,16 +148,16 @@ export async function loadPropModels() {
   finally { for (const tab of Object.values(TABLES)) for (let i = tab.length - 1; i >= 0; i--) if (!T[tab[i][0]]) tab.splice(i, 1); }       // a shape that could not be loaded is simply not planted
 }
 
-const TABLES = {
-  shore: [['palm0', 3], ['palm1', 3], ['palm2', 2], ['stack_shore0', 2], ['stack_shore1', 2], ['stack_shore2', 1], ['rock_shore0', 2], ['rock_shore1', 2], ['driftwood', 2], ['tuftDry', 22], ['grass', 3], ['bush', 2]],
-  canopy: [['jungle0', 6], ['jungle1', 5], ['jungle2', 3], ['bigleaf', 7], ['fern', 6], ['bush', 3], ['tuftGreen', 6], ['thorn', 3], ['stack_canopy0', 2], ['stack_canopy1', 1], ['rock_canopy1', 2]],
-  frost: [['pine0', 6], ['pine1', 5], ['pine2', 3], ['stack_frost0', 2], ['stack_frost1', 2], ['rock_frost0', 3], ['rock_frost1', 2], ['ice', 3]],
-  ember: [['dead0', 4], ['dead1', 3], ['stack_ember0', 3], ['stack_ember1', 2], ['stack_ember2', 2], ['rock_ember0', 4], ['rock_ember1', 3], ['spire_ember0', 2]],
-  crown: [['stack_crown0', 3], ['stack_crown1', 2], ['stack_crown2', 2], ['rock_crown0', 3], ['rock_crown1', 2], ['spire_crown0', 2], ['tuftDry', 3]],
+export const TABLES = {
+  shore: [['palm0', 3], ['palm1', 3], ['palm2', 2], ['stack_shore0', 2], ['stack_shore1', 2], ['stack_shore2', 1], ['rock_shore0', 2], ['rock_shore1', 2], ['driftwood', 2], ['seagrape0', 2], ['seagrape1', 2], ['tuftShore', 22], ['grass', 3], ['bush', 2], ['shell', 3]],
+  canopy: [['jungle0', 6], ['jungle1', 5], ['jungle2', 3], ['bigleaf', 7], ['fern', 6], ['bush', 3], ['tuftGreen', 6], ['thorn', 3], ['stack_canopy0', 2], ['stack_canopy1', 1], ['rock_canopy1', 2], ['willow0', 2], ['willow1', 2], ['willow2', 1], ['monstera0', 3], ['monstera1', 3], ['flower0', 4], ['flower1', 4], ['log0', 1.5]],
+  frost: [['pine0', 6], ['pine1', 5], ['pine2', 3], ['stack_frost0', 2], ['stack_frost1', 2], ['rock_frost0', 3], ['rock_frost1', 2], ['ice', 3], ['winterberry0', 2], ['winterberry1', 2], ['deadpine0', 1.5], ['deadpine1', 1.5], ['deadpine2', 1.5], ['tuftFrost', 10], ['log1', 1.5]],
+  ember: [['dead0', 4], ['dead1', 3], ['stack_ember0', 3], ['stack_ember1', 2], ['stack_ember2', 2], ['rock_ember0', 4], ['rock_ember1', 3], ['spire_ember0', 2], ['charstump0', 2], ['charstump1', 2], ['obsidian0', 1.5], ['obsidian1', 1.5]],
+  crown: [['stack_crown0', 3], ['stack_crown1', 2], ['stack_crown2', 2], ['rock_crown0', 3], ['rock_crown1', 2], ['spire_crown0', 2], ['tuftPale', 4]],
   // the biomes a day can pick instead of the Tropics and the Alpine (their shapes are made in Blender; the colliders are set here)
-  kiln: [['dead0', 3], ['dead1', 2], ['stack_kiln0', 3], ['stack_kiln1', 2], ['stack_kiln2', 2], ['rock_kiln0', 4], ['rock_kiln1', 3], ['spire_kiln0', 3], ['spire_kiln1', 1]],
-  mesa: [['cactus0', 5], ['cactus1', 4], ['cactus2', 3], ['cactusRound', 4], ['butte0', 2], ['butte1', 1], ['rock_mesa0', 3], ['rock_mesa1', 3], ['stack_mesa0', 2], ['stack_mesa1', 2], ['dryBush', 9], ['tuftDry', 10], ['spire_mesa0', 2], ['spire_mesa1', 1]],
-  roots: [['twisted0', 5], ['twisted1', 4], ['twisted2', 3], ['rootArch0', 2], ['rootArch1', 2], ['mushroom0', 5], ['mushroom1', 4], ['rootMound', 4], ['rock_roots0', 3], ['rock_roots1', 3], ['stack_roots0', 2], ['fern', 8], ['bush', 3], ['tuftGreen', 6], ['thorn', 3]],
+  kiln: [['dead0', 3], ['dead1', 2], ['stack_kiln0', 3], ['stack_kiln1', 2], ['stack_kiln2', 2], ['rock_kiln0', 4], ['rock_kiln1', 3], ['spire_kiln0', 3], ['spire_kiln1', 1], ['charstump0', 1], ['obsidian0', 2], ['obsidian1', 2]],
+  mesa: [['cactus0', 5], ['cactus1', 4], ['cactus2', 3], ['cactusRound', 4], ['butte0', 2], ['butte1', 1], ['rock_mesa0', 3], ['rock_mesa1', 3], ['stack_mesa0', 2], ['stack_mesa1', 2], ['dryBush', 9], ['tuftDry', 10], ['spire_mesa0', 2], ['spire_mesa1', 1], ['joshua0', 2], ['joshua1', 2], ['joshua2', 1], ['acacia0', 1.5], ['acacia1', 1.5], ['agave', 3], ['bones', 0.8]],
+  roots: [['twisted0', 5], ['twisted1', 4], ['twisted2', 3], ['rootArch0', 2], ['rootArch1', 2], ['mushroom0', 5], ['mushroom1', 4], ['rootMound', 4], ['redwood0', 3], ['redwood1', 3], ['redwood2', 2], ['stump0', 1], ['stump1', 1], ['rock_roots0', 3], ['rock_roots1', 3], ['stack_roots0', 2], ['fern', 8], ['bush', 3], ['tuftGreen', 6], ['thorn', 3], ['toadstool', 7], ['log0', 1.5]],
 };
 const NEWCOLL = {
   cactus0: { coll: { type: 'cyl', r: 0.5, h: 3.6 } }, cactus1: { coll: { type: 'cyl', r: 0.5, h: 4.6 } }, cactus2: { coll: { type: 'cyl', r: 0.5, h: 5.4 } }, cactusRound: { coll: { type: 'sph', r: 0.62, yo: 0.5 } },
@@ -165,6 +165,16 @@ const NEWCOLL = {
   twisted0: { coll: { type: 'cyl', r: 0.55, h: 6 } }, twisted1: { coll: { type: 'cyl', r: 0.55, h: 7.4 } }, twisted2: { coll: { type: 'cyl', r: 0.55, h: 8.8 } },
   rootArch0: { colls: [{ r: 0.8, x: -2.6, y: 0.9, z: 0 }, { r: 0.8, x: 2.6, y: 0.9, z: 0 }, { r: 0.7, x: -2.1, y: 2.0, z: 0 }, { r: 0.7, x: 2.1, y: 2.0, z: 0 }], rad: 3.2 },
   rootArch1: { colls: [{ r: 0.85, x: -3.2, y: 1.0, z: 0 }, { r: 0.85, x: 3.2, y: 1.0, z: 0 }, { r: 0.75, x: -2.6, y: 2.3, z: 0 }, { r: 0.75, x: 2.6, y: 2.3, z: 0 }], rad: 3.8 },
+  willow0: { coll: { type: 'cyl', r: 0.45, h: 5 } }, willow1: { coll: { type: 'cyl', r: 0.45, h: 5.5 } }, willow2: { coll: { type: 'cyl', r: 0.45, h: 6 } },
+  redwood0: { coll: { type: 'cyl', r: 1.5, h: 12 } }, redwood1: { coll: { type: 'cyl', r: 1.65, h: 14 } }, redwood2: { coll: { type: 'cyl', r: 1.8, h: 16 } },
+  stump0: { coll: { type: 'cyl', r: 1.7, h: 2.5 } }, stump1: { coll: { type: 'cyl', r: 2.05, h: 3.6 } },
+  winterberry0: { coll: { type: 'cyl', r: 0.25, h: 1.4 } }, winterberry1: { coll: { type: 'cyl', r: 0.25, h: 1.8 } },
+  deadpine0: { coll: { type: 'cyl', r: 0.4, h: 5.5 } }, deadpine1: { coll: { type: 'cyl', r: 0.4, h: 6.5 } }, deadpine2: { coll: { type: 'cyl', r: 0.42, h: 7.5 } },
+  joshua0: { coll: { type: 'cyl', r: 0.3, h: 2 } }, joshua1: { coll: { type: 'cyl', r: 0.3, h: 2.4 } }, joshua2: { coll: { type: 'cyl', r: 0.32, h: 2.8 } },
+  acacia0: { coll: { type: 'cyl', r: 0.24, h: 3.2 } }, acacia1: { coll: { type: 'cyl', r: 0.26, h: 3.8 } },
+  monstera0: {}, monstera1: {}, seagrape0: {}, seagrape1: {},
+  flower0: {}, flower1: {}, shell: {}, toadstool: {}, agave: {}, tuftFrost: {}, tuftPale: {}, tuftShore: {}, obsidian0: {}, obsidian1: {},
+  log0: { coll: { type: 'cyl', r: 0.4, h: 0.8 } }, log1: { coll: { type: 'cyl', r: 0.4, h: 0.8 } }, bones: {}, charstump0: { coll: { type: 'cyl', r: 0.6, h: 1.1 } }, charstump1: { coll: { type: 'cyl', r: 0.7, h: 1.7 } },
   rootMound: { coll: { type: 'sph', r: 1.1, yo: 0.5 } }, mushroom0: { coll: { type: 'cyl', r: 0.55, h: 2.6 } }, mushroom1: { coll: { type: 'cyl', r: 0.6, h: 3.9 } },
 };
 const MISSING = new Set();
@@ -173,7 +183,7 @@ const CREATURE_GEO = {};
 export function creatureGeometry(name) { return CREATURE_GEO[name] || null; }
 // true when a sphere is completely inside the ground (such a collider could never be touched, and the shape would be invisible)
 const _bo = {}; function buriedAt(tr, x, y, z, r) { return tr.closest(x, y, z, 0.05, _bo) && _bo.dist < -(r + 1.0); }
-const SMALL = new Set(['dryBush', 'grass', 'fern', 'bush', 'thorn', 'driftwood', 'ice', 'tuftDry', 'tuftGreen', 'bigleaf']);
+const SMALL = new Set(['dryBush', 'grass', 'fern', 'bush', 'thorn', 'driftwood', 'ice', 'tuftDry', 'tuftGreen', 'bigleaf', 'monstera0', 'monstera1', 'seagrape0', 'seagrape1', 'winterberry0', 'winterberry1', 'flower0', 'flower1', 'shell', 'toadstool', 'agave', 'tuftFrost', 'tuftPale', 'tuftShore', 'obsidian0', 'obsidian1', 'log0', 'log1', 'bones', 'charstump0', 'charstump1']);
 const DENSITY = { shore: 39, canopy: 81, frost: 51, ember: 54, kiln: 33, crown: 21, mesa: 39, roots: 84 };       // 60 times the field guide's multipliers (shore 0.65, tropics 1.35, roots 1.4, alpine 0.85, mesa 0.65, caldera 0.9, kiln 0.55, peak 0.35)
 const MATERIAL_TINT = { frost: 1 };
 
@@ -284,6 +294,7 @@ export class Props {
           const ox = x + nrm.x * R * 0.4, oz = z + nrm.z * R * 0.4; if (buriedAt(tr, ox, y + nrm.y * R * 0.4 - R * 0.3 + R * 0.4, oz, R * 0.8) || !clear(ox, oz, R * 0.8) || tr.camps.some((c) => Math.hypot(ox - c.x, oz - c.z) < 14 || (c.wallZ !== null && Math.abs(oz - c.wallZ) < 12 && Math.abs(ox - c.x) < 6))) continue;
           const q = { name: T[rid + v] ? rid + v : rid + (1 + (v & 1)), x: ox, y: y + nrm.y * R * 0.4 - R * 0.3, z: oz, rot: orn() * 6.283, sc, tint: 0.85 + orn() * 0.25, out: true }; placed.push(q); outN++; reg(q.name, q.x, q.y, q.z, q.sc); q.reg = true;
         }
+        { const tl = (this.tally || (this.tally = {}))[id] || (this.tally[id] = {}); for (const q of placed) tl[q.name] = (tl[q.name] || 0) + 1; } // what each biome really got (for the biome check)
         if (!placed.length) { this._cur = null; return; }
         for (const small of [false, true]) {
           const list = placed.filter((q) => SMALL.has(q.name) === small); if (!list.length) continue;
