@@ -65,6 +65,8 @@ export class Terrain {
     // the Mesa's oasis: a level hollow beside the route on the first plateau (only when the Mesa is today's third stage)
     if (BIOMES[2].id === 'mesa') { const zO = Math.round(zOfSu(1120 + rnd() * 120)), sd = rnd() < 0.5 ? -1 : 1; this.oasis = { x: Math.round(this.lane(zO) + sd * (40 + rnd() * 25)), z: zO, r: 13 }; }
     // lava lakes on the Caldera plateau, and the lake at the bottom of the Kiln; the route runs on the "causeway" (the lane) between them
+    // The Citadel's ramps: floor k has ONE long ramp up to floor k+1. They zigzag like the switchbacks of a stair: even floors rise to the right, odd floors to the left, and each ramp starts just beside where the one below it ends, so you can always walk from one to the next (and never over the gorge that cuts every ring open at the back).
+    const cs = this.citS = []; { const cr = mulberry32(this.seed ^ 0xc17a); cs[0] = -1.4 + cr() * 0.4; for (let k = 1; k < 16; k++) { cs[k] = k % 2 ? cs[k - 1] + 1.3 - 1.36 - 0.25 - cr() * 0.12 - 0.06 : cs[k - 1] + 0.31 + cr() * 0.3; } }
     const pr = mulberry32(this.seed ^ 0x1a7a); let tries = 0;
     const swamp = BIOMES[3].id === 'gloom', want = swamp ? 46 : 26;       // the Gloom floods the plateau: more and wider pools, and the way through wades across them
     while (this.pools.length < want && tries++ < 1800) {
@@ -110,10 +112,11 @@ export class Terrain {
           const dx = x / SC, r = Math.hypot(dx, vcs);
           if (r < VOLC.rOut) {
             const base = pu, hv = volcanoHeight(r, base) * SC; h = hv + (h - P) * 0.5;
-            if (this.citadel && r > VOLC.rIn + 1 && r < VOLC.rRim - 2) {      // the Citadel: the crater wall is cut into 14 floors, flat rings with a steep wall between them; a floor is missing wherever the noise says so
+            if (this.citadel && r > VOLC.rIn + 1 && r < VOLC.rRim - 2) {      // the Citadel: the crater wall is cut into 14 floors, flat rings with a steep wall between them; each floor has one long ramp up to the next
               const u = clamp((volcanoHeight(r, base) - VOLC.floor) / (VOLC.rim - VOLC.floor), 0, 0.9999) * 14, k = Math.floor(u), fr = u - k, ang = Math.atan2(dx, vcs);
-              const have = smoothstep(0.3, 0.4, n.fbm(Math.cos(ang) * 2.3 + k * 9.3, Math.sin(ang) * 2.3 + k * 4.1, 2)), hl = (VOLC.floor + (k + smoothstep(0.64, 0.98, fr)) / 14 * (VOLC.rim - VOLC.floor)) * SC;
-              h = lerp(hv, hl, have) + (h - hv) * 0.3 * (1 - have * 0.85);       // (the ledges are nearly flat: only a faint grain is left on them)
+              const stepM = (VOLC.rim - VOLC.floor) / 14 * SC, sf = smoothstep(0.64, 0.98, fr), rampAt = (kk) => { const dir = kk % 2 ? -1 : 1, s0 = this.citS[Math.min(kk, 14)], u = dir > 0 ? ang - s0 : s0 + 1.36 - ang; return u > 0 && u < 1.3 ? stepM * u / 1.3 : u >= 1.3 && u < 1.36 ? stepM * (1 - (u - 1.3) / 0.06) : 0; };
+              const hl = VOLC.floor * SC + (k + sf) * stepM + (1 - sf) * rampAt(k) + sf * rampAt(k + 1);
+              h = hl + (h - hv) * 0.3 * 0.15;       // every floor is a complete flat ring; ONE sloped stretch per floor (a long walkable ramp along the wall) leads up to the next one
             }
             if (vcs < 0 && r > VOLC.rIn - 4) {        // the gorge through the outer wall: a floor that runs down to the crater, with the wall left standing on either side
               const ramp2 = lerp(base, VOLC.floor, smoothstep(VOLC.rOut, VOLC.rIn + 2, r)) * SC, ch = 1 - smoothstep(7, 16, ax);
@@ -197,7 +200,7 @@ export class Terrain {
         route_graph: { ...GRAPH[i], alternate_found: i < 5 ? leg.alternate_route : null, rest_bands: i < 5 ? leg.rest_bands : null, min_lane_width_m: i < 5 ? leg.min_lane_width_m : null }, environment_volumes: VOL[b.id] || [], environment_volume_status: 'proposed label, approximated from the stage (not baked from geometry)' }; });
     return { generator_version: '3.0.0', world_seed: this.seed, units: { u_in_game_metres: SC }, world_bounds: { length_game_m: Math.round(LEN_U * SC), height_game_m: Math.round(this.camps[5].y - this.camps[0].y) },
       route: BIOMES.map((b, i) => ({ slot: i, biome: b.name, id: b.id })), segments, camps: this.camps.map((c) => ({ id: c.id, x: Math.round(c.x), z: Math.round(c.z), y: Math.round(c.y) })), pools: this.pools.length, towers: this.towers.length,
-      generation_metadata: { selected_biomes: BIOMES.map((b) => b.name), selected_variant_names: vn.map((x) => x.variant), spawn_pool_ruleset: '04_EXTRACTED_GAME_VALUES.json (luggage pools by height and z, rarity weights)', source_facts_version: '2026-12-02', unknown_values_must_be_tagged: true, slot_rules: 'Shore, Tropics or Roots, Alpine or Mesa, Caldera, Kiln, Peak (Gloom and Citadel are not built yet)' },
+      generation_metadata: { selected_biomes: BIOMES.map((b) => b.name), selected_variant_names: vn.map((x) => x.variant), spawn_pool_ruleset: '04_EXTRACTED_GAME_VALUES.json (luggage pools by height and z, rarity weights)', source_facts_version: '2026-12-02', unknown_values_must_be_tagged: true, slot_rules: 'Shore, Tropics or Roots, Alpine or Mesa, Caldera, Kiln, Peak; slots 4 and 5 are Caldera and Kiln, or Gloom and Citadel (see route)', route: this.day.route },
       spawner_passes: ['large landforms', 'rocks', 'biome objects', 'small clutter', 'hazards', 'luggage'], seed_streams: ['world', 'layout', 'spine', 'lava', 'peaks', 'props per chunk and pass', 'creatures', 'loot', 'ropes'], validation: val, ...extra };
   }
 
