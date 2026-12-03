@@ -206,6 +206,8 @@ export class Props {
 
   _cell(x, z) { return Math.floor(x / 8) * 4096 + Math.floor(z / 8); }
   addCollider(c) { const k = this._cell(c.x, c.z); let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(c); if (this._cur && c.group !== 'wreck' && c.group !== 'camp') this._cur.push(c); }
+  // A wide collider (a temple tier, 20 m across) has to be found from anywhere near it, so it is filed under every grid cell its footprint touches, not only its centre's.
+  addBigCollider(c) { for (let i = Math.floor((c.x - c.r) / 8); i <= Math.floor((c.x + c.r) / 8); i++) for (let j = Math.floor((c.z - c.r) / 8); j <= Math.floor((c.z + c.r) / 8); j++) { const k = i * 4096 + j; let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(c); } }
   // Calls fn for every collider within r of (x,z).
   near(x, z, r, fn) {
     const x0 = Math.floor((x - r) / 8), x1 = Math.floor((x + r) / 8), z0 = Math.floor((z - r) / 8), z1 = Math.floor((z + r) / 8);

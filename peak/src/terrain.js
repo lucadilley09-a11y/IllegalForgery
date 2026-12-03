@@ -59,24 +59,26 @@ export class Terrain {
       const z = Math.round(zOfSu(su)), x = k === 0 ? 0 : k === 5 ? 0 : Math.round(this.spine(z) + (rnd() - 0.5) * 24);
       this.camps.push({ id: ids[k], x, z, t: tOfZ(z), wallZ: k > 0 && k < 5 ? Math.round(zOfSu(su + 16)) : null, lit: k === 0 });
     });
+    // the temple at the far end of the Caldera plateau (from the data pack): a stepped stone mountain on the way to the tunnel, built later by caldera.js
+    { const zT = Math.round(zOfSu(2258)); this.temple = { x: Math.round(this.lane(zT)), z: zT, r: 26 }; }
     // lava lakes on the Caldera plateau, and the lake at the bottom of the Kiln; the route runs on the "causeway" (the lane) between them
     const pr = mulberry32(this.seed ^ 0x1a7a); let tries = 0;
     while (this.pools.length < 26 && tries++ < 1200) {
       const su = 2030 + pr() * 360, z = zOfSu(su), r = 14 + pr() * pr() * 38, W = halfWidth(su) * SC - r - 24, x = (pr() * 2 - 1) * W;
-      if (Math.abs(x - this.lane(z)) < r + 16 || this.camps.some((c) => Math.hypot(c.x - x, c.z - z) < r + 30) || this.pools.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + r + 10)) continue;
+      if (Math.abs(x - this.lane(z)) < r + 16 || Math.hypot(this.temple.x - x, this.temple.z - z) < r + 46 || this.camps.some((c) => Math.hypot(c.x - x, c.z - z) < r + 30) || this.pools.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + r + 10)) continue;
       this.pools.push({ x, z, r });
     }
     this.pools.push({ x: 0, z: zOfSu(VOLC.s), r: 46, kiln: true });
     // competing peaks: big rock masses along the edges of the plateaus, so the skyline is never a smooth cone (like the real island's shoulders and buttresses)
     for (let i = 0, pk = mulberry32(this.seed ^ 0x9ea5); i < 600 && this.towers.length < 60; i++) {
       const su = 700 + pk() * 1560, z = zOfSu(su), W = halfWidth(su) * SC, side = pk() < 0.5 ? -1 : 1, x = side * (W - 70 - pk() * 70), r = 18 + pk() * 28;
-      if (this.towers.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + r + 6) || this.camps.some((c) => Math.hypot(c.x - x, c.z - z) < r + 40)) continue;
+      if (this.towers.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + r + 6) || Math.hypot(this.temple.x - x, this.temple.z - z) < r + 46 || this.camps.some((c) => Math.hypot(c.x - x, c.z - z) < r + 40)) continue;
       this.towers.push({ x, z, r, h: 45 + pk() * 85, peak: true });
     }
     // the tall rock towers of the Caldera (and a few on the other plateaus): columns that the terracing turns into stacked ledges
     for (let i = 0, k = 0; i < 400 && this.towers.length < 150; i++) {
       const su = 2040 + pr() * 360, z = zOfSu(su), W = halfWidth(su) * SC - 20, x = (pr() * 2 - 1) * W, r = 7 + pr() * 9;
-      if (this.pools.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + r + 3) || this.camps.some((c) => Math.hypot(c.x - x, c.z - z) < r + 26)) continue;
+      if (this.pools.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + r + 3) || Math.hypot(this.temple.x - x, this.temple.z - z) < r + 36 || this.camps.some((c) => Math.hypot(c.x - x, c.z - z) < r + 26)) continue;
       this.towers.push({ x, z, r, h: 16 + pr() * 34 });
     }
   }
@@ -131,6 +133,9 @@ export class Terrain {
         const d = Math.hypot(i - ci, j - cj); if (d >= R1) continue; const w = 1 - smoothstep(rc + 0.6, R1, d); H[j * W1 + i] = lerp(H[j * W1 + i], d < rc + 0.6 ? q.y - 0.4 * (1 - d / (rc + 0.6)) : q.y, w);
       }
     }
+    // a level footing for the temple
+    { const q = this.temple, ci = Math.round((q.x - X0) / CELL), cj = Math.round((q.z - Z0) / CELL), R0 = q.r / CELL, R1 = (q.r + 16) / CELL, hc = H[cj * W1 + ci];
+      for (let j = Math.max(0, Math.floor(cj - R1)); j <= Math.min(NZ, Math.ceil(cj + R1)); j++) for (let i = Math.max(0, Math.floor(ci - R1)); i <= Math.min(NX, Math.ceil(ci + R1)); i++) { const d = Math.hypot(i - ci, j - cj); if (d >= R1) continue; H[j * W1 + i] = lerp(H[j * W1 + i], hc, 1 - smoothstep(R0, R1, d)); } q.y = hc; }
     // Flatten a clearing for every camp so there is room to rest, cook and set up.
     for (const c of this.camps) {
       const ci = Math.round((c.x - X0) / CELL), cj = Math.round((c.z - Z0) / CELL), R0 = 8 / CELL, R1 = 17 / CELL;

@@ -11,6 +11,7 @@ import { makeSea, makeLavaMaterial } from './water.js';
 import { wreckModel, mergeByColour, campPart, solidGroup } from './intro.js';
 import { BIOMES, envAt } from './biomes.js';
 import { poolFor, rollItem } from './loot.js';
+import { buildTemple, buildChains } from './caldera.js';
 import { ITEMS, makeItem, buildItemModel, addHull } from './items.js';
 import { mulberry32, lerp, clamp, smoothstep } from './rng.js';
 import { makeDetailTexture, addGrain, veinRange } from './detail.js';
@@ -35,7 +36,7 @@ export class World {
     T.setupMeshes(sc, this.terrainMat); this.props.setup(sc); T.onChunk = (cx, cz, on) => (on ? this.props.buildChunk(cx, cz) : this.props.dropChunk(cx, cz));       // the ground and its trees are built in pieces around you
     await new Promise((r) => setTimeout(r, 0));
     this._wreck();       // the wreck goes in first, so trees and rocks keep out of its way
-    this._lights(); this._sky(); this._sea(); this._camps(); this._lava(); this._loot(); this._weatherFx();
+    this._lights(); this._sky(); this._sea(); this._camps(); this._lava(); this._loot(); this._caldera(); this._weatherFx();
     this.creatures = new Creatures(this, this.seed); this.creatures.build(); this._naturalRopes();
     const c0 = this.camps[0]; T.preload(c0.x, c0.z, 300); this._streamAt = { x: c0.x, z: c0.z };
     onProgress?.(1);
@@ -181,18 +182,25 @@ export class World {
       this.scene.add(d, rim); d.add(rim); rim.position.set(0, 0, 0.02); rim.rotation.set(0, 0, 0); this.lava.push({ x, z, y, y0: y, r, mesh: d, kiln: !!q.kiln });
     }
   }
+  // the Caldera's chains between towers and the temple (caldera.js), with a few crates on top of the temple like the real one
+  _caldera() {
+    const tp = buildTemple(this, this.terrain.temple); buildChains(this);
+    const rnd = mulberry32(this.seed ^ 0x7e3b2), top = tp.top; for (let k = 0; k < 3; k++) { const a = k * 2.094 + rnd() * 0.6, x = tp.x + Math.cos(a) * 6.2, z = tp.z + Math.sin(a) * 6.2; this._placeCrate(x, z, 'ember', top); this.props.reserve(x, z, 1.6); }
+  }
+  // one piece of luggage on the ground at (x, z) (or at height yy); the seeded rnd gives it its colour and turn
+  _placeCrate(x, z, biomeId, forced, yy, rnd = this._crateRnd || (this._crateRnd = mulberry32(this.seed ^ 0x51c8)), suitcase = [0xb8503a, 0x3a6ea5, 0x4f8a4c, 0xc89b3c, 0x7a4a8c]) {
+    const y = yy ?? this.terrain.heightAt(x, z); const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = rnd() * 6.28;
+    const c = suitcase[(rnd() * suitcase.length) | 0];
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.45, 0.6), toonMat({ color: c, flatShading: true })); body.position.y = 0.23; g.add(body);
+    const lid = new THREE.Group(); lid.position.set(0, 0.46, -0.3); const lm = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 0.6), toonMat({ color: new THREE.Color(c).multiplyScalar(0.85), flatShading: true })); lm.position.set(0, 0.06, 0.3); lid.add(lm); g.add(lid);
+    const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.04), toonMat({ color: 0xd9c27a })); clasp.position.set(0, 0.45, 0.31); g.add(clasp);
+    this.scene.add(g); g.updateMatrixWorld(true); g.traverse((o) => { if (o !== lid) o.matrixAutoUpdate = false; });
+    this.crates.push({ x, y: y + 0.3, z, group: g, lid, opened: false, openT: 0, biome: biomeId, forced: forced || null, yaw: g.rotation.y });
+  }
   _loot() {
     const T = this.terrain, rnd = mulberry32(this.seed ^ 0x100d);
     const suitcase = [0xb8503a, 0x3a6ea5, 0x4f8a4c, 0xc89b3c, 0x7a4a8c];
-    const place = (x, z, biomeId, forced) => {
-      const y = T.heightAt(x, z); const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = rnd() * 6.28;
-      const c = suitcase[(rnd() * suitcase.length) | 0];
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.45, 0.6), toonMat({ color: c, flatShading: true })); body.position.y = 0.23; g.add(body);
-      const lid = new THREE.Group(); lid.position.set(0, 0.46, -0.3); const lm = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 0.6), toonMat({ color: new THREE.Color(c).multiplyScalar(0.85), flatShading: true })); lm.position.set(0, 0.06, 0.3); lid.add(lm); g.add(lid);
-      const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.04), toonMat({ color: 0xd9c27a })); clasp.position.set(0, 0.45, 0.31); g.add(clasp);
-      this.scene.add(g); g.updateMatrixWorld(true); g.traverse((o) => { if (o !== lid) o.matrixAutoUpdate = false; });
-      this.crates.push({ x, y: y + 0.3, z, group: g, lid, opened: false, openT: 0, biome: biomeId, forced: forced || null, yaw: g.rotation.y });
-    };
+    const place = (x, z, biomeId, forced) => this._placeCrate(x, z, biomeId, forced, undefined, rnd, suitcase);
     const near = (x, z, cs) => cs.some((c) => Math.hypot(c.x - x, c.z - z) < 12);
     for (let bi = 0; bi < BIOMES.length; bi++) {
       const b = BIOMES[bi], len = (b.t1 - b.t0) * LEN; let n = Math.max(4, Math.round(len / 60)), tries = 0;       // about one piece of luggage every 60 m of the route, like the real island's ~120
