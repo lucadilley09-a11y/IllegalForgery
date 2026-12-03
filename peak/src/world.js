@@ -7,11 +7,12 @@ import { Terrain, tOfZ, zOfT, CHUNK_M } from './terrain.js';
 import { LEN, SC } from './layout.js';
 import { Props, collideProps, nearestProp } from './props.js';
 import { Creatures } from './creatures.js';
-import { makeSea, makeLavaMaterial } from './water.js';
+import { makeSea, makeLavaMaterial, makeSwampMaterial } from './water.js';
 import { wreckModel, mergeByColour, campPart, solidGroup } from './intro.js';
 import { BIOMES, envAt } from './biomes.js';
 import { poolFor, rollItem } from './loot.js';
 import { buildTemple, buildChains } from './caldera.js';
+import { buildGloom } from './gloom.js';
 import { buildMesa } from './mesa.js';
 import { ITEMS, makeItem, buildItemModel, addHull } from './items.js';
 import { mulberry32, lerp, clamp, smoothstep } from './rng.js';
@@ -24,7 +25,7 @@ export class World {
   constructor(scene, seed) {
     this.scene = scene; this.seed = seed;
     this.terrain = new Terrain(seed); this.props = new Props(this.terrain, seed);
-    this.items = []; this.lodScale = 1; this.propNear = 100; this.crates = []; this.idPrefix = 'g'; this._iid = 0; this.ropes = []; this.pitons = []; this.lava = []; this.camps = this.terrain.camps;
+    this.items = []; this.lodScale = 1; this.propNear = 100; this.crates = []; this.idPrefix = 'g'; this._iid = 0; this.ropes = []; this.pitons = []; this.lava = []; this.swamp = []; this.camps = this.terrain.camps;
     this.env = {}; this.time = 0; this.events = []; this.weather = { rain: 0, snow: 0, gust: 0, wind: 0.3, heat: 0 };
     this.checkpoint = null; this.shadowsOn = true; this.viewScale = 1;
   }
@@ -176,8 +177,12 @@ export class World {
   _lava() {
     const T = this.terrain, rnd = mulberry32(this.seed ^ 0x1a7a), lavaM = makeLavaMaterial(); this.lavaMat = lavaM; this.lavaLight = new THREE.PointLight(0xff6422, 0, 34, 1.3); this.scene.add(this.lavaLight);
     const rimM = toonMat({ color: 0x1e1615 });
+    const swampM = makeSwampMaterial(); this.swampMat = swampM;
     for (const q of T.pools) {
       const x = q.x, z = q.z, r = q.r, y = q.y + 0.0;
+      if (q.water) {      // a swamp pool of the Gloom: still, dark water you can wade through (slowly)
+        const d = new THREE.Mesh(new THREE.CircleGeometry(r + 0.4, 28), swampM); d.rotation.x = -Math.PI / 2; d.position.set(x, y + 0.45, z); d.renderOrder = 2; this.scene.add(d); this.swamp.push({ x, z, y: y + 0.45, r, mesh: d }); continue;
+      }
       const d = new THREE.Mesh(new THREE.CircleGeometry(r, 28), lavaM); d.rotation.x = -Math.PI / 2; d.position.set(x, y, z);
       const rim = new THREE.Mesh(new THREE.RingGeometry(r, r + 0.6, 28), rimM); rim.rotation.x = -Math.PI / 2; rim.position.set(x, y + 0.02, z);
       this.scene.add(d, rim); d.add(rim); rim.position.set(0, 0, 0.02); rim.rotation.set(0, 0, 0); this.lava.push({ x, z, y, y0: y, r, mesh: d, kiln: !!q.kiln });
@@ -192,6 +197,7 @@ export class World {
     return false;
   }
   _caldera() {
+    if (BIOMES[3].id === 'gloom') { this.gloom = buildGloom(this); return; }       // the other route: the Gloom's belltowers and ruined hall instead of the Caldera's chains and temple
     const tp = buildTemple(this, this.terrain.temple); buildChains(this);
     const rnd = mulberry32(this.seed ^ 0x7e3b2), top = tp.top; for (let k = 0; k < 3; k++) { const a = k * 2.094 + rnd() * 0.6, x = tp.x + Math.cos(a) * 6.2, z = tp.z + Math.sin(a) * 6.2; this._placeCrate(x, z, 'ember', top); this.props.reserve(x, z, 1.6); }
   }
@@ -367,6 +373,8 @@ export class World {
     return b.id === 'canopy' || b.id === 'roots' ? 'grass' : b.id === 'frost' ? 'snow' : b.id === 'ember' || b.id === 'kiln' ? 'ash' : b.id === 'mesa' ? 'sand' : 'stone';
   }
   lavaAt(x, z) { for (const l of this.lava) if (Math.hypot(l.x - x, l.z - z) < l.r + 0.3) return l; return null; }
+  // the swamp pool under a point (Gloom only), or null
+  swampAt(x, z) { for (const l of this.swamp) if (Math.hypot(l.x - x, l.z - z) < l.r) return l; return null; }
 
   // ---- weather, light, per frame ----------------------------------------------------------------------------------
   _weatherFx() {
@@ -401,6 +409,11 @@ export class World {
     // light & fog follow the environment
     const wetDim = 1 - w.rain * 0.18 - w.snow * 0.25;
     this.scene.fog.color.setRGB(...e.fogF).convertSRGBToLinear(); this.scene.fog.near = e.fogNear * (1 - w.snow * 0.5 - w.rain * 0.2); this.scene.fog.far = e.fogFar * (1 - w.snow * 0.55 - w.rain * 0.3) * this.viewScale;
+    if (this.gloom && id === 'gloom') {       // the purple fog lies on the low ground: thick down there, clear above it and around the belltowers
+      const h = cam.position.y - this.gloom.fogTop(cam.position.x, cam.position.z), k = Math.max(smoothstep(-3, 9, h), this.gloom.clearAt(p.x, p.z) * 0.9);
+      this.scene.fog.near = lerp(this.scene.fog.near, 38, k); this.scene.fog.far = lerp(this.scene.fog.far, 250 * this.viewScale, k);
+    }
+    if (this.gloom) this.gloom.update(p);
     this.scene.background.copy(this.scene.fog.color);
     this.sky.material.uniforms.hor.value.copy(this.scene.fog.color); this.sky.material.uniforms.top.value.setRGB(...e.skyF).convertSRGBToLinear();
     this.hemi.color.setRGB(...e.hemiSkyF).convertSRGBToLinear(); this.hemi.groundColor.setRGB(...e.hemiGroundF).convertSRGBToLinear(); this.hemi.intensity = e.hemiI * wetDim;
@@ -436,6 +449,8 @@ export class World {
     for (const c of this.camps) { const d = Math.hypot(p.x - c.x, p.z - c.z); c.stat.visible = d < 150; c.flame.visible = c.lit && d < 300; if (c.beacon) c.beacon.group.visible = d < 300; }
     for (const cr of this.crates) cr.group.visible = !cr.hidden && Math.hypot(p.x - cr.x, p.z - cr.z) < 110;
     for (const l of this.lava) l.mesh.visible = Math.hypot(p.x - l.x, p.z - l.z) < 260;
+    for (const l of this.swamp) l.mesh.visible = Math.hypot(p.x - l.x, p.z - l.z) < 200;
+    if (this.swampMat) this.swampMat.uniforms.uTime.value = this.time;
     for (const r of this.ropes) { const near = Math.hypot(p.x - r.x, p.z - r.z) < 160; r.mesh.visible = r.knot.visible = near; if (!near) continue; const moving = r.hold >= 0 || r.pts.some((q) => Math.abs(q.x - q.px) + Math.abs(q.y - q.py) + Math.abs(q.z - q.pz) > 1e-4); if (moving || (r.sleep += dt) < 1) { if (moving) r.sleep = 0; this._ropeStep(r, Math.min(dt, 1 / 30)); this._ropeDraw(r); } }
     // lava shimmer
     if (this.lavaMat) this.lavaMat.uniforms.uTime.value = this.time;

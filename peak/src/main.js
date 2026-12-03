@@ -386,8 +386,10 @@ class Game {
     if (id === 'frost') coldRate = CFG.cold.base + W.weather.snow * CFG.cold.blizzard * (W.weather.snow > 0.5 ? 1 : 0.1); else if (id === 'crown') coldRate = CFG.cold.base * 2 + W.weather.gust * 0.9;
     if (id === 'mesa') { P._shade = W.inShade(P.pos); hotRate = W.weather.heat * CFG.hot.base * 0.8 * (P._shade ? 0.2 : 1); }
     if (id === 'ember' || id === 'kiln') { hotRate = W.weather.heat * CFG.hot.base; for (const l of W.lava) { const d = Math.hypot(l.x - P.pos.x, l.z - P.pos.z) - l.r; if (d < 7) hotRate += CFG.hot.lava * (1 - Math.max(0, d) / 7); } }
+    let drowsyRate = 0;
+    if (id === 'gloom' && W.gloom?.inFog(P.pos)) { drowsyRate = 2.5 / 2.75; if (!this._gloomWarned) { this._gloomWarned = true; this.hud.toast('The purple fog is making you sleepy: get above it, or reach a belltower'); } }       // Sleepy Gloom: +2.5 every 2.75 s (the data pack's numbers)
     const regenMul = F.rest ? 0.6 : 1; // hanging from a piton is a rest, but a slower one than sitting on the ground
-    sv.update(dt, { exerting: F.exert || P.mode === 'air' || P.mode === 'tumble' || P.mode === 'mantle', regenMul, nearFire: nf, coldRate: nf ? 0 : coldRate, hotRate, weight: this.inv.weight() });
+    sv.update(dt, { exerting: F.exert || P.mode === 'air' || P.mode === 'tumble' || P.mode === 'mantle', regenMul, nearFire: nf, coldRate: nf ? 0 : coldRate, hotRate, drowsyRate, weight: this.inv.weight() });
     if (near && near.camp.lit && near.d < 8 && W.checkpoint !== near.camp && near.camp.id !== 'base') { W.checkpoint = near.camp; this.hud.toast('Checkpoint saved'); }
     if (sv.passedOut && P.mode !== 'down' && !this.won) { P.goDown(); this.downT = CFG.downSeconds; $('downscr').classList.add('on'); }
     if (P.mode === 'down') { this.downT -= dt; $('downtimer').textContent = Math.max(0, Math.ceil(this.downT)); if (this.downT <= 0 || (CFG.downSeconds - this.downT > 4 && inp.respawn)) this.respawn(false); }
@@ -403,7 +405,7 @@ class Game {
       else if (e.type === 'hardLanding') { a.hard(e.fall); this.hud.flash('vigRed', 0.9, 700); this.shake = Math.min(1, 0.4 + e.fall * 0.05); this.stats.falls++; this.badges.award('fall'); this.hud.toast('Ouch: injury'); }
       else if (e.type === 'grab') a.grab(e.kind); else if (e.type === 'release') a.release(); else if (e.type === 'handhold') a.handhold();
       else if (e.type === 'lunge') { a.lunge(); this.badges.award('lunge'); } else if (e.type === 'gripLost') { a.gripLost(); this.hud.toast('Your grip is going!'); } else if (e.type === 'scrape') a.scrape(); else if (e.type === 'mantle') a.mantle();
-      else if (e.type === 'hurt') { a.hurt(e.kind); this.hud.flash(e.kind === 'lava' ? 'vigHot' : 'vigRed', 0.8, 600); this.shake = 0.5; this.hud.toast({ lava: 'Burned by lava!', jelly: 'A jellyfish! You slip', urchin: 'Sea urchin spines!', bee: 'Bee sting!', scorpion: 'Scorpion sting!', boom: 'The bush blew up!' }[e.kind] || 'Thorns!'); }
+      else if (e.type === 'hurt') { a.hurt(e.kind); this.hud.flash(e.kind === 'lava' ? 'vigHot' : 'vigRed', 0.8, 600); this.shake = 0.5; this.hud.toast({ lava: 'Burned by lava!', jelly: 'A jellyfish! You slip', urchin: 'Sea urchin spines!', bee: 'Bee sting!', scorpion: 'Scorpion sting!', boom: 'The bush blew up!', flytrap: 'A flytrap snapped at you!', ghost: 'A cold hand: you feel sleepy', trap: 'A trap got you!' }[e.kind] || 'Thorns!'); }
       else if (e.type === 'passedOut') { a.passOut(); this.badges.award('faint'); }
     }
     P.events.length = 0;

@@ -37,6 +37,7 @@ export class Player {
     // forbidden ground: fog walls are closed until their fire is lit
     const wallZ = this.world.fogWallBlocks(this.pos.z); if (wallZ !== null && this.pos.z < wallZ) { this.pos.z = wallZ; if (this.vel.z < 0) this.vel.z = 0; }
     if (this.mode === 'down') return this._down(dt, g);
+    { const sw = this.world.swampAt?.(this.pos.x, this.pos.z); this.inSwamp = !!sw && this.pos.y < sw.y + 0.9; }       // wading through Gloom water: half speed, a lower jump
     if (this.mode === 'tumble') return this._tumble(dt, g);
     if (this.mode === 'mantle') return this._mantle(dt, g);
     if (this.mode === 'ground') this._ground(dt, inp, g);
@@ -63,7 +64,7 @@ export class Player {
     }
     contact.ground = ground; contact.wall = wall; return ground;
   }
-  _speedMod() { const a = this.sv.aff; return clamp(1 - a.injury * 0.004 - a.drowsy * 0.003, 0.5, 1); }
+  _speedMod() { const a = this.sv.aff; return clamp(1 - a.injury * 0.004 - a.drowsy * 0.003, 0.5, 1) * (this.inSwamp ? 0.5 : 1); }
 
   // ---- on the ground ----------------------------------------------------------------------------------------------
   _ground(dt, inp, g) {
@@ -87,7 +88,7 @@ export class Player {
     if (F.sprinting) { sv.drain(S.sprint, dt); F.exert = true; }
     this.coyote = 0.12;
     if (this.jumpBuf > 0 && sv.canExert && this.recover < 0.28) {
-      this.jumpBuf = 0; this.vel.y = P.jump; sv.spend(S.jump + (F.sprinting ? 4 : 0)); this.mode = 'air'; this.fallStartY = this.pos.y; this.emit('jump', {}); this.coyote = 0; F.exert = true;
+      this.jumpBuf = 0; this.vel.y = P.jump * (this.inSwamp ? 0.71 : 1); sv.spend(S.jump + (F.sprinting ? 4 : 0)); this.mode = 'air'; this.fallStartY = this.pos.y; this.emit('jump', {}); this.coyote = 0; F.exert = true;
     }
     const was = this.pos.y; this._integrate(dt);
     if (!contact.ground && this.mode === 'ground') { this.mode = 'air'; this.fallStartY = Math.max(this.pos.y, was); this.airTime = 0; }

@@ -22,7 +22,7 @@ const geo = (name, r, hex) => creatureGeometry(name) || fallback(r, hex);
 export class Creatures {
   constructor(world, seed) {
     this.w = world; this.seed = seed; this.mat = toonMat({ vertexColors: true });
-    this.jellies = []; this.urchins = []; this.bushes = []; this.hives = []; this.bees = []; this.scorpions = []; this.blasts = []; this.time = 0; this.beeCd = 0; this.meshes = [];
+    this.jellies = []; this.urchins = []; this.bushes = []; this.hives = []; this.bees = []; this.scorpions = []; this.traps = []; this.frogs = []; this.ghosts = []; this.blasts = []; this.time = 0; this.beeCd = 0; this.meshes = [];
   }
 
   // A free, fairly level spot inside a stretch of the mountain (t from the foot to the summit), away from camps, trees and rocks.
@@ -61,6 +61,19 @@ export class Creatures {
     // scorpions: wander near their burrow and go after anyone who comes close (Mesa only)
     const m = zone(2); if (m.id === 'mesa') for (let i = 0, n = Math.round(30 * hz(2, 'scorpion')); i < n; i++) { const s = add(this.scorpions, this._spot(rnd, m.t0 + 0.01, m.t1 - 0.01, { r: 0.8, gap: 8, ny: 0.8 })); if (s) { s.hx = s.x; s.hz = s.z; s.tx = s.x; s.tz = s.z; s.yaw = rnd() * 6.28; s.chase = false; s.wait = rnd() * 3; s.cd = 0; s.ph = rnd() * 6; } }
 
+    // the Gloom: giant flytraps (they snap shut on anything that steps close), frogs on the banks (they hop away from you), and one Big Ghost that drifts after the nearest scout
+    const g3 = zone(3); this.gloom = g3.id === 'gloom';
+    if (this.gloom) {
+      for (let i = 0; i < 30; i++) { const s = add(this.traps, this._spot(rnd, g3.t0 + 0.01, g3.t1 - 0.01, { r: 1.2, gap: 9, ny: 0.85 })); if (s) { s.rot = rnd() * 6.28; s.open = 0.85; s.state = 0; s.t = 0; s.sc = 1.3 + rnd() * 0.4; } }
+      const pools = w.terrain.pools.filter((q) => q.water);
+      for (let i = 0; i < 70 && pools.length; i++) {
+        const q = pools[(rnd() * pools.length) | 0], a = rnd() * 6.28, r = q.r + 1 + rnd() * 2, x = q.x + Math.cos(a) * r, z = q.z + Math.sin(a) * r;
+        if (Math.abs(x) > w.terrain.limitX(z) - 20 || w.camps.some((c) => Math.hypot(c.x - x, c.z - z) < 14) || !w.spotFree(x, z, 0.4)) continue;
+        const y = w.terrain.heightAt(x, z); w.terrain.normalAt(x, z, _n); if (_n.y < 0.85) continue;
+        this.frogs.push({ x, y, z, rot: rnd() * 6.28, hop: 0, cd: rnd() * 2, hx: 0, hz: 0, sx: x, sz: z, sy: y });
+      }
+      { const q = this._spot(rnd, g3.t0 + 0.05, g3.t0 + 0.6 * (g3.t1 - g3.t0), { r: 1.5, gap: 1, ny: 0.7 }); if (q) { q.hx = q.x; q.hz = q.z; q.yaw = 0; q.fleeT = 0; q.cd = 0; q.ph = 0; this.ghosts.push(q); } }
+    }
     const inst = (name, n, g) => { if (!n) return null; const im = new THREE.InstancedMesh(g, this.mat, n); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; im.count = n; sc.add(im); this.meshes.push(im); return im; };
     { const dome = new THREE.SphereGeometry(0.42, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2); dome.scale(1, 0.7, 1); const parts = [dome]; const cols = [new THREE.Color(0xd5b3ff)];
       for (let k = 0; k < 7; k++) { const a = k * 0.9, t = new THREE.CylinderGeometry(0.025, 0.012, 0.6, 5); t.translate(Math.cos(a) * 0.22, -0.28, Math.sin(a) * 0.22); parts.push(t); cols.push(new THREE.Color(0xf0e0ff)); }
@@ -72,6 +85,9 @@ export class Creatures {
     this.hiveMesh = inst('hive', this.hives.length, geo('hive', 0.5, 0xd9a63a));
     this.beeMesh = inst('bee', this.bees.length, geo('bee', 0.08, 0xf2c14e));
     this.scorpMesh = inst('scorpion', this.scorpions.length, geo('scorpion', 0.3, 0x8a5a2e));
+    this.trapA = inst('flytrap_a', this.traps.length, geo('flytrap_a', 0.6, 0x4a7a3a)); this.trapB = inst('flytrap_b', this.traps.length, geo('flytrap_b', 0.6, 0x9a2f3a));
+    this.frogMesh = inst('frog', this.frogs.length, geo('frog', 0.2, 0x5f8a3a));
+    if (this.ghosts.length) { const gm = toonMat({ vertexColors: true, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }); gm.fog = true; this.ghostMesh = new THREE.InstancedMesh(geo('ghost', 1, 0xdcd6ee), gm, this.ghosts.length); this.ghostMesh.frustumCulled = false; this.ghostMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.ghostMesh.renderOrder = 3; sc.add(this.ghostMesh); this.meshes.push(this.ghostMesh); }
     const put = (im, i, x, y, z, rot, sx, sy = sx, sz = sx, rx = 0, rz = 0) => { E.set(rx, rot, rz); Q.setFromEuler(E); M.compose(P3.set(x, y, z), Q, S3.set(sx, sy, sz)); im.setMatrixAt(i, M); };
     this._put = put;
     this.jellies.forEach((j, i) => put(this.jellyMesh, i, j.x, j.y + 0.5, j.z, j.rot, 1.2, 1.2, 1.2)); if (this.jellyMesh) this.jellyMesh.instanceMatrix.needsUpdate = true;
@@ -82,7 +98,10 @@ export class Creatures {
     const bm = new THREE.MeshBasicMaterial({ color: 0xffb04a, transparent: true, opacity: 0, depthWrite: false, fog: false });
     for (let i = 0; i < 3; i++) { const m2 = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), bm.clone()); m2.visible = false; sc.add(m2); this.blasts.push({ mesh: m2, t: 0 }); }
     for (const im of [this.urchinMesh, this.hiveMesh, this.bushMesh].filter(Boolean)) im.instanceMatrix.needsUpdate = true;
-    this.counts = { jellies: this.jellies.length, urchins: this.urchins.length, bushes: this.bushes.length, hives: this.hives.length, bees: this.bees.length, scorpions: this.scorpions.length };
+    this.traps.forEach((q, i) => { put(this.trapA, i, q.x, q.y - 0.05, q.z, q.rot, q.sc); put(this.trapB, i, q.x, q.y - 0.05 + 0.9 * q.sc, q.z, q.rot, q.sc, q.sc, q.sc, 0, q.open); });
+    for (const im of [this.trapA, this.trapB].filter(Boolean)) im.instanceMatrix.needsUpdate = true;
+    this.frogs.forEach((f, i) => put(this.frogMesh, i, f.x, f.y - 0.02, f.z, f.rot, 1.3)); if (this.frogMesh) this.frogMesh.instanceMatrix.needsUpdate = true;
+    this.counts = { traps: this.traps.length, frogs: this.frogs.length, ghosts: this.ghosts.length, jellies: this.jellies.length, urchins: this.urchins.length, bushes: this.bushes.length, hives: this.hives.length, bees: this.bees.length, scorpions: this.scorpions.length };
   }
 
   // One sting or burn. Goes through the player's own event list, so sound and screen flash work like the thorns.
@@ -143,6 +162,33 @@ export class Creatures {
       put(this.beeMesh, i, b.x, b.y + Math.sin(t * 40 + b.ph) * 0.02, b.z, b.yaw, 2.4, 2.4, 2.4, 0, Math.sin(t * 30 + b.ph) * 0.15);
     });
     if (this.beeMesh) this.beeMesh.instanceMatrix.needsUpdate = true;
+    // flytraps: they wait with the jaw half open; step within reach and it snaps shut and bites, then stays shut for a couple of seconds and slowly opens again
+    this.traps.forEach((q, i) => {
+      const d = Math.hypot(q.x - p.x, q.z - p.z); if (d > 80 && !q.dirty) return;
+      if (q.state === 0 && d < 2.3 && p.y < q.y + 2.4 && p.y > q.y - 1.5 && pl.mode !== 'down') { q.state = 1; q.t = 0; this._hurt(pl, 'flytrap', 9, 2.5, 'hitCd', 1.4); this._fling(pl, p.x - q.x, p.z - q.z, 5, 5); }
+      if (q.state === 1) { q.t += dt; q.open = Math.max(0, q.open - dt * 9); if (q.t > 2.2) q.state = 2; }
+      else if (q.state === 2) { q.open = Math.min(0.85, q.open + dt * 0.35); if (q.open >= 0.85) q.state = 0; }
+      else q.open = 0.85 + Math.sin(t * 1.4 + q.rot * 7) * 0.05;
+      put(this.trapB, i, q.x, q.y - 0.05 + 0.9 * q.sc, q.z, q.rot, q.sc, q.sc, q.sc, 0, q.open); q.dirty = q.state !== 0; this.trapB.instanceMatrix.needsUpdate = true;
+    });
+    // frogs: sit on the bank, and hop away (never at you) when you come within a few steps
+    this.frogs.forEach((f, i) => {
+      const d = Math.hypot(f.x - p.x, f.z - p.z); if (d > 70 && !f.hop) return; f.cd -= dt;
+      if (!f.hop && f.cd <= 0 && d < 4.5) { const a = Math.atan2(f.z - p.z, f.x - p.x) + (Math.random() - 0.5) * 1.2; f.sx = f.x; f.sz = f.z; f.sy = f.y; f.hx = f.x + Math.cos(a) * 2.2; f.hz = f.z + Math.sin(a) * 2.2; f.hop = 0.001; f.rot = -a + Math.PI / 2; }
+      let y = f.y;
+      if (f.hop) { f.hop += dt / 0.45; const k = Math.min(1, f.hop); f.x = f.sx + (f.hx - f.sx) * k; f.z = f.sz + (f.hz - f.sz) * k; const gy = game.world.terrain.heightAt(f.x, f.z); y = gy + Math.sin(k * Math.PI) * 0.9; if (k >= 1) { f.hop = 0; f.cd = 0.5 + Math.random() * 1.2; f.y = gy; y = gy; } }
+      put(this.frogMesh, i, f.x, y - 0.02, f.z, f.rot, 1.3); this.frogMesh.instanceMatrix.needsUpdate = true;
+    });
+    // the Big Ghost: drifts toward the nearest scout within a long way, floats a little above the ground, and a touch leaves you drowsy; it then drifts off for a few seconds
+    this.ghosts.forEach((g, i) => {
+      const d = Math.hypot(g.x - p.x, g.z - p.z); g.ph += dt; g.cd -= dt; g.fleeT -= dt;
+      let tx = g.hx + Math.cos(g.ph * 0.07 + i) * 25, tz = g.hz + Math.sin(g.ph * 0.05 + i) * 25, sp = 1.1;
+      if (g.fleeT > 0) { tx = g.x + (g.x - p.x) * 4; tz = g.z + (g.z - p.z) * 4; sp = 2.6; } else if (d < 70 && pl.mode !== 'down') { tx = p.x; tz = p.z; sp = 2.3; }
+      const dx = tx - g.x, dz = tz - g.z, dl = Math.hypot(dx, dz) || 1; g.x += dx / dl * sp * dt; g.z += dz / dl * sp * dt; g.yaw = Math.atan2(-dz, dx) + (dl > 0.5 ? 0 : 0);
+      g.y = game.world.terrain.heightAt(g.x, g.z) + 1.0 + Math.sin(g.ph * 1.3) * 0.25;
+      if (d < 2.4 && Math.abs(p.y + 0.9 - (g.y + 1.8)) < 2.8 && g.cd <= 0 && pl.mode !== 'down') { g.cd = 4; g.fleeT = 6; pl.sv.add('drowsy', 22); pl.emit('hurt', { kind: 'ghost' }); }
+      put(this.ghostMesh, i, g.x, g.y, g.z, g.yaw, 1, 1, 1, 0, Math.sin(g.ph * 0.9) * 0.05); this.ghostMesh.instanceMatrix.needsUpdate = true;
+    });
     // scorpions
     this.scorpions.forEach((s, i) => {
       const d = Math.hypot(s.x - p.x, s.z - p.z); if (d > 70 && !s.dirty) return;

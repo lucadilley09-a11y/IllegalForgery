@@ -43,7 +43,7 @@ export class Survival {
     // Cold only leaves near a flame or with a warming item; it does not wear off by itself.
     a.cold = clamp(a.cold + (ctx.coldRate || 0) * dt - (ctx.nearFire ? CFG.cold.fire * dt : 0), 0, 100);
     a.hot = clamp(a.hot + (ctx.hotRate || 0) * dt - (ctx.hotRate > 0 ? 0 : CFG.hot.decay * dt), 0, 100);
-    a.drowsy = Math.max(0, a.drowsy - CFG.drowsyDecay * dt);
+    a.drowsy = clamp(a.drowsy + (ctx.drowsyRate || 0) * dt - (ctx.drowsyRate > 0 ? 0 : CFG.drowsyDecay * dt), 0, 100);       // (the Gloom's purple fog keeps adding, and the usual wearing-off stops while you are in it)
     this.delay = Math.max(0, this.delay - dt);
     const max = this.usableMax;
     if (!ctx.exerting && this.delay <= 0) this.stamina += (S.regen * (ctx.regenMul ?? 1) * (ctx.nearFire ? 1.25 : 1)) * dt;

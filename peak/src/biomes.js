@@ -33,17 +33,24 @@ const ROOTS = { id: 'roots', name: 'The Roots', weather: 'mist',
 const MESA = { id: 'mesa', name: 'The Mesa', weather: 'heat',
   ground: 0xd88f4e, ground2: 0xb85f38, rock: 0xb35f3c, rock2: 0x7e3f2c,
   fog: 0xe9c79c, sky: 0xf0cf9e, fogNear: 30, fogFar: 260, sun: 0xfff0d0, sunI: 2.5, hemiSky: 0xf4dcb4, hemiGround: 0xa86a48, hemiI: 1.5, amp: 5, rockAmp: 11, wind: 0.3 };
-const SLOTS = [null, BIOMES[1], BIOMES[2]], ALT = [null, ROOTS, MESA];
+// The last two stages come as a pair: Caldera then the Kiln, or the Gloom then the Citadel (the data pack: Gloom is only ever followed by the Citadel).
+const GLOOM = { id: 'gloom', name: 'The Gloom', weather: 'mist',
+  ground: 0x4d4c3f, ground2: 0x3a4a3e, rock: 0x4f4d5e, rock2: 0x33313f,
+  fog: 0x6f5489, sky: 0x7d6296, fogNear: 4, fogFar: 78, sun: 0xd6c2ec, sunI: 1.15, hemiSky: 0xb7a0d6, hemiGround: 0x3b3056, hemiI: 1.15, amp: 2.2, rockAmp: 6, wind: 0.1 };
+const CITADEL = { id: 'citadel', name: 'The Citadel', weather: 'mist',
+  ground: 0x76726c, ground2: 0x55515a, rock: 0x857e72, rock2: 0x544e48,
+  fog: 0x5d4d6c, sky: 0x66587a, fogNear: 8, fogFar: 125, sun: 0xf0d6a8, sunI: 1.5, hemiSky: 0xc9b6d0, hemiGround: 0x5a4a62, hemiI: 1.3, amp: 3, rockAmp: 9, wind: 0.08 };
+const SLOTS = [null, BIOMES[1], BIOMES[2], BIOMES[3], BIOMES[4]], ALT = [null, ROOTS, MESA, GLOOM, CITADEL];
 // the stage's range (t0, t1) always stays the slot's own, whichever biome is in it
-for (const [v, slot] of [[ROOTS, 1], [MESA, 2]]) { v.t0 = BIOMES[slot].t0; v.t1 = BIOMES[slot].t1; }
+for (const [v, slot] of [[ROOTS, 1], [MESA, 2], [GLOOM, 3], [CITADEL, 4]]) { v.t0 = BIOMES[slot].t0; v.t1 = BIOMES[slot].t1; }
 export function dayPick(seed) {
   // ?classic=1 keeps the Tropics and the Alpine (the tests use it)
-  if (typeof location !== 'undefined' && /[?&]classic=1/.test(location.search)) return { roots: false, mesa: false };
-  const h = Math.imul(seed ^ 0x9e3779b9, 2654435761) >>> 0; return { roots: !!((h >>> 7) & 1), mesa: !!((h >>> 15) & 1) }; }
+  if (typeof location !== 'undefined' && /[?&]classic=1/.test(location.search)) return { roots: false, mesa: false, gloom: false };
+  const h = Math.imul(seed ^ 0x9e3779b9, 2654435761) >>> 0; return { roots: !!((h >>> 7) & 1), mesa: !!((h >>> 15) & 1), gloom: !!((h >>> 11) & 1) }; }
 // The beach of the Shore comes in variants too (weights from the real game: default 100, red 40, blue 20, snake 20, black sand 10, jelly hell 10)
 const SHORE0 = { ground: BIOMES[0].ground, ground2: BIOMES[0].ground2, rock: BIOMES[0].rock, rock2: BIOMES[0].rock2 };
 export function applyDay(seed) {
-  const d = dayPick(seed); BIOMES[1] = d.roots ? ALT[1] : SLOTS[1]; BIOMES[2] = d.mesa ? ALT[2] : SLOTS[2];
+  const d = dayPick(seed); BIOMES[1] = d.roots ? ALT[1] : SLOTS[1]; BIOMES[2] = d.mesa ? ALT[2] : SLOTS[2]; BIOMES[3] = d.gloom ? ALT[3] : SLOTS[3]; BIOMES[4] = d.gloom ? ALT[4] : SLOTS[4]; d.route = d.gloom ? 'Gloom, Citadel' : 'Caldera, Kiln';
   const plain = typeof location !== 'undefined' && /[?&]classic=1/.test(location.search);
   const all = pickDay(seed, plain), vs = (bi) => all[VARIANT_KEY[BIOMES[bi].id]];       // the variant of whichever biome is in slot bi today
   d.variants = [vs(0), vs(1), vs(2), null, null, null];
@@ -52,7 +59,7 @@ export function applyDay(seed) {
   d.variantNames = d.variants.map((x, i) => (x ? { slot: i + 1, biome: BIOMES[i].name, variant: x.n, weight: x.w, implemented: x.done !== false, missing: x.missing || null } : null)).filter(Boolean);
   return d;
 }
-for (const b of [ROOTS, MESA]) for (const k of ['ground', 'ground2', 'rock', 'rock2', 'fog', 'sky', 'sun', 'hemiSky', 'hemiGround']) b[k + 'F'] = hex(b[k]);
+for (const b of [ROOTS, MESA, GLOOM, CITADEL]) for (const k of ['ground', 'ground2', 'rock', 'rock2', 'fog', 'sky', 'sun', 'hemiSky', 'hemiGround']) b[k + 'F'] = hex(b[k]);
 for (const b of BIOMES) for (const k of ['ground', 'ground2', 'rock', 'rock2', 'fog', 'sky', 'sun', 'hemiSky', 'hemiGround']) b[k + 'F'] = hex(b[k]);
 
 export const biomeIndex = (t) => { for (let i = BIOMES.length - 1; i >= 0; i--) if (t >= BIOMES[i].t0) return i; return 0; };

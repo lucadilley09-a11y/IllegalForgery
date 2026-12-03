@@ -81,3 +81,32 @@ export function makeLavaMaterial() {
       }`,
   });
 }
+
+// Gloom water: a still, dark swamp surface. Murky green-black with drifting green duckweed, slow ripples and a faint violet sheen where the sky shows in it. Uses the scene fog, so the purple haze swallows it.
+export function makeSwampMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 } }]), fog: true, transparent: true, depthWrite: false,
+    vertexShader: `varying vec3 vW;
+      #include <fog_pars_vertex>
+      void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; vec4 mvPosition = viewMatrix * wp; gl_Position = projectionMatrix * mvPosition;
+      #include <fog_vertex>
+      }`,
+    fragmentShader: `uniform float uTime; varying vec3 vW;
+      #include <fog_pars_fragment>
+      float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+      void main(){
+        vec2 p = vW.xz; float t = uTime;
+        float rip = noise(p * 0.7 + vec2(t * 0.05, -t * 0.04)) * 0.6 + noise(p * 1.9 - vec2(t * 0.07, t * 0.03)) * 0.4;
+        vec3 col = mix(vec3(0.075, 0.13, 0.12), vec3(0.13, 0.19, 0.17), rip);
+        float weed = smoothstep(0.58, 0.72, noise(p * 0.55 + 3.0 + vec2(t * 0.01, 0.0)) * 0.7 + noise(p * 2.3) * 0.3);       // duckweed drifting in patches
+        col = mix(col, vec3(0.24, 0.38, 0.16), weed * 0.85);
+        float sheen = pow(noise(p * 0.35 + vec2(-t * 0.03, t * 0.02)), 3.0); col += vec3(0.20, 0.12, 0.30) * sheen * (1.0 - weed);          // violet sky in the still parts
+        float glint = smoothstep(0.66, 0.7, noise(p * 4.0 + vec2(t * 0.25, t * 0.2))) * 0.12; col += vec3(0.7, 0.6, 0.9) * glint * (1.0 - weed);
+        gl_FragColor = vec4(col, 0.93);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+  });
+}

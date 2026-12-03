@@ -42,6 +42,7 @@ export class Terrain {
     this.H = new Float32Array(W1 * (NZ + 1));
     this.camps = []; // { id, x, z, y, t, wallZ }
     this.pools = []; this.towers = [];
+    this.citadel = BIOMES[4].id === 'citadel';
     this.chunks = new Map(); this.shape = 'open'; this.rise = 1;
     varyLayout(/[?&]classic=1/.test(typeof location !== 'undefined' ? location.search : '') ? () => 0.5 : mulberry32(seed ^ 0x7a11));       // today's macro shape (plateau heights, island width)
     this._plan();
@@ -54,7 +55,7 @@ export class Terrain {
     // the way up wanders from side to side along the route (more on the long plateaus, none at the volcano gate)
     this.spine = (z) => { const su = suOfZ(z); return 70 * (0.65 * Math.sin(z / 420 + ph1) + 0.35 * Math.sin(z / 170 + ph2)) * (1 - smoothstep(VOLC.entry - 320, VOLC.entry, su)) * smoothstep(40, 300, su); };
     this.lane = (z) => this.spine(z);
-    const ids = ['base', 'shore', 'canopy', 'frost', 'ember', 'summit'];
+    const ids = ['base', 'shore', 'canopy', 'frost', BIOMES[3].id, 'summit'];
     CAMP_SU.forEach((su, k) => {
       const z = Math.round(zOfSu(su)), x = k === 0 ? 0 : k === 5 ? 0 : Math.round(this.spine(z) + (rnd() - 0.5) * 24);
       this.camps.push({ id: ids[k], x, z, t: tOfZ(z), wallZ: k > 0 && k < 5 ? Math.round(zOfSu(su + 16)) : null, lit: k === 0 });
@@ -65,12 +66,13 @@ export class Terrain {
     if (BIOMES[2].id === 'mesa') { const zO = Math.round(zOfSu(1120 + rnd() * 120)), sd = rnd() < 0.5 ? -1 : 1; this.oasis = { x: Math.round(this.lane(zO) + sd * (40 + rnd() * 25)), z: zO, r: 13 }; }
     // lava lakes on the Caldera plateau, and the lake at the bottom of the Kiln; the route runs on the "causeway" (the lane) between them
     const pr = mulberry32(this.seed ^ 0x1a7a); let tries = 0;
-    while (this.pools.length < 26 && tries++ < 1200) {
-      const su = 2030 + pr() * 360, z = zOfSu(su), r = 14 + pr() * pr() * 38, W = halfWidth(su) * SC - r - 24, x = (pr() * 2 - 1) * W;
-      if (Math.abs(x - this.lane(z)) < r + 16 || Math.hypot(this.temple.x - x, this.temple.z - z) < r + 46 || this.camps.some((c) => Math.hypot(c.x - x, c.z - z) < r + 30) || this.pools.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + r + 10)) continue;
-      this.pools.push({ x, z, r });
+    const swamp = BIOMES[3].id === 'gloom', want = swamp ? 46 : 26;       // the Gloom floods the plateau: more and wider pools, and the way through wades across them
+    while (this.pools.length < want && tries++ < 1800) {
+      const su = 2030 + pr() * 360, z = zOfSu(su), r = swamp ? 16 + pr() * 34 : 14 + pr() * pr() * 38, W = halfWidth(su) * SC - r - 24, x = (pr() * 2 - 1) * W;
+      if ((!swamp && Math.abs(x - this.lane(z)) < r + 16) || Math.hypot(this.temple.x - x, this.temple.z - z) < r + 46 || this.camps.some((c) => Math.hypot(c.x - x, c.z - z) < r + 30) || this.pools.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + r + 10)) continue;
+      this.pools.push(swamp ? { x, z, r, water: true } : { x, z, r });
     }
-    this.pools.push({ x: 0, z: zOfSu(VOLC.s), r: 46, kiln: true });
+    if (BIOMES[4].id === 'kiln') this.pools.push({ x: 0, z: zOfSu(VOLC.s), r: 46, kiln: true });       // (the Citadel has a stone floor instead of a lava lake)
     // competing peaks: big rock masses along the edges of the plateaus, so the skyline is never a smooth cone (like the real island's shoulders and buttresses)
     for (let i = 0, pk = mulberry32(this.seed ^ 0x9ea5); i < 600 && this.towers.length < 60; i++) {
       const su = 700 + pk() * 1560, z = zOfSu(su), W = halfWidth(su) * SC, side = pk() < 0.5 ? -1 : 1, x = side * (W - 70 - pk() * 70), r = 18 + pk() * 28;
@@ -108,6 +110,11 @@ export class Terrain {
           const dx = x / SC, r = Math.hypot(dx, vcs);
           if (r < VOLC.rOut) {
             const base = pu, hv = volcanoHeight(r, base) * SC; h = hv + (h - P) * 0.5;
+            if (this.citadel && r > VOLC.rIn + 1 && r < VOLC.rRim - 2) {      // the Citadel: the crater wall is cut into 14 floors, flat rings with a steep wall between them; a floor is missing wherever the noise says so
+              const u = clamp((volcanoHeight(r, base) - VOLC.floor) / (VOLC.rim - VOLC.floor), 0, 0.9999) * 14, k = Math.floor(u), fr = u - k, ang = Math.atan2(dx, vcs);
+              const have = smoothstep(0.36, 0.5, n.fbm(Math.cos(ang) * 2.3 + k * 9.3, Math.sin(ang) * 2.3 + k * 4.1, 2)), hl = (VOLC.floor + (k + smoothstep(0.64, 0.98, fr)) / 14 * (VOLC.rim - VOLC.floor)) * SC;
+              h = lerp(hv, hl, have) + (h - P) * 0.1;
+            }
             if (vcs < 0 && r > VOLC.rIn - 4) {        // the gorge through the outer wall: a floor that runs down to the crater, with the wall left standing on either side
               const ramp2 = lerp(base, VOLC.floor, smoothstep(VOLC.rOut, VOLC.rIn + 2, r)) * SC, ch = 1 - smoothstep(7, 16, ax);
               h = lerp(h, ramp2, ch);

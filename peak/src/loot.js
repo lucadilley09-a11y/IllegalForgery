@@ -10,7 +10,7 @@ export const HEIGHT_POOLS = [
   { biome: null, slot: 0, minH: 0, minZ: -1000, pool: 'LuggageBeach' },
   { biome: 'canopy', slot: 1, minH: 200, minZ: 100, pool: 'LuggageJungle' }, { biome: 'roots', slot: 1, minH: 200, minZ: 100, pool: 'LuggageRoots' },
   { biome: 'frost', slot: 2, minH: 470, minZ: 550, pool: 'LuggageTundra' }, { biome: 'mesa', slot: 2, minH: 470, minZ: 550, pool: 'LuggageMesa' },
-  { biome: 'ember', slot: 3, minH: 740, minZ: 1300, pool: 'LuggageCaldera' }, { biome: 'kiln', slot: 3, minH: 740, minZ: 1300, pool: 'LuggageCaldera' }, { biome: 'crown', slot: 3, minH: 740, minZ: 1300, pool: 'LuggageCaldera' },
+  { biome: 'ember', slot: 3, minH: 740, minZ: 1300, pool: 'LuggageCaldera' }, { biome: 'gloom', slot: 3, minH: 740, minZ: 1300, pool: 'LuggageCaldera' }, { biome: 'citadel', slot: 3, minH: 740, minZ: 1300, pool: 'LuggageCaldera' }, { biome: 'kiln', slot: 3, minH: 740, minZ: 1300, pool: 'LuggageCaldera' }, { biome: 'crown', slot: 3, minH: 740, minZ: 1300, pool: 'LuggageCaldera' },
 ];
 export const POOL_ITEMS = {
   LuggageBeach: ['trailberry', 'sunfruit', 'marshmallow', 'bandage', 'sparkdrink', 'rope'],
