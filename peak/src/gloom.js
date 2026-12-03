@@ -8,8 +8,8 @@ import { SC, suOfZ, zOfSu, profile } from './layout.js';
 import { col } from './caldera.js';
 import { creatureGeometry } from './props.js';
 
-const slim = (g) => { const n = g.index ? g.toNonIndexed() : g.clone(), o = new THREE.BufferGeometry(); o.setAttribute('position', n.attributes.position); if (!n.attributes.normal) n.computeVertexNormals(); o.setAttribute('normal', n.attributes.normal); const c = n.attributes.color, k = c ? c.itemSize : 0, a = new Float32Array(n.attributes.position.count * 3); for (let i = 0; i < n.attributes.position.count; i++) { a[i * 3] = k ? c.getX(i) : 0.6; a[i * 3 + 1] = k ? c.getY(i) : 0.6; a[i * 3 + 2] = k ? c.getZ(i) : 0.6; } o.setAttribute('color', new THREE.BufferAttribute(a, 3)); return o; };
-const placed = (name, x, y, z, rot, sc = 1) => { const src = creatureGeometry(name); if (!src) return null; const g = slim(src); g.rotateY(rot); if (sc !== 1) g.scale(sc, sc, sc); g.translate(x, y, z); return g; };
+export const slim = (g) => { const n = g.index ? g.toNonIndexed() : g.clone(), o = new THREE.BufferGeometry(); o.setAttribute('position', n.attributes.position); if (!n.attributes.normal) n.computeVertexNormals(); o.setAttribute('normal', n.attributes.normal); const c = n.attributes.color, k = c ? c.itemSize : 0, a = new Float32Array(n.attributes.position.count * 3); for (let i = 0; i < n.attributes.position.count; i++) { a[i * 3] = k ? c.getX(i) : 0.6; a[i * 3 + 1] = k ? c.getY(i) : 0.6; a[i * 3 + 2] = k ? c.getZ(i) : 0.6; } o.setAttribute('color', new THREE.BufferAttribute(a, 3)); return o; };
+export const placed = (name, x, y, z, rot, sc = 1) => { const src = creatureGeometry(name); if (!src) return null; const g = slim(src); g.rotateY(rot); if (sc !== 1) g.scale(sc, sc, sc); g.translate(x, y, z); return g; };
 const prism = (r, h, y, sides, hex, jit, rnd, rot = 0) => { const g = new THREE.CylinderGeometry(r * 0.985, r, h, sides, 1); g.rotateY(rot); g.translate(0, y + h / 2, 0); return col(g.toNonIndexed(), hex, jit, rnd); };
 
 // numbers from the pack (file 02: Gloom dynamic data); the fog's height and the belltower radius are our own choices

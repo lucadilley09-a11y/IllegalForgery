@@ -13,6 +13,7 @@ import { BIOMES, envAt } from './biomes.js';
 import { poolFor, rollItem } from './loot.js';
 import { buildTemple, buildChains } from './caldera.js';
 import { buildGloom } from './gloom.js';
+import { buildCitadel } from './citadel.js';
 import { buildMesa } from './mesa.js';
 import { ITEMS, makeItem, buildItemModel, addHull } from './items.js';
 import { mulberry32, lerp, clamp, smoothstep } from './rng.js';
@@ -197,6 +198,7 @@ export class World {
     return false;
   }
   _caldera() {
+    if (BIOMES[4].id === 'citadel') this.citadel = buildCitadel(this);       // the Citadel's floors and traps (the route with the Gloom)
     if (BIOMES[3].id === 'gloom') { this.gloom = buildGloom(this); return; }       // the other route: the Gloom's belltowers and ruined hall instead of the Caldera's chains and temple
     const tp = buildTemple(this, this.terrain.temple); buildChains(this);
     const rnd = mulberry32(this.seed ^ 0x7e3b2), top = tp.top; for (let k = 0; k < 3; k++) { const a = k * 2.094 + rnd() * 0.6, x = tp.x + Math.cos(a) * 6.2, z = tp.z + Math.sin(a) * 6.2; this._placeCrate(x, z, 'ember', top); this.props.reserve(x, z, 1.6); }
@@ -414,6 +416,7 @@ export class World {
       this.scene.fog.near = lerp(this.scene.fog.near, 38, k); this.scene.fog.far = lerp(this.scene.fog.far, 250 * this.viewScale, k);
     }
     if (this.gloom) this.gloom.update(p);
+    if (this.citadel) this.citadel.update(dt, game);
     this.scene.background.copy(this.scene.fog.color);
     this.sky.material.uniforms.hor.value.copy(this.scene.fog.color); this.sky.material.uniforms.top.value.setRGB(...e.skyF).convertSRGBToLinear();
     this.hemi.color.setRGB(...e.hemiSkyF).convertSRGBToLinear(); this.hemi.groundColor.setRGB(...e.hemiGroundF).convertSRGBToLinear(); this.hemi.intensity = e.hemiI * wetDim;
