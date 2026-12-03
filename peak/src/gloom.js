@@ -41,6 +41,7 @@ export function buildGloom(world) {
   for (let k = 0; k < 9; k++) { const a = k * 0.698 + 0.2, r = 16.8, x = tp.x + Math.cos(a) * r, z = tp.z + Math.sin(a) * r, v = k % 3 === 1 ? 1 : 0, g = placed('column' + v, x, ringY, z, rnd() * 6.28); if (g) { parts.push(g); colls.push({ x, z, y0: ringY - 0.2, y1: ringY + (v ? 3.8 : 6), r: 0.85 }); } }
   for (const sd of [-1, 1]) { const x = tp.x + sd * 5.4, z = tp.z - 7, g = placed('column0', x, y0 + 1.8, z, rnd() * 6.28, 1.35); if (g) { parts.push(g); colls.push({ x, z, y0: y0 + 1.6, y1: y0 + 1.8 + 8.1, r: 1.2 }); } }
   { const lg = new THREE.BoxGeometry(11.5, 1.1, 1.8); lg.rotateZ(0.12); lg.translate(tp.x + 1.5, y0 + 1.8 + 9.3, tp.z - 7); parts.push(col(lg.toNonIndexed(), 0x4d495c, 0.25, rnd)); }
+  for (const g of parts) { g.deleteAttribute('uv'); if (g.index) { /* all parts are merged as plain triangle lists */ } }
   if (parts.length) {
     const mesh = new THREE.Mesh(mergeGeometries(parts, false), toonMat({ vertexColors: true, flatShading: true })); mesh.matrixAutoUpdate = false; world.scene.add(mesh); world.gloomMesh = mesh;
   }
