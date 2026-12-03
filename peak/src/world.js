@@ -12,6 +12,7 @@ import { wreckModel, mergeByColour, campPart, solidGroup } from './intro.js';
 import { BIOMES, envAt } from './biomes.js';
 import { poolFor, rollItem } from './loot.js';
 import { buildTemple, buildChains } from './caldera.js';
+import { buildMesa } from './mesa.js';
 import { ITEMS, makeItem, buildItemModel, addHull } from './items.js';
 import { mulberry32, lerp, clamp, smoothstep } from './rng.js';
 import { makeDetailTexture, addGrain, veinRange } from './detail.js';
@@ -36,7 +37,7 @@ export class World {
     T.setupMeshes(sc, this.terrainMat); this.props.setup(sc); T.onChunk = (cx, cz, on) => (on ? this.props.buildChunk(cx, cz) : this.props.dropChunk(cx, cz));       // the ground and its trees are built in pieces around you
     await new Promise((r) => setTimeout(r, 0));
     this._wreck();       // the wreck goes in first, so trees and rocks keep out of its way
-    this._lights(); this._sky(); this._sea(); this._camps(); this._lava(); this._loot(); this._caldera(); this._weatherFx();
+    this._lights(); this._sky(); this._sea(); this._camps(); this._lava(); this._loot(); this._caldera(); if (BIOMES[2].id === 'mesa') buildMesa(this); this._weatherFx();
     this.creatures = new Creatures(this, this.seed); this.creatures.build(); this._naturalRopes();
     const c0 = this.camps[0]; T.preload(c0.x, c0.z, 300); this._streamAt = { x: c0.x, z: c0.z };
     onProgress?.(1);
@@ -183,6 +184,13 @@ export class World {
     }
   }
   // the Caldera's chains between towers and the temple (caldera.js), with a few crates on top of the temple like the real one
+  // True when something blocks the sun from p: the ground rising toward the sun (a cliff or canyon wall) or an arch. The Mesa uses it: the heat is much milder in the shade.
+  inShade(p) {
+    const s = this.mesa?.shade; if (s) for (const a of s) if (Math.hypot(a.x - p.x, a.z - p.z) < a.r && p.y < this.terrain.heightAt(a.x, a.z) + 8) return true;
+    const T = this.terrain, k = 1 / 86.5, sx = -40 * k, sy = 70 * k, sz = 30 * k;       // toward the sun (the key light's fixed direction)
+    for (let d = 4; d <= 210; d += 6) if (T.heightAt(p.x + sx * d, p.z + sz * d) > p.y + sy * d + 0.5) return true;
+    return false;
+  }
   _caldera() {
     const tp = buildTemple(this, this.terrain.temple); buildChains(this);
     const rnd = mulberry32(this.seed ^ 0x7e3b2), top = tp.top; for (let k = 0; k < 3; k++) { const a = k * 2.094 + rnd() * 0.6, x = tp.x + Math.cos(a) * 6.2, z = tp.z + Math.sin(a) * 6.2; this._placeCrate(x, z, 'ember', top); this.props.reserve(x, z, 1.6); }

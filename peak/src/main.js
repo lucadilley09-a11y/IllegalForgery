@@ -384,7 +384,7 @@ class Game {
     const near = W.nearestCamp(P.pos, 60), nf = near && near.camp.lit && near.d < 10, id = W.env.biome.id;
     let coldRate = 0, hotRate = 0;
     if (id === 'frost') coldRate = CFG.cold.base + W.weather.snow * CFG.cold.blizzard * (W.weather.snow > 0.5 ? 1 : 0.1); else if (id === 'crown') coldRate = CFG.cold.base * 2 + W.weather.gust * 0.9;
-    if (id === 'mesa') hotRate = W.weather.heat * CFG.hot.base * 0.8;
+    if (id === 'mesa') { P._shade = W.inShade(P.pos); hotRate = W.weather.heat * CFG.hot.base * 0.8 * (P._shade ? 0.2 : 1); }
     if (id === 'ember' || id === 'kiln') { hotRate = W.weather.heat * CFG.hot.base; for (const l of W.lava) { const d = Math.hypot(l.x - P.pos.x, l.z - P.pos.z) - l.r; if (d < 7) hotRate += CFG.hot.lava * (1 - Math.max(0, d) / 7); } }
     const regenMul = F.rest ? 0.6 : 1; // hanging from a piton is a rest, but a slower one than sitting on the ground
     sv.update(dt, { exerting: F.exert || P.mode === 'air' || P.mode === 'tumble' || P.mode === 'mantle', regenMul, nearFire: nf, coldRate: nf ? 0 : coldRate, hotRate, weight: this.inv.weight() });
@@ -413,7 +413,7 @@ class Game {
     W.events.length = 0;
     this.updateCamera(dt, inp); if (this.wakeT < 99) this.wakeTick(dt, inp);
     this.hands.update(dt, this);
-    const lowSt = sv.stamina < 25 || sv.exhausted ? 1 - sv.stamina / 25 : 0;
+    const lowSt = sv.effective < 25 || sv.exhausted ? 1 - sv.effective / 25 : 0;
     this.audio.update(dt, { altitude: P.pos.y, wind: W.weather.wind, rain: W.weather.rain, snow: W.weather.snow, fireDist: near && near.camp.lit ? near.d : 99, lowStamina: clamp(lowSt, 0, 1), climbing: P.climbing, biome: id });
     this.netTick(dt, { x: P.pos.x, y: P.pos.y, z: P.pos.z, yaw: P.yaw, mode: P.mode }); this.party?.update(dt, this.world, this.camera); this.selfAvatarTick(dt);
     this.hud.update(this);
@@ -478,7 +478,7 @@ class Game {
     let roll = Math.sin(P.roll) * 0.6 + sh * Math.sin(t * 60) * 0.03, pitch = P.pitch + sh * Math.sin(t * 71) * 0.03 + (P.mode === 'tumble' ? Math.cos(P.roll) * 0.35 : 0);
     P.lean += (((P.mode === 'climb' ? inp.move.x : 0) * 0.045) - P.lean) * Math.min(1, dt * 6); roll -= P.lean;   // lean into a sideways reach
     if (P.mode === 'climb') {
-      const tired = clamp(1 - this.survival.stamina / 28, 0, 1);                                              // arms start to shake as stamina runs low
+      const tired = clamp(1 - this.survival.effective / 28, 0, 1);                                              // arms start to shake as stamina runs low
       cam.position.addScaledVector(P.climbRight, Math.sin(t * 1.3) * 0.006 + Math.sin(t * 41) * 0.004 * tired);
       roll += Math.sin(t * 0.9) * 0.004 + Math.sin(t * 37) * 0.006 * tired; pitch += Math.sin(t * 29) * 0.004 * tired;
       if (P.slipping) { pitch += Math.sin(t * 55) * 0.012; roll += Math.sin(t * 47) * 0.01; }

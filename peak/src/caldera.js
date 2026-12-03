@@ -6,7 +6,7 @@ import { mulberry32 } from './rng.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { suOfZ } from './layout.js';
 
-const col = (g, hex, jit, rnd) => { const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const k = 1 + (rnd() - 0.5) * jit; a[i * 3] = c.r * k; a[i * 3 + 1] = c.g * k; a[i * 3 + 2] = c.b * k; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
+export const col = (g, hex, jit, rnd) => { const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const k = 1 + (rnd() - 0.5) * jit; a[i * 3] = c.r * k; a[i * 3 + 1] = c.g * k; a[i * 3 + 2] = c.b * k; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
 const prism = (r0, r1, h, y, sides, hex, jit, rnd, rot = 0) => { const g = new THREE.CylinderGeometry(r1, r0, h, sides, 1); g.rotateY(rot); g.translate(0, y + h / 2, 0); return col(g.toNonIndexed(), hex, jit, rnd); };
 
 // ---- the temple ----------------------------------------------------------------------------------------------------------------------------------

@@ -61,6 +61,8 @@ export class Terrain {
     });
     // the temple at the far end of the Caldera plateau (from the data pack): a stepped stone mountain on the way to the tunnel, built later by caldera.js
     { const zT = Math.round(zOfSu(2258)); this.temple = { x: Math.round(this.lane(zT)), z: zT, r: 26 }; }
+    // the Mesa's oasis: a level hollow beside the route on the first plateau (only when the Mesa is today's third stage)
+    if (BIOMES[2].id === 'mesa') { const zO = Math.round(zOfSu(1120 + rnd() * 120)), sd = rnd() < 0.5 ? -1 : 1; this.oasis = { x: Math.round(this.lane(zO) + sd * (40 + rnd() * 25)), z: zO, r: 13 }; }
     // lava lakes on the Caldera plateau, and the lake at the bottom of the Kiln; the route runs on the "causeway" (the lane) between them
     const pr = mulberry32(this.seed ^ 0x1a7a); let tries = 0;
     while (this.pools.length < 26 && tries++ < 1200) {
@@ -133,8 +135,8 @@ export class Terrain {
         const d = Math.hypot(i - ci, j - cj); if (d >= R1) continue; const w = 1 - smoothstep(rc + 0.6, R1, d); H[j * W1 + i] = lerp(H[j * W1 + i], d < rc + 0.6 ? q.y - 0.4 * (1 - d / (rc + 0.6)) : q.y, w);
       }
     }
-    // a level footing for the temple
-    { const q = this.temple, ci = Math.round((q.x - X0) / CELL), cj = Math.round((q.z - Z0) / CELL), R0 = q.r / CELL, R1 = (q.r + 16) / CELL, hc = H[cj * W1 + ci];
+    // a level footing for the temple (and the oasis)
+    for (const q of [this.temple, this.oasis]) if (q) { const ci = Math.round((q.x - X0) / CELL), cj = Math.round((q.z - Z0) / CELL), R0 = q.r / CELL, R1 = (q.r + 16) / CELL, hc = H[cj * W1 + ci];
       for (let j = Math.max(0, Math.floor(cj - R1)); j <= Math.min(NZ, Math.ceil(cj + R1)); j++) for (let i = Math.max(0, Math.floor(ci - R1)); i <= Math.min(NX, Math.ceil(ci + R1)); i++) { const d = Math.hypot(i - ci, j - cj); if (d >= R1) continue; H[j * W1 + i] = lerp(H[j * W1 + i], hc, 1 - smoothstep(R0, R1, d)); } q.y = hc; }
     // Flatten a clearing for every camp so there is room to rest, cook and set up.
     for (const c of this.camps) {

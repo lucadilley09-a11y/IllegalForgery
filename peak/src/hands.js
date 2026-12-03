@@ -111,7 +111,7 @@ export class Hands {
         if (roping) { fingerDir = camUp.clone(); palmDir = camFwd.clone().addScaledVector(camRight, -side * 0.9); }
         curl = lerp(0.15, 0.95, clamp((k - 0.55) / 0.35, 0, 1));
         // the hand that is hanging on pulls the shoulder toward it (the arm tightens when you are about to let go)
-        if (arm.flight >= 1) { const tired = clamp(1 - game.survival.stamina / 28, 0, 1); curl = 0.95 - tired * 0.08 * Math.sin(this.t * 20 + i); }
+        if (arm.flight >= 1) { const tired = clamp(1 - game.survival.effective / 28, 0, 1); curl = 0.95 - tired * 0.08 * Math.sin(this.t * 20 + i); }
       } else {
         arm.has = false; arm.flight = 1;
         // relaxed carry; the right hand holds the item (both hands for big things)
@@ -145,7 +145,7 @@ export class Hands {
         curl = isHold ? (two ? 0.62 : i === 1 ? 0.8 : 0.5) : 0.2 + Math.sin(this.t * 1.3 + i) * 0.03 + 0.12 * this.sprint;
         
       }
-      const tr = clamp(1 - game.survival.stamina / 28, 0, 1) * (climbing || roping ? 1 : 0.3); // trembling hands when tired
+      const tr = clamp(1 - game.survival.effective / 28, 0, 1) * (climbing || roping ? 1 : 0.3); // trembling hands when tired
       if (tr > 0) H.add(d.set(Math.sin(this.t * 37 + i * 2.1), Math.sin(this.t * 43 + i), Math.sin(this.t * 31 + i * 3)).multiplyScalar(0.007 * tr));
       arm.solve(S, H, pole); if (this.cb) this.cb.setArm(i, S, arm.elbow, arm.hand.position);   // the hand sits at the end of the arm (solve limits the reach), so it can never come away from the forearm
       { const open = !climbing && !roping && P.mode === 'air' && !isHold; this.spr = this.spr || [0, 0]; this.spr[i] += ((open ? 1 : 0) - this.spr[i]) * Math.min(1, dt * 14); arm.h.setSpread(this.spr[i]); if (open) curl = 0.05; }

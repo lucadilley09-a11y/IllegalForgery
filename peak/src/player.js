@@ -197,7 +197,7 @@ export class Player {
     // ledge: reach the top and pull over
     if (iy > 0.05 && !slip && this._startMantle(n)) return;
     // lunge: a quick leap along the wall, aimed by what you are pressing. Costs stamina; hold grab and you catch the wall again.
-    if (inp.jumpPressed && this.lungeT <= 0 && sv.stamina > S.lunge * 0.5 && !slip) {
+    if (inp.jumpPressed && this.lungeT <= 0 && sv.effective > S.lunge * 0.5 && !slip) {
       sv.spend(S.lunge * strain); this.lungeT = P.lungeCooldown;
       const sideOnly = Math.abs(ix) > 0.05 && iy <= 0.05, vy = sideOnly ? 0.4 : 1;
       this.vel.set(0, 0, 0).addScaledVector(up, P.lunge * vy * (iy < -0.05 ? -0.5 : 1)).addScaledVector(right, ix * P.lunge * (sideOnly ? 0.75 : 0.35)).addScaledVector(n, 0.5);

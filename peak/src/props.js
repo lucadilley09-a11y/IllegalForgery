@@ -136,7 +136,7 @@ export async function loadPropModels() {
     const gl = await new GLTFLoader().loadAsync(new URL('./assets/props.glb', import.meta.url).href); let n = 0;
     for (const name of Object.keys(T)) for (const [tab, nm] of [[T, name], [TF, name]]) { const o = gl.scene.getObjectByName(tab === TF ? name + '_lo' : name); const mesh = o && (o.isMesh ? o : o.children.find((k) => k.isMesh)); if (mesh && tab[nm]) { tab[nm].tpl = tplFrom(mesh.geometry); n++; } }
     if (!n) console.warn('props.glb had no matching shapes');
-    for (const nm of ['urchin', 'boombush', 'hive', 'bee', 'scorpion']) { const o = gl.scene.getObjectByName(nm); const mesh = o && (o.isMesh ? o : o.children.find((k) => k.isMesh)); if (mesh) CREATURE_GEO[nm] = mesh.geometry; }
+    for (const nm of ['urchin', 'boombush', 'hive', 'bee', 'scorpion', 'mesa_arch0', 'mesa_arch1', 'capybara', 'palm0', 'palm1', 'palm2']) { const o = gl.scene.getObjectByName(nm); const mesh = o && (o.isMesh ? o : o.children.find((k) => k.isMesh)); if (mesh) CREATURE_GEO[nm] = mesh.geometry; }
     for (const [name, def] of Object.entries(NEWCOLL)) { const o = gl.scene.getObjectByName(name), lo = gl.scene.getObjectByName(name + '_lo'), mesh = (x) => x && (x.isMesh ? x : x.children.find((k) => k.isMesh)); if (!mesh(o)) continue; T[name] = { tpl: tplFrom(mesh(o).geometry), ...def }; TF[name] = { tpl: tplFrom((mesh(lo) || mesh(o)).geometry), ...def }; }
     // extra variants of the same kind (so no two trees or rocks in a row look alike): they share the collider of a similar-sized original and join the same spawn tables
     const EXTRA = { palm3: 'palm0', palm4: 'palm1', jungle3: 'jungle0', jungle4: 'jungle1', pine3: 'pine0', pine4: 'pine1', dead2: 'dead0' };

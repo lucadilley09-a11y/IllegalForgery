@@ -22,14 +22,15 @@ export class Survival {
   get total() { let s = 0; for (const k in this.aff) s += this.aff[k]; return s; }
   get usableMax() { return clamp(100 - this.total, 0, 100); }
   get passedOut() { return this.total >= 99.5; }
-  get canExert() { return !this.exhausted && this.stamina > 0.01; }
+  get effective() { return this.stamina + this.reserve; }       // what you can still spend: the normal bar plus any bonus stamina
+  get canExert() { return !this.exhausted && this.effective > 0.01; }
 
   add(kind, amount) { this.aff[kind] = clamp(this.aff[kind] + amount, 0, 100); if (amount > 0) this.lastCause = kind; }
   cure(kind, amount) { this.aff[kind] = clamp(this.aff[kind] - amount, 0, 100); }
   addReserve(a) { this.reserve = clamp(this.reserve + a, 0, 100); }
 
-  // Spending drains the normal bar first, then the reserve.
-  spend(a) { this.delay = CFG.stamina.regenDelay; const fromBar = Math.min(this.stamina, a); this.stamina -= fromBar; a -= fromBar; if (a > 0) this.reserve = Math.max(0, this.reserve - a); }
+  // Bonus stamina is spent first (like the real game), and the normal bar only starts to go down once it is gone. It does not refill on its own.
+  spend(a) { this.delay = CFG.stamina.regenDelay; const fromRes = Math.min(this.reserve, a); this.reserve -= fromRes; a -= fromRes; if (a > 0) this.stamina = Math.max(0, this.stamina - a); }
   drain(perSecond, dt) { this.spend(perSecond * dt); }
 
   // ctx: { exerting, regenMul, nearFire, coldRate, hotRate, hungerPaused, weight }
@@ -47,6 +48,6 @@ export class Survival {
     const max = this.usableMax;
     if (!ctx.exerting && this.delay <= 0) this.stamina += (S.regen * (ctx.regenMul ?? 1) * (ctx.nearFire ? 1.25 : 1)) * dt;
     this.stamina = clamp(this.stamina, 0, max);
-    if (this.stamina <= 0.01) this.exhausted = true; else if (this.exhausted && this.stamina >= S.exhaustedUntil) this.exhausted = false;
+    if (this.effective <= 0.01) this.exhausted = true; else if (this.exhausted && this.stamina >= S.exhaustedUntil) this.exhausted = false;
   }
 }
