@@ -22,7 +22,7 @@ export function buildCitadel(world) {
     const hk = lvl(k), led = [];
     for (let i = 0; i < NA; i++) {
       const a = i / NA * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a); let r0 = null, r1 = null;
-      for (let r = VOLC.rIn * SC + 2; r < VOLC.rRim * SC - 2; r += 1.5) { const x = cx + ca * r, z = cz + sa * r; if (Math.abs(T.heightAt(x, z) - hk) < 0.35) { if (r0 === null) r0 = r; r1 = r; } else if (r0 !== null && r - r1 > 3) break; }
+      for (let r = VOLC.rIn * SC + 2; r < VOLC.rRim * SC - 2; r += 1.5) { const x = cx + ca * r, z = cz + sa * r; if (Math.abs(T.heightAt(x, z) - hk) < 0.8) { if (r0 === null) r0 = r; r1 = r; } else if (r0 !== null && r - r1 > 3) break; }
       led.push(r0 !== null && r1 - r0 > 4.5 ? { a, r0, r1 } : null);
     }
     floors.push({ k, hk, led, mesh: null });

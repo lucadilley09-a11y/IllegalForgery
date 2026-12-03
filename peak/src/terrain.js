@@ -112,8 +112,8 @@ export class Terrain {
             const base = pu, hv = volcanoHeight(r, base) * SC; h = hv + (h - P) * 0.5;
             if (this.citadel && r > VOLC.rIn + 1 && r < VOLC.rRim - 2) {      // the Citadel: the crater wall is cut into 14 floors, flat rings with a steep wall between them; a floor is missing wherever the noise says so
               const u = clamp((volcanoHeight(r, base) - VOLC.floor) / (VOLC.rim - VOLC.floor), 0, 0.9999) * 14, k = Math.floor(u), fr = u - k, ang = Math.atan2(dx, vcs);
-              const have = smoothstep(0.36, 0.5, n.fbm(Math.cos(ang) * 2.3 + k * 9.3, Math.sin(ang) * 2.3 + k * 4.1, 2)), hl = (VOLC.floor + (k + smoothstep(0.64, 0.98, fr)) / 14 * (VOLC.rim - VOLC.floor)) * SC;
-              h = lerp(hv, hl, have) + (h - P) * 0.1;
+              const have = smoothstep(0.3, 0.4, n.fbm(Math.cos(ang) * 2.3 + k * 9.3, Math.sin(ang) * 2.3 + k * 4.1, 2)), hl = (VOLC.floor + (k + smoothstep(0.64, 0.98, fr)) / 14 * (VOLC.rim - VOLC.floor)) * SC;
+              h = lerp(hv, hl, have) + (h - hv) * 0.3 * (1 - have * 0.85);       // (the ledges are nearly flat: only a faint grain is left on them)
             }
             if (vcs < 0 && r > VOLC.rIn - 4) {        // the gorge through the outer wall: a floor that runs down to the crater, with the wall left standing on either side
               const ramp2 = lerp(base, VOLC.floor, smoothstep(VOLC.rOut, VOLC.rIn + 2, r)) * SC, ch = 1 - smoothstep(7, 16, ax);

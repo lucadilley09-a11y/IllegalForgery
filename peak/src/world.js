@@ -34,7 +34,8 @@ export class World {
   async init(onProgress) {
     const sc = this.scene, T = this.terrain;
     await T.generate(onProgress);
-    veinRange.value.set(zOfT(BIOMES[4].t0), zOfT(BIOMES[4].t1), zOfT(BIOMES[3].t0), zOfT(BIOMES[3].t1));
+    if (BIOMES[3].id === 'gloom') veinRange.value.set(1e9, 1e9, zOfT(BIOMES[4].t0), zOfT(BIOMES[4].t1));       // the Citadel's rock has pale cracks; the Gloom has none (the glowing orange ones are the Kiln's)
+    else veinRange.value.set(zOfT(BIOMES[4].t0), zOfT(BIOMES[4].t1), zOfT(BIOMES[3].t0), zOfT(BIOMES[3].t1));
     this.detail = makeDetailTexture(); this.terrainMat = addGrain(toonMat({ vertexColors: true }), this.detail, 1);
     T.setupMeshes(sc, this.terrainMat); this.props.setup(sc); T.onChunk = (cx, cz, on) => (on ? this.props.buildChunk(cx, cz) : this.props.dropChunk(cx, cz));       // the ground and its trees are built in pieces around you
     await new Promise((r) => setTimeout(r, 0));
